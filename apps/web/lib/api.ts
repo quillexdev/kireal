@@ -1,0 +1,96 @@
+import type { Job, Lock, LockDetail, Report, ReportItem, Status, Token, TokenRef } from "@kireal/api/schemas";
+import { type Address, type ApiCode, type Hex, isApiCode } from "@kireal/engine/errors";
+import { ApiError } from "./errors";
+import { site } from "./site";
+
+export type { Job, Lock, LockDetail, Report, ReportItem, Status, Token, TokenRef };
+export type Asset = "ETH" | "USDG";
+export const ASSETS = { ETH: { symbol: "ETH", decimals: 18 }, USDG: { symbol: "USDG", decimals: 6 } } as const;
+
+export interface Config {
+  readonly env: "rehearsal" | "staging" | "production";
+  readonly chainId: number;
+  readonly contracts: { readonly math: Address; readonly locks: Address; readonly reports: Address };
+  readonly uniswap: Readonly<Record<string, Address | null>>;
+  /** Kireal's contracts exist. */
+  readonly contractsReady: boolean;
+  /** People may create locks and anchors. */
+  readonly locksOpen: boolean;
+  readonly siteOpen: boolean;
+  readonly quotes: readonly { readonly asset: Asset; readonly address: Address; readonly decimals: number }[];
+  readonly version: string;
+  readonly commit: string;
+}
+export interface Page<T> {
+  readonly items: readonly T[];
+  readonly nextCursor: string | null;
+}
+export interface HistoryPoint {
+  readonly hash: Hex;
+  readonly blockTime: number;
+  readonly face: string;
+  readonly exitFull: string | null;
+}
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(`${site.apiUrl}${path}`, init);
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new ApiError("UPSTREAM_UNAVAILABLE", 0, null);
+  }
+  if (response.ok) return response;
+  const body = (await response.json().catch(() => null)) as { error?: { code?: string; requestId?: string } } | null;
+  const code: ApiCode = body?.error?.code && isApiCode(body.error.code) ? body.error.code : "INTERNAL";
+  const wait = Number(response.headers.get("Retry-After"));
+  throw new ApiError(code, response.status, body?.error?.requestId ?? null, wait > 0 ? wait : null);
+}
+
+export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await (await send(path, init)).json()) as T;
+}
+
+/** The question part of a path, without the values that aren't there. */
+const query = (values: Record<string, string | number | null | undefined>) => {
+  const given = Object.entries(values).filter(([, value]) => value !== null && value !== undefined && value !== "");
+  return given.length === 0 ? "" : `?${new URLSearchParams(given.map(([key, value]) => [key, String(value)]))}`;
+};
+
+export interface LockFilter {
+  readonly token?: string | null;
+  readonly beneficiary?: string | null;
+  readonly creator?: string | null;
+  readonly limit?: number;
+  readonly cursor?: string | null;
+}
+
+export const paths = {
+  config: () => "/v1/config",
+  status: () => "/v1/status",
+  launch: () => "/v1/launch",
+  search: (q: string) => `/v1/search${query({ q })}`,
+  token: (address: string) => `/v1/tokens/${address}`,
+  history: (address: string, quote: Asset) => `/v1/tokens/${address}/history${query({ quote })}`,
+  reports: (limit: number) => `/v1/reports${query({ limit })}`,
+  report: (hash: string) => `/v1/reports/${hash}`,
+  snapshot: (hash: string) => `/v1/reports/${hash}/snapshot`,
+  locks: (filter: LockFilter = {}) => `/v1/locks${query({ ...filter })}`,
+  lock: (id: string) => `/v1/locks/${id}`,
+  job: (id: string) => `/v1/jobs/${id}`,
+};
+
+/** Asks for a report. Gives the hash of one that is only seconds old, or the ID of the job that makes a new one. */
+export const askForReport = (address: string, quote: Asset, signal?: AbortSignal) =>
+  getJson<{ hash: Hex } | { jobId: string }>(`/v1/tokens/${address}/reports`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ quote }),
+    ...(signal && { signal }),
+  });
+
+/** The snapshot's bytes, exactly as they were hashed. */
+export async function getSnapshot(hash: string, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  const response = await send(paths.snapshot(hash), signal && { signal });
+  return new Uint8Array(await response.arrayBuffer());
+}

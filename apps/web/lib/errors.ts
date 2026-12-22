@@ -1,0 +1,59 @@
+import type { ApiCode } from "@kireal/engine";
+
+/** What went wrong, from the API or on the way to it. */
+export class ApiError extends Error {
+  constructor(
+    readonly code: ApiCode,
+    readonly status: number,
+    /** The API's name for this one answer. Null if it never got that far. */
+    readonly requestId: string | null,
+    readonly retryAfter: number | null = null,
+    /** With NO_POOLS: the token's Uniswap v2 pair, if it has one. */
+    readonly v2Pair: string | null = null,
+  ) {
+    super(code);
+    this.name = "ApiError";
+  }
+}
+
+// docs/08 section 11. These are the texts that people read, whatever the API's own ones say.
+const NO_TOKEN = "There's no token at this address.";
+const TOO_LARGE = "This token's pools are too large to read in one go.";
+const SLOW = "The network is slow to answer. Try again in a moment.";
+const TEXTS: Partial<Record<ApiCode, string>> = {
+  NOT_ERC20: NO_TOKEN,
+  TOKEN_NOT_FOUND: NO_TOKEN,
+  BAD_DECIMALS: "This token reports an unusual number of decimals, so we can't read it.",
+  BAD_SUPPLY: "This token reports an unusual supply, so we can't read it.",
+  NO_POOLS: "This token isn't in a Uniswap pool yet, so there's nothing to measure.",
+  NOTHING_SELLABLE: "Every token is burned, locked or already in the pools.",
+  TOO_MANY_TICKS: TOO_LARGE,
+  TOO_MANY_CALLS: TOO_LARGE,
+  ENGINES_DISAGREE: "Our two engines didn't agree, so we didn't publish a report. We've been notified.",
+  SOURCES_DISAGREE: "Our two data sources didn't match. Try again in a moment.",
+  REPORT_TIMEOUT: SLOW,
+  UPSTREAM_UNAVAILABLE: SLOW,
+  REPORTS_BUSY: "Kireal has reached today's report limit. Earlier reports still work.",
+  REPORT_NOT_FOUND: "This report doesn't exist.",
+  LOCK_NOT_FOUND: "This lock doesn't exist.",
+  JOB_NOT_FOUND: "This request has expired. Try again.",
+};
+/** Facts about a token. Asking again gives the same answer. */
+const FINAL = new Set<ApiCode>([
+  "NOT_ERC20",
+  "TOKEN_NOT_FOUND",
+  "BAD_DECIMALS",
+  "BAD_SUPPLY",
+  "NO_POOLS",
+  "NOTHING_SELLABLE",
+  "REPORT_NOT_FOUND",
+  "LOCK_NOT_FOUND",
+  "NOT_FOUND",
+]);
+
+export function errorText(error: unknown): string {
+  if (!(error instanceof ApiError)) return "Something went wrong.";
+  if (error.code === "RATE_LIMITED") return `Too many requests. Try again in ${error.retryAfter ?? 60} seconds.`;
+  return TEXTS[error.code] ?? `Something went wrong.${error.requestId ? ` Reference: ${error.requestId}` : ""}`;
+}
+export const canRetry = (error: unknown) => !(error instanceof ApiError && FINAL.has(error.code));

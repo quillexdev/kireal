@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@kireal/chain": "workspace:*",
     "@kireal/engine": "workspace:*",
     "@mdx-js/loader": "3.1.1",
     "@mdx-js/react": "3.1.1",
@@ -19,10 +20,12 @@
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "remark-gfm": "4.0.1",
     "viem": "2.58.14",
     "wagmi": "3.7.12"
   },
   "devDependencies": {
+    "@kireal/api": "workspace:*",
     "@tailwindcss/postcss": "4.3.5",
     "@types/mdx": "2.0.14",
     "@types/qrcode": "1.5.6",

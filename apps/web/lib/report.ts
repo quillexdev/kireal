@@ -1,0 +1,99 @@
+import { type Asset, ASSETS, type Report } from "./api";
+import { amountText, bpsText, formatAmount, formatRatio, share, symbolOf, type Unit } from "./format";
+
+/** One size of a sale, with the numbers that a page draws. */
+export interface SizeView {
+  readonly bps: number;
+  readonly amount: bigint;
+  readonly face: bigint;
+  /** What sellers would get. Null if no pool takes this size and none could be asked. */
+  readonly exit: bigint | null;
+  /** How much of the amount the pools take. Less than the amount if they run dry. */
+  readonly sold: bigint;
+  readonly source: "engine" | "hook" | "none";
+}
+export const quoteUnit = (asset: Asset): Unit => ASSETS[asset];
+export const tokenUnit = ({ token }: Pick<Report, "token">): Unit => token;
+
+export function sizesOf(report: Report): SizeView[] {
+  return report.sizes.map(({ bps, amount, faceValue, engine, best }) => {
+    const all = BigInt(amount);
+    return {
+      bps,
+      amount: all,
+      face: BigInt(faceValue),
+      exit: best.source === "none" ? null : BigInt(best.out),
+      // A quoter only answers for a whole amount.
+      sold: best.source === "engine" ? BigInt(engine.sold) : all,
+      source: best.source,
+    };
+  });
+}
+
+/** The sentences that a report comes down to (docs/08 section 4). */
+export interface AnswerParts {
+  readonly kind: "full" | "part" | "none";
+  readonly sellable: bigint;
+  readonly face: bigint;
+  readonly exit: bigint;
+  readonly ratio: string | null;
+  /** How much the pools take before they run dry. Null if they take everything. */
+  readonly sold: bigint | null;
+  /** The largest size that somebody quoted, if nobody quoted the whole. */
+  readonly largest: number | null;
+}
+
+export function answerOf(report: Report): AnswerParts {
+  const sizes = sizesOf(report);
+  const whole = sizes.at(-1) as SizeView;
+  const base = { sellable: whole.amount, face: whole.face };
+  if (whole.exit !== null) {
+    const sold = whole.sold < whole.amount ? whole.sold : null;
+    return { ...base, kind: "full", exit: whole.exit, ratio: formatRatio(whole.exit, whole.face), sold, largest: null };
+  }
+  const largest = sizes.findLast(({ exit }) => exit !== null);
+  if (!largest) return { ...base, kind: "none", exit: 0n, ratio: null, sold: null, largest: null };
+  return { ...base, kind: "part", exit: largest.exit as bigint, ratio: null, sold: null, largest: largest.bps };
+}
+
+/** The answer as plain text, for pictures and previews. */
+export function answerText(report: Report): string {
+  const { kind, sellable, face, exit, ratio, sold, largest } = answerOf(report);
+  const [token, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
+  if (kind === "none") return "No pool would quote a sale of this token.";
+  if (kind === "part") {
+    return `The largest sale the pool would quote is ${bpsText(largest ?? 0)} of the supply, for ${amountText(exit, quote)}.`;
+  }
+  const sentences = [
+    `If all ${amountText(sellable, token)} that can be sold went to the pools now, sellers would get ${amountText(exit, quote)}.`,
+    ratio && `That's ${ratio} of its ${amountText(face, quote)} face value.`,
+    sold !== null &&
+      `The pools run dry after ${formatAmount(sold, token.decimals)} ${symbolOf(token)}. The rest couldn't be sold at any price.`,
+  ];
+  return sentences.filter(Boolean).join(" ");
+}
+
+export const exitShare = ({ exit, face }: Pick<SizeView, "exit" | "face">) => (exit === null ? 0 : share(exit, face));
+
+export interface CheckView {
+  readonly tone: "ok" | "warn" | "danger" | "muted";
+  readonly text: string;
+}
+/** What Uniswap's quoter said about a report. */
+export function checkOf(report: Report): CheckView {
+  const legs = report.sizes.flatMap(({ engine }) => engine.legs);
+  const answered = legs.filter(({ check }) => check !== "unavailable").length;
+  switch (report.chainCheck) {
+    case "match":
+      return { tone: "ok", text: "Matches Uniswap's quoter" };
+    case "partial":
+      return { tone: "warn", text: `Matches where the quoter could answer (${answered} of ${legs.length})` };
+    case "differs":
+      return {
+        tone: "danger",
+        text: "Differs from Uniswap's quoter. Treat this report with care while we look into it.",
+      };
+    case "unavailable":
+      return { tone: "muted", text: "Couldn't be checked. The node no longer has this block." };
+  }
+}

@@ -1,0 +1,249 @@
+@import "tailwindcss";
+
+/* docs/09. Every color, size and radius of the site is here, and Tailwind's own ones are switched off. */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --font-*: initial;
+
+  --text-13: 0.8125rem;
+  --text-13--line-height: 1.45;
+  --text-15: 0.9375rem;
+  --text-15--line-height: 1.5;
+  --text-17: 1.0625rem;
+  --text-17--line-height: 1.55;
+  --text-22: 1.375rem;
+  --text-22--line-height: 1.35;
+  --text-30: 1.875rem;
+  --text-30--line-height: 1.2;
+  --text-42: 2.625rem;
+  --text-42--line-height: 1.12;
+  --text-64: 4rem;
+  --text-64--line-height: 1.04;
+
+  --radius-control: 2px;
+  --shadow-raised: 0 12px 40px rgb(14 17 23 / 0.24);
+
+  --ease-settle: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-streak: var(--streak);
+  --color-on-streak: var(--on-streak);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "Cascadia Mono", Menlo, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f1f3f6;
+  --surface: #ffffff;
+  --ink: #171a21;
+  --muted: #545c6b;
+  --line: #d9dee6;
+  --line-strong: #7d8696;
+  --streak: #8e1b52;
+  --on-streak: #ffffff;
+  --ok: #0f6e56;
+  --warn: #7f4f00;
+  --danger: #b0271b;
+}
+/* The system decides, unless somebody chose a theme at the bottom of a page. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0e1117;
+    --surface: #171b24;
+    --ink: #e8ebf1;
+    --muted: #a0a9ba;
+    --line: #272d39;
+    --line-strong: #646d7e;
+    --streak: #f48fbb;
+    --on-streak: #0e1117;
+    --ok: #63d0ae;
+    --warn: #f0be6a;
+    --danger: #ff9c8f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1117;
+  --surface: #171b24;
+  --ink: #e8ebf1;
+  --muted: #a0a9ba;
+  --line: #272d39;
+  --line-strong: #646d7e;
+  --streak: #f48fbb;
+  --on-streak: #0e1117;
+  --ok: #63d0ae;
+  --warn: #f0be6a;
+  --danger: #ff9c8f;
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    line-height: 1.55;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    scroll-padding-top: 1.5rem;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: 1.0625rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 500;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  button:not(:disabled):not([aria-disabled="true"]),
+  summary,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--streak);
+    outline-offset: 2px;
+  }
+  /* Focus moves here after a link inside a page, and it isn't a control. */
+  [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+  ::selection {
+    background: var(--streak);
+    color: var(--on-streak);
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  bdi {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* The width of a page, and of a page for reading. */
+@utility sheet {
+  margin-inline: auto;
+  width: 100%;
+  max-width: calc(70rem + 3rem);
+  padding-inline: 1rem;
+  @media (width >= 40rem) {
+    padding-inline: 1.5rem;
+  }
+}
+@utility measure {
+  max-width: 66ch;
+}
+@utility link {
+  color: var(--streak);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  &:hover {
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* The one moment of motion: a streak is drawn from the left. */
+@keyframes draw-streak {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes working {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+@utility draw-streak {
+  animation: draw-streak 900ms var(--ease-settle) both;
+}
+@utility working {
+  animation: working 1400ms ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* A slider like the weight on a balance: a thin rail with marks, and one solid block. */
+@utility slider {
+  --thumb: 1.5rem;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 2.75rem;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  &::-webkit-slider-runnable-track {
+    height: 0.75rem;
+    background:
+      linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - var(--thumb)) 1.5px no-repeat,
+      repeating-linear-gradient(
+          to right,
+          var(--line-strong) 0 1.5px,
+          transparent 1.5px calc((100% - 1.5px) / 7)
+        )
+        center / calc(100% - var(--thumb) + 1.5px) 100% no-repeat;
+  }
+  &::-moz-range-track {
+    height: 0.75rem;
+    background:
+      linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - var(--thumb)) 1.5px no-repeat,
+      repeating-linear-gradient(
+          to right,
+          var(--line-strong) 0 1.5px,
+          transparent 1.5px calc((100% - 1.5px) / 7)
+        )
+        center / calc(100% - var(--thumb) + 1.5px) 100% no-repeat;
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: 1.75rem;
+    margin-top: -0.5rem;
+    border: 0;
+    border-radius: 2px;
+    background: var(--ink);
+  }
+  &::-moz-range-thumb {
+    width: var(--thumb);
+    height: 1.75rem;
+    border: 0;
+    border-radius: 2px;
+    background: var(--ink);
+  }
+}
