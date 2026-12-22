@@ -7,7 +7,7 @@ const ERRORS = {
   TOKEN_NOT_FOUND: [404, "There's no token at this address."],
   NOT_ERC20: [422, "There's no token at this address."],
   BAD_DECIMALS: [422, "This token reports an unusual number of decimals, so we can't read it."],
-  NO_POOLS: [422, "This token isn't in a Uniswap pool yet, so there's nothing to measure."],
+  NO_POOLS: [422, "We found no Uniswap v3 or v4 pool that buys this token for {quote}, so there's nothing to measure."],
   NOTHING_SELLABLE: [422, "Every token is burned, locked or already in the pools."],
   TOO_MANY_TICKS: [422, "This token's pools are too large to read in one go."],
   TOO_MANY_CALLS: [422, "This token's pools are too large to read in one go."],

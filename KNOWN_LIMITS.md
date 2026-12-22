@@ -10,6 +10,16 @@ remove it. The site doesn't promise anything listed here.
 - **Effect:** a replica gets at most 8 GB of memory and a volume holds at most 5 GB. Services are sized to fit.
 - **Remedy:** move the workspace to Pro, then raise the sizes in `docs/11` section 2.
 
+## Launch curves and Uniswap v2
+
+- **What:** reports only cover Uniswap v3 and v4 pools that hold ETH, WETH or USDG. Tokens that still trade on a
+  launchpad's own curve, in a Uniswap v2 pair or against another asset can't be measured there.
+- **Why:** docs/04 covers v3 and v4. A reader for launch curves is only allowed if a curve's source is verified and its
+  formula matches 200 real trades exactly. The busy launchpads don't pass that test (`reports/run-1/S5.md`).
+- **Effect:** such a token gets the message that no v3 or v4 pool was found. If a token has a v3 or v4 pool and also a v2
+  pair, the report mentions the pair and how much it holds, but its numbers don't include it.
+- **Remedy:** add a v2 pool type to a new file version, `kireal-snapshot,2`, in both engines.
+
 ## Legal pages
 
 - **What:** `/terms` and `/privacy` are written in plain English and haven't been read by a lawyer.

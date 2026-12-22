@@ -45,10 +45,10 @@ Agent menambah entri di §4 saat membuat keputusan baru. Format: tanggal, keputu
 
 ## 3. Harus dibuktikan agent
 
-- [ ] Semua alamat Uniswap di mainnet, dan apakah ada di testnet
-- [ ] Alamat USDG di chain
-- [ ] RPC B independen, dan berapa lama state lama tersedia
-- [ ] Bagian pool v4 yang ber-hook, supaya teks UI proporsional
+- [x] Semua alamat Uniswap di mainnet, dan apakah ada di testnet (`reports/run-1/S1.md`, D-26)
+- [x] Alamat USDG di chain (`reports/run-1/S1.md`)
+- [x] RPC B independen, dan berapa lama state lama tersedia (`reports/run-1/S1.md`, D-25)
+- [x] Bagian pool v4 yang ber-hook, supaya teks UI proporsional: 24% dari semua pool, 71% dari pool 24 jam terakhir (`reports/run-1/S5.md`)
 - [ ] Next 16.5, TypeScript 7, dan Drizzle berjalan bersama di build Vercel dan Railway
 - [ ] Biaya gas nyata tiap fungsi `KirealLocks`
 
@@ -68,3 +68,12 @@ Agent menambah entri di §4 saat membuat keputusan baru. Format: tanggal, keputu
 | 2026-12-22 | D-28: `KirealMath.swapStep` dengan jumlah 0 dihitung lewat jalur masukan pasti dengan fee 0. Alasan: `SwapMath` membaca 0 sebagai keluaran pasti, sedangkan mesin menghitungnya sebagai langkah kosong. Akibat: kontrak dan kedua mesin memberi jawaban yang sama untuk semua masukan |
 | 2026-12-22 | D-29: Sumber Solidity dari npm disalin ke `contracts/deps/` oleh `collect-artifacts.mjs`, bukan dibaca langsung dari `node_modules`. Alasan: `node_modules` di root memuat OpenZeppelin lama milik Uniswap v3. Akibat: hanya berkas MIT yang versinya sudah diperiksa yang bisa ikut terkompilasi |
 | 2026-12-22 | D-30: Mesin Rust punya mode tambahan `kireal_engine math` untuk menghitung fungsi tunggal. Alasan: `05` §7 meminta reporter menguji semua fungsi tunggal pada biner itu saat mulai. Akibat: tanpa argumen, perilakunya tetap seperti `05` §1 |
+| 2026-12-22 | D-31: Kunci dompet disimpan sebagai variabel tersegel di Railway. Alasan: nilai yang disegel tidak bisa dibaca lagi lewat CLI maupun dasbor, termasuk oleh sesi agent berikutnya. Akibat: kunci hanya ada di service `ops` dan di cadangan terenkripsi `.secrets/` |
+| 2026-12-22 | D-32: Indexer membaca ulang dan mengganti utuh semua baris di atas blok `safe` pada setiap putaran, bukan menandai baris dengan hash blok seperti `06` §3. Alasan: satu aturan memperbaiki blok yang diganti sekaligus node RPC yang tertinggal. Akibat: `chain_cursors` punya `first_block` dan `head_block`, dan `anchors` punya `block_number` |
+| 2026-12-22 | D-33: anvil di `rehearsal` hanya mendengarkan di port privat. Pintu publiknya hanya meneruskan metode yang tidak bisa mengubah waktu, saldo, atau kode, dan gangguan untuk uji F1–F9 disetel per jalur. Alasan: anvil yang terbuka ke internet bisa diubah siapa pun saat pengujian. Akibat: `chain` berisi `fault-proxy.mjs` di depan anvil, dan perintah `ops` memakai port privatnya |
+| 2026-12-22 | D-34: `ops` menyala terus dengan perintah `idle`, dan perintah lain dijalankan lewat `railway ssh … -- sh /app/run.sh <perintah>`. Alasan: tidak perlu deploy ulang untuk setiap perintah. Akibat: setiap perintah tetap dicatat di `ops_runs` |
+| 2026-12-22 | D-35: Alamat web production adalah `kireal-app.vercel.app`. Alasan: `kireal.vercel.app` sudah dipakai orang lain, dan `AGENTS` §9 menetapkan akhiran `-app` |
+| 2026-12-22 | D-36: `site_open` dan `locks_open` mulai tertutup di production dan terbuka di `rehearsal` dan `staging`. Alasan: hanya production yang punya gerbang S12 dan canary |
+| 2026-12-22 | D-37: Pembaca curve (`06` §3.4) tidak dipasang. Alasan: curve yang ramai tidak memenuhi syaratnya, dan satu-satunya yang memenuhi hanya punya 21 transaksi per hari. Bukti di `reports/run-1/S5.md`. Akibat: token yang masih di curve mendapat teks `NO_POOLS` |
+| 2026-12-22 | D-38: Teks `NO_POOLS` menjadi `We found no Uniswap v3 or v4 pool that buys this token for {quote}, so there's nothing to measure.`, bukan kalimat di `08` §11. Alasan: `This token isn't in a Uniswap pool yet` tidak benar untuk token yang punya pool v2, pool dengan aset lain, atau hanya pool untuk aset lawan yang satu lagi, dan `AGENTS` §6 melarang klaim yang tidak benar |
+| 2026-12-22 | D-39: Laporan menyebutkan bila token juga punya pool Uniswap v2 yang berisi, berikut jumlah aset lawannya. Alasan: v2 di luar cakupan `04`, tetapi 832 pasangan v2 dibuat dalam 24 jam, dan laporan yang diam tentang pool terbesar token itu akan menyesatkan. Akibat: snapshot dan `reportHash` tidak berubah, keterangannya ada di `meta` |
