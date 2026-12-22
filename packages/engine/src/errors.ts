@@ -28,6 +28,7 @@ export const API_CODES = [
   "TOKEN_NOT_FOUND",
   "NOT_ERC20",
   "BAD_DECIMALS",
+  "BAD_SUPPLY",
   "NO_POOLS",
   "NOTHING_SELLABLE",
   "TOO_MANY_TICKS",

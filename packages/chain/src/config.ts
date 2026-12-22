@@ -7,8 +7,12 @@ export const MULTICALL3: Address = "0xca11bde05977b3631167028862be2a173976ca11";
 
 export type QuoteAsset = "ETH" | "USDG";
 
+export const QUOTE_DECIMALS: Readonly<Record<QuoteAsset, number>> = { ETH: 18, USDG: 6 };
+
 /** Every contract that a report reads. */
 export interface UniswapContracts {
+  /** Only used to mention that a token also has a v2 pair. Null where v2 doesn't exist. */
+  readonly v2Factory: Address | null;
   readonly v3Factory: Address;
   readonly v3Quoter: Address;
   readonly poolManager: Address;
@@ -37,6 +41,7 @@ export interface ChainConfig {
 export const MAINNET: ChainConfig = {
   chainId: 4663,
   uniswap: {
+    v2Factory: "0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f",
     v3Factory: "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
     v3Quoter: "0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7",
     poolManager: "0x8366a39cc670b4001a1121b8f6a443a643e40951",
@@ -51,7 +56,12 @@ export const MAINNET: ChainConfig = {
 export const TESTNET_ID = 46630;
 export const TESTNET_WETH: Address = "0x7943e237c7f95da44e0301572d358911207852fa";
 
-/** The assets that a token can be sold for on this chain, with the addresses that pools use for each one. */
+/** The assets that a token can be sold for on this chain. */
 export function quoteAssets(contracts: UniswapContracts): readonly QuoteAsset[] {
   return contracts.usdg === null ? ["ETH"] : ["ETH", "USDG"];
+}
+/** The currencies that pools use for an asset. ETH and WETH count as the same thing (docs/04 section 1). */
+export function quoteTokens(contracts: UniswapContracts, quote: QuoteAsset): readonly Address[] {
+  if (quote === "ETH") return [ETH, contracts.weth];
+  return contracts.usdg === null ? [] : [contracts.usdg];
 }

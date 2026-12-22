@@ -4,6 +4,8 @@ import { allStreams } from "@kireal/indexer/streams";
 import type { Command } from "../context.ts";
 import { contentsOf, finalBlock, STREAMS, type StreamName } from "../lib/index-contents.ts";
 
+const earlier = (a: bigint, b: bigint) => (a < b ? a : b);
+
 /**
  * Reads the whole chain into an empty database, with the migrations from the first one on, and compares the result with
  * what the indexer keeps. The indexer's own database is only read.
@@ -33,7 +35,7 @@ export const indexRebuild: Command = async ({ env, log, life, chain, contracts, 
         const stop = stream.name as StreamName;
         const ends = await Promise.all([finalBlock(database, stop), finalBlock(copy, stop)]);
         if (ends[0] === null || ends[1] === null) throw new Error(`The stream ${stop} has no cursor`);
-        const before = ends[0] < ends[1] ? ends[0] : ends[1];
+        const before = earlier(ends[0], ends[1]);
         const [kept, rebuilt] = await Promise.all([contentsOf(database, stop, before), contentsOf(copy, stop, before)]);
         const same = JSON.stringify(kept) === JSON.stringify(rebuilt);
         log[same ? "info" : "error"]({ stream: stop, before, kept, rebuilt }, same ? "the same contents" : "different");

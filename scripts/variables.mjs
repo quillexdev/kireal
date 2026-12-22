@@ -12,6 +12,7 @@ const NETWORKS = {
       "https://robinhood-rpc.publicnode.com,https://robinhood.daybreak-rpc.network,https://robinhood.api.pocket.network",
     EXPLORER_URL: "https://robinhoodchain.blockscout.com",
     EXPLORER_API_URL: "https://robinhoodchain.blockscout.com/api/",
+    UNISWAP_V2_FACTORY: "0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f",
     UNISWAP_V3_FACTORY: "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
     UNISWAP_V3_QUOTER: "0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7",
     UNISWAP_V4_POOL_MANAGER: "0x8366a39cc670b4001a1121b8f6a443a643e40951",

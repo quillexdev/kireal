@@ -11,6 +11,7 @@ const configSchema = z
     chainId: z.int(),
     contracts: z.object({ math: address, locks: address, reports: address }),
     uniswap: z.object({
+      v2Factory: address.nullable(),
       v3Factory: address,
       v3Quoter: address,
       poolManager: address,

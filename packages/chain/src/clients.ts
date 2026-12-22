@@ -20,5 +20,7 @@ export function createRpc(urls: readonly string[]): PublicClient {
     ),
     // Blocks come every 100 ms, so an answer from a cache would already be old.
     cacheTime: 0,
+    // Otherwise a contract could make this server fetch any address it likes (EIP-3668).
+    ccipRead: false,
   });
 }

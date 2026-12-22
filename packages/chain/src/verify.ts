@@ -2,15 +2,13 @@ import type { Address } from "@kireal/engine";
 import type { PublicClient } from "viem";
 import { erc20Abi, stateViewAbi, v3FactoryAbi, v3QuoterAbi, v4QuoterAbi } from "./abis.ts";
 import { type ChainConfig, MULTICALL3 } from "./config.ts";
+import { KNOWN_FEES } from "./pools-v3.ts";
 
 export interface Check {
   readonly id: string;
   readonly passed: boolean;
   readonly detail: string;
 }
-
-/** Fee tiers that Uniswap has used on some chain. A factory only has pools for the ones that it enabled. */
-const KNOWN_FEES = [100, 200, 300, 400, 500, 2500, 3000, 10000, 20000] as const;
 
 /**
  * Confirms that every address is the contract we think it is. An address with code isn't enough: the quoters and the

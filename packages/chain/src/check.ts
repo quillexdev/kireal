@@ -1,0 +1,103 @@
+import { type PoolState, type ReportData, type Snapshot, sell } from "@kireal/engine";
+import type { PublicClient } from "viem";
+import { ETH, type UniswapContracts } from "./config.ts";
+import { type Answer, BlockReader, type Call, type RequestBudget } from "./multicall.ts";
+import type { V4Pool } from "./pools-v4.ts";
+import { askV3Quoter, askV4Quoter, refusalReason, saysWhy } from "./quoter.ts";
+
+export interface CheckedLeg {
+  readonly bps: number;
+  /** The pool's place in the snapshot. */
+  readonly pool: number;
+  readonly result: "match" | "differs" | "unavailable";
+  /** What Uniswap's quoter answered, or null if it gave no number. */
+  readonly quoted: bigint | null;
+  /** Why it gave no number. */
+  readonly reason: string | null;
+}
+export interface CheckResult {
+  readonly status: "match" | "differs" | "partial" | "unavailable";
+  readonly legs: readonly CheckedLeg[];
+}
+
+/** PoolManager counts the amounts of a swap in int128. */
+const MAX_V4_AMOUNT = (1n << 127n) - 1n;
+
+/**
+ * Asks Uniswap's own quoters, at the block of the snapshot, what every part of every sale pays. They get the amount
+ * that was sold, not the one that was asked for: the v4 quoter refuses what a pool can't absorb.
+ */
+export async function checkAgainstQuoter(
+  c: PublicClient,
+  snapshot: Snapshot,
+  data: ReportData,
+  options: {
+    readonly contracts: UniswapContracts;
+    /** The v4 pools in the snapshot, which only has their IDs. */
+    readonly v4Pools: readonly V4Pool[];
+    readonly budget?: RequestBudget;
+  },
+): Promise<CheckResult> {
+  const sales = data.sizes.flatMap(({ bps, legs }) => legs.map((leg) => ({ bps, ...leg })));
+  // A pool that runs dry sells the same amount at several sizes. One answer is enough for all of them.
+  const questions = new Map<string, Call<bigint>>();
+  for (const { pool: index, sold } of sales) {
+    const pool = snapshot.pools[index];
+    if (!pool) throw new Error(`The report names pool ${index}, which isn't in its snapshot`);
+    const key = `${index}:${sold}`;
+    if (questions.has(key) || (pool.kind === "v4" && sold > MAX_V4_AMOUNT)) continue;
+    questions.set(key, question(snapshot, pool, sold, options));
+  }
+  const reader = new BlockReader(c, snapshot.block, options.budget);
+  // A report is complete without its check, so trouble with the node only means that there is no answer.
+  const answers = await reader.settle([...questions.values()], { isFinal: saysWhy }).catch(() => null);
+  const answered = new Map([...questions.keys()].map((key, i) => [key, answers?.[i]]));
+
+  const legs = sales.map(({ bps, pool, sold, out }): CheckedLeg => {
+    const key = `${pool}:${sold}`;
+    return { bps, pool, ...compare(answered.get(key), out, questions.has(key)) };
+  });
+  const count = (result: CheckedLeg["result"]) => legs.filter((leg) => leg.result === result).length;
+  if (count("differs") > 0) return { status: "differs", legs };
+  if (count("match") === legs.length) return { status: "match", legs };
+  return { status: count("match") > 0 ? "partial" : "unavailable", legs };
+}
+
+function compare(
+  answer: Answer<bigint> | undefined,
+  out: bigint,
+  asked: boolean,
+): Pick<CheckedLeg, "result" | "quoted" | "reason"> {
+  if (!asked) return { result: "unavailable", quoted: null, reason: "too large for the quoter" };
+  if (!answer) return { result: "unavailable", quoted: null, reason: "no answer from the node" };
+  if (answer.ok) return { result: answer.value === out ? "match" : "differs", quoted: answer.value, reason: null };
+  // If Uniswap says why it refuses a sale that the engine priced, one of the two is wrong.
+  const reason = refusalReason(answer.reason);
+  return reason === null
+    ? { result: "unavailable", quoted: null, reason: "more gas than a call may use" }
+    : { result: "differs", quoted: null, reason };
+}
+
+function question(
+  { token, quote }: Snapshot,
+  pool: PoolState,
+  amount: bigint,
+  { contracts, v4Pools }: { readonly contracts: UniswapContracts; readonly v4Pools: readonly V4Pool[] },
+): Call<bigint> {
+  const gas = estimate(pool, amount);
+  if (pool.kind === "v3") {
+    const quoteToken = quote.address === ETH ? contracts.weth : quote.address;
+    return askV3Quoter(contracts, { token: token.address, quoteToken, fee: Number(pool.fee), amount }, gas);
+  }
+  const key = v4Pools.find(({ id }) => id === pool.id);
+  if (!key) throw new Error(`Nobody gave the key of pool ${pool.id}`);
+  return askV4Quoter(contracts, { pool: key, zeroForOne: pool.zeroForOne, amount }, gas);
+}
+
+/** Roughly what the quoter needs for this sale. Most of it goes into the ticks that the price crosses. */
+function estimate(pool: PoolState, amount: bigint): number {
+  const { tick } = sell(pool, amount).state;
+  const crossed = pool.ticks.filter((row) => (pool.zeroForOne ? row.tick > tick : row.tick <= tick)).length;
+  const words = Math.abs(tick - pool.tick) / pool.spacing / 256;
+  return Math.ceil(200_000 + crossed * 35_000 + words * 5_000);
+}

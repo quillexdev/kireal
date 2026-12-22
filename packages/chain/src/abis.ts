@@ -8,6 +8,11 @@ export const erc20Abi = parseAbi([
   "function balanceOf(address account) view returns (uint256)",
 ]);
 
+export const v2FactoryAbi = parseAbi(["function getPair(address tokenA, address tokenB) view returns (address pair)"]);
+export const v2PairAbi = parseAbi([
+  "function getReserves() view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)",
+]);
+
 export const v3FactoryAbi = parseAbi([
   "function getPool(address tokenA, address tokenB, uint24 fee) view returns (address pool)",
   "function feeAmountTickSpacing(uint24 fee) view returns (int24)",
@@ -30,6 +35,8 @@ export const v3QuoterAbi = parseAbi([
 export const poolManagerAbi = parseAbi([
   "event Initialize(bytes32 indexed id, address indexed currency0, address indexed currency1, uint24 fee, int24 tickSpacing, address hooks, uint160 sqrtPriceX96, int24 tick)",
 ]);
+/** Reads any storage slots of PoolManager. This is what StateView uses for every one of its answers. */
+export const poolStorageAbi = parseAbi(["function extsload(bytes32[] slots) view returns (bytes32[])"]);
 export const stateViewAbi = parseAbi([
   "function poolManager() view returns (address)",
   "function getSlot0(bytes32 poolId) view returns (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee)",

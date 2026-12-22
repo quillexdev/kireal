@@ -13,6 +13,7 @@ const production = {
   DATABASE_URL: "postgresql://user:secret@host:5432/db",
   RPC_URLS_A: "https://one.example/key1, https://two.example",
   RPC_URLS_B: "",
+  UNISWAP_V2_FACTORY: String(uniswap.v2Factory),
   UNISWAP_V3_FACTORY: uniswap.v3Factory,
   UNISWAP_V3_QUOTER: uniswap.v3Quoter,
   UNISWAP_V4_POOL_MANAGER: uniswap.poolManager,

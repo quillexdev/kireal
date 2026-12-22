@@ -24,6 +24,7 @@ export const serviceVars = {
 };
 export const chainVars = {
   RPC_URLS_A: urls,
+  UNISWAP_V2_FACTORY: address.optional(),
   UNISWAP_V3_FACTORY: address,
   UNISWAP_V3_QUOTER: address,
   UNISWAP_V4_POOL_MANAGER: address,
@@ -65,6 +66,7 @@ export function readChain(env: Pick<ChainEnv, "APP_ENV" | "CHAIN_ID" | keyof typ
   contracts: KirealContracts;
 } {
   const uniswap = {
+    v2Factory: env.UNISWAP_V2_FACTORY ?? null,
     v3Factory: env.UNISWAP_V3_FACTORY,
     v3Quoter: env.UNISWAP_V3_QUOTER,
     poolManager: env.UNISWAP_V4_POOL_MANAGER,
@@ -74,6 +76,7 @@ export function readChain(env: Pick<ChainEnv, "APP_ENV" | "CHAIN_ID" | keyof typ
     usdg: env.USDG_ADDRESS ?? null,
   };
   const names = {
+    v2Factory: "UNISWAP_V2_FACTORY",
     v3Factory: "UNISWAP_V3_FACTORY",
     v3Quoter: "UNISWAP_V3_QUOTER",
     poolManager: "UNISWAP_V4_POOL_MANAGER",
