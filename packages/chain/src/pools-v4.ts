@@ -142,10 +142,19 @@ export async function newV4Pools(
   const either = [token, ...others];
   const [event] = poolManagerAbi;
   const args = { currency0: either, currency1: either };
-  const logs = await c.getLogs({ address: uniswap.poolManager, event, args, fromBlock: from, toBlock: to, strict: true });
+  const logs = await c.getLogs({
+    address: uniswap.poolManager,
+    event,
+    args,
+    fromBlock: from,
+    toBlock: to,
+    strict: true,
+  });
   return logs
     .map(({ args }) => poolOf(args))
-    .filter(({ currency0: a, currency1: b }) => (a === token && others.includes(b)) || (b === token && others.includes(a)));
+    .filter(
+      ({ currency0: a, currency1: b }) => (a === token && others.includes(b)) || (b === token && others.includes(a)),
+    );
 }
 
 function poolOf(created: V4Pool): V4Pool {
