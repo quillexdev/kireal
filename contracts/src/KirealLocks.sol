@@ -81,7 +81,7 @@ contract KirealLocks is ReentrancyGuard {
         if (token.code.length == 0) revert UnsupportedToken();
 
         firstLockId = lockCount + 1;
-        uint256 sum;
+        uint256 sum = 0;
         for (uint256 i; i < n; ++i) {
             _checkSchedule(schedules[i], i);
             sum += schedules[i].amount;
@@ -92,6 +92,8 @@ contract KirealLocks is ReentrancyGuard {
 
         uint256 before = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransferFrom(msg.sender, address(this), sum);
+        // The exact sum has to arrive. Otherwise some lock could only be paid with another lock's tokens.
+        // forge-lint: disable-next-line(incorrect-strict-equality)
         if (IERC20(token).balanceOf(address(this)) != before + sum) revert UnsupportedToken();
     }
 
@@ -125,6 +127,8 @@ contract KirealLocks is ReentrancyGuard {
         Lock storage l = _existing(lockId);
         address from = l.beneficiary;
         l.beneficiary = msg.sender;
+        // The event below reports this change too.
+        // forge-lint: disable-next-line(missing-events-access-control)
         delete pendingBeneficiary[lockId];
         emit BeneficiaryTransferred(lockId, from, msg.sender);
     }
@@ -141,7 +145,7 @@ contract KirealLocks is ReentrancyGuard {
 
     /// @notice How much `release` would send now.
     function releasable(uint256 lockId) external view returns (uint256) {
-        return vestedAt(lockId, uint64(block.timestamp)) - _locks[lockId].released;
+        return vestedAt(lockId, _now()) - _locks[lockId].released;
     }
 
     function _add(uint256 lockId, address token, Schedule calldata s) private {
@@ -164,7 +168,7 @@ contract KirealLocks is ReentrancyGuard {
     /// @dev The only place where tokens leave this contract.
     function _release(uint256 lockId) private returns (uint256 amount) {
         Lock storage l = _existing(lockId);
-        amount = vestedAt(lockId, uint64(block.timestamp)) - l.released;
+        amount = vestedAt(lockId, _now()) - l.released;
         if (amount == 0) return 0;
         l.released += amount;
         lockedOf[l.token] -= amount;
@@ -172,11 +176,16 @@ contract KirealLocks is ReentrancyGuard {
         IERC20(l.token).safeTransfer(l.beneficiary, amount);
     }
 
+    /// @dev One unknown lock makes a whole batch fail.
+    // forge-lint: disable-next-item(require-revert-in-loop)
     function _existing(uint256 lockId) private view returns (Lock storage l) {
         l = _locks[lockId];
         if (l.token == address(0)) revert UnknownLock();
     }
 
+    /// @dev One wrong schedule makes a whole batch fail. The limits are hours to years long, so it doesn't matter if the
+    ///      block's time is a few seconds off.
+    // forge-lint: disable-next-item(block-timestamp, require-revert-in-loop)
     function _checkSchedule(Schedule calldata s, uint256 index) private view {
         if (
             s.beneficiary == address(0) || s.beneficiary == address(this) || s.amount == 0 || s.duration < MIN_DURATION
@@ -184,5 +193,11 @@ contract KirealLocks is ReentrancyGuard {
                 || s.start > block.timestamp + MAX_DURATION || s.cliff < s.start
                 || s.cliff > uint256(s.start) + s.duration
         ) revert InvalidSchedule(index);
+    }
+
+    /// @dev 64 bits hold every second for longer than the universe has existed.
+    function _now() private view returns (uint64) {
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return uint64(block.timestamp);
     }
 }

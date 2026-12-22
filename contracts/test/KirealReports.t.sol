@@ -33,7 +33,7 @@ contract KirealReportsTest is Test {
         vm.prank(alice);
         reports.anchor(HASH, token, 123);
 
-        vm.warp(block.timestamp + 1 days);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
         vm.expectEmit(address(reports));
         emit KirealReports.ReportAnchored(HASH, token, bob, 456, false);
         vm.prank(bob);
@@ -66,7 +66,7 @@ contract KirealReportsTest is Test {
         vm.assume(hash != bytes32(0) && first != second);
         vm.prank(first);
         reports.anchor(hash, token, 1);
-        vm.warp(block.timestamp + later);
+        vm.warp(vm.getBlockTimestamp() + later);
         vm.prank(second);
         reports.anchor(hash, token, 2);
         (address by, uint64 at) = reports.firstAnchor(hash);

@@ -32,7 +32,7 @@ const mutations = [
   ["A lock may start too far back", LOCKS, "uint256(s.start) + MAX_PAST_START < block.timestamp", "uint256(s.start) + MAX_PAST_START + 1 < block.timestamp"],
   ["The cliff may be after the end", LOCKS, "s.cliff > uint256(s.start) + s.duration", "s.cliff > uint256(s.start) + s.duration + 1"],
   ["The lock contract can be the beneficiary", LOCKS, " || s.beneficiary == address(this)", ""],
-  ["releasable forgets what was paid", LOCKS, "return vestedAt(lockId, uint64(block.timestamp)) - _locks[lockId].released;", "return vestedAt(lockId, uint64(block.timestamp));"],
+  ["releasable forgets what was paid", LOCKS, "return vestedAt(lockId, _now()) - _locks[lockId].released;", "return vestedAt(lockId, _now());"],
   ["The wrong index is reported", LOCKS, "_checkSchedule(schedules[i], i);", "_checkSchedule(schedules[i], i + 1);"],
   ["mulDivUp rounds down", MATH, "return FullMath.mulDivRoundingUp(a, b, d);", "return FullMath.mulDiv(a, b, d);"],
   ["A buy rounds its fee down", MATH, "fee = FullMath.mulDivRoundingUp(ethIn, feeBps, BPS);", "fee = FullMath.mulDiv(ethIn, feeBps, BPS);"],

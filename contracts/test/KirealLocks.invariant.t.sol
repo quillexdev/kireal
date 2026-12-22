@@ -182,9 +182,9 @@ contract LocksHandler is Test {
     }
 
     function wait_(uint256 time) external {
-        vm.warp(block.timestamp + bound(time, 0, 45 days));
+        vm.warp(vm.getBlockTimestamp() + bound(time, 0, 45 days));
         for (uint256 id = 1; id <= locks.lockCount(); ++id) {
-            uint256 vested = locks.vestedAt(id, uint64(block.timestamp));
+            uint256 vested = locks.vestedAt(id, uint64(vm.getBlockTimestamp()));
             assertGe(vested, highestVested[id], "I4: vested tokens went down");
             highestVested[id] = vested;
         }
@@ -224,7 +224,7 @@ contract KirealLocksInvariantTest is Test {
         uint256[] memory owed = new uint256[](handler.tokenCount());
         for (uint256 id = 1; id <= count; ++id) {
             KirealLocks.Lock memory l = locks.getLock(id);
-            uint256 vested = locks.vestedAt(id, uint64(block.timestamp));
+            uint256 vested = locks.vestedAt(id, uint64(vm.getBlockTimestamp()));
             assertLe(l.released, vested, "I3: released more than has vested");
             assertLe(vested, l.total, "I3: vested more than the total");
             for (uint256 t; t < owed.length; ++t) {
@@ -244,7 +244,7 @@ contract KirealLocksInvariantTest is Test {
 
     /// @dev I5, and that every token ends up with a beneficiary.
     function afterInvariant() public {
-        vm.warp(block.timestamp + 10_000 days);
+        vm.warp(vm.getBlockTimestamp() + 10_000 days);
         uint256 count = locks.lockCount();
         for (uint256 id = 1; id <= count; ++id) {
             if (locks.releasable(id) > 0) locks.release(id);

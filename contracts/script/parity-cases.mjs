@@ -186,7 +186,6 @@ function math() {
 const POOLS = 200;
 const PARTS = 4;
 const MAX_I128 = (1n << 127n) - 1n;
-const floorTo = (value, step) => Math.floor(value / step) * step;
 
 /** A pool of random positions, and up to four sales one after another with the engine's answers. */
 function pool(seed, kind, spacings) {
@@ -197,7 +196,10 @@ function pool(seed, kind, spacings) {
     spacing = r.pick([1, 2, 7, 100, 2000, kind === "v3" ? 16383 : 32767, r.int(1, 1000)]);
   }
   // A v3 factory gives each fee one spacing for good.
-  if (kind === "v3") spacing = spacings.get(lpFee) ?? (spacings.set(lpFee, spacing), spacing);
+  if (kind === "v3") {
+    spacing = spacings.get(lpFee) ?? spacing;
+    spacings.set(lpFee, spacing);
+  }
   const edge = Math.floor(887272 / spacing);
   const reach = r.pick([2000, 60_000, 300_000, 800_000]);
   let tick = r.int(-reach, reach);
@@ -215,7 +217,9 @@ function pool(seed, kind, spacings) {
     const upper = Math.min(edge, middle + r.int(1, half));
     if (lower >= upper) continue;
     const [a, b] = [sqrtPriceAtTick(lower * spacing), sqrtPriceAtTick(upper * spacing)];
-    const at = start < a ? a : start > b ? b : start;
+    let at = start;
+    if (at < a) at = a;
+    else if (at > b) at = b;
     let liquidity = r.sized(100, 10);
     // v4 keeps the amounts of every action in 128 bits.
     while (kind === "v4" && (amount0Delta(at, b, liquidity, true) > MAX_I128 / 4n || amount1Delta(a, at, liquidity, true) > MAX_I128 / 4n)) liquidity >>= 8n;
@@ -228,8 +232,11 @@ function pool(seed, kind, spacings) {
 
   // v3 hides its protocol fee inside the pool's fee. v4 adds its own on top, for each direction.
   const shared = r.chance(0.3);
-  const protocol = [0, 0].map(() => (shared ? (kind === "v3" ? r.int(4, 10) : r.int(0, 1000)) : 0));
-  const total = protocol.map((p) => BigInt(kind === "v3" ? lpFee : p + lpFee - Math.floor((p * lpFee) / 1_000_000)));
+  let protocol = [0, 0].map(() => (shared ? (kind === "v3" ? r.int(4, 10) : r.int(0, 1000)) : 0));
+  const whole = (p) => (kind === "v3" ? lpFee : p + lpFee - Math.floor((p * lpFee) / 1_000_000));
+  // Reports leave out pools that keep everything as a fee. PoolParity.t.sol shows that those never pay anything.
+  if (protocol.some((p) => whole(p) >= 1_000_000)) protocol = [0, 0];
+  const total = protocol.map((p) => BigInt(whole(p)));
   const native = kind === "v4" && r.chance(0.4);
   const counting = kind === "v4" && r.chance(0.25);
 
@@ -259,7 +266,6 @@ function pool(seed, kind, spacings) {
     if (inRange !== state.liquidity) throw new Error(`Seed ${seed}: the liquidity doesn't match the positions`);
     sales.push([down, amount, sale.used, sale.out, state.sqrtPrice, state.tick, state.liquidity]);
   }
-  if (floorTo(center * spacing, spacing) !== center * spacing) throw new Error("Wrong spacing");
   return [
     lpFee, spacing, start, ...protocol, native, counting,
     positions.length, ...positions.flat(), sales.length, ...sales.flat(),

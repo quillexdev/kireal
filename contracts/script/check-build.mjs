@@ -6,8 +6,6 @@ import { locksAbi, mathAbi, reportsAbi } from "../../packages/engine/src/abi.ts"
 const compiler = "0.8.30+commit.73712a01";
 /** Errors from OpenZeppelin that docs/17 section 4 names next to KirealLocks' own. */
 const inherited = { KirealLocks: ["error ReentrancyGuardReentrantCall()", "error SafeERC20FailedOperation(address token)"] };
-/** Errors from Uniswap's math libraries. Solidity lists only those that a contract declares, so this stays empty. */
-const allowed = { KirealMath: [] };
 
 const parameter = (p, indexed) => {
   const type = p.type.startsWith("tuple") ? `(${p.components.map((c) => parameter(c)).join(", ")})${p.type.slice(5)}` : p.type;
@@ -31,8 +29,7 @@ const problem = (text) => {
 for (const [name, wanted] of Object.entries({ KirealMath: mathAbi, KirealLocks: locksAbi, KirealReports: reportsAbi })) {
   const artifact = JSON.parse(readFileSync(new URL(`../out/${name}.sol/${name}.json`, import.meta.url), "utf8"));
   const mine = new Set(describe(artifact.abi));
-  const expected = new Set([...describe(wanted), ...(inherited[name] ?? []), ...(allowed[name] ?? [])]);
-  // docs/17 names no return values for functions with a single unnamed one, and Solidity doesn't either.
+  const expected = new Set([...describe(wanted), ...(inherited[name] ?? [])]);
   for (const line of expected) if (!mine.has(line)) problem(`${name} lacks: ${line}`);
   for (const line of mine) if (!expected.has(line)) problem(`${name} also has: ${line}`);
 

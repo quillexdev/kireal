@@ -50,7 +50,7 @@ contract DeployTest is Test {
     }
 
     function test_refusesAnotherChain() public {
-        uint256 expected = block.chainid;
+        uint256 expected = vm.getChainId();
         vm.chainId(4663);
         vm.expectRevert(abi.encodeWithSelector(Deploy.WrongChain.selector, 4663, expected));
         script.run();

@@ -372,6 +372,22 @@ contract V4ParityPart1Test is V4Parity {
     function test_v4() public {
         _run("v4-1");
     }
+
+    /// @dev Reports leave these pools out. The engine only knows fees below 100%.
+    function test_aFeeOf100PercentPaysNothing() public {
+        _create(Pool(1_000_000, 60, 1 << 96, 0, 0, false, false));
+        _mint(-600, 600, 1e18);
+        Answer memory a = _sell(true, 1e18);
+        assertEq(a.used, 1e18);
+        assertEq(a.out, 0);
+        assertEq(a.sqrtPrice, 1 << 96);
+        // The protocol's fee can also lift an almost complete fee to 100%.
+        _create(Pool(999_999, 60, 1 << 96, 1000, 1000, false, false));
+        _mint(-600, 600, 1e18);
+        a = _sell(false, 1e18);
+        assertEq(a.used, 1e18);
+        assertEq(a.out, 0);
+    }
 }
 
 contract V4ParityPart2Test is V4Parity {

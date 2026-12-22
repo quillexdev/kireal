@@ -29,6 +29,8 @@ contract KirealReports {
         if (hasAnchored[reportHash][msg.sender]) revert AlreadyAnchored();
         hasAnchored[reportHash][msg.sender] = true;
         bool first = firstAnchor[reportHash].at == 0;
+        // 64 bits hold every second for longer than the universe has existed.
+        // forge-lint: disable-next-line(unsafe-typecast)
         if (first) firstAnchor[reportHash] = Anchor(msg.sender, uint64(block.timestamp));
         emit ReportAnchored(reportHash, token, msg.sender, l2Block, first);
     }

@@ -426,9 +426,9 @@ contract KirealLocksReleaseTest is LocksBase {
         uint256 paid;
         uint256 last;
         for (uint256 i; i < jumps.length; ++i) {
-            vm.warp(block.timestamp + bound(jumps[i], 0, (3650 days + 365 days) / 4));
-            uint256 vested = math.vested(s.amount, s.start, s.cliff, s.duration, uint64(block.timestamp));
-            assertEq(locks.vestedAt(1, uint64(block.timestamp)), vested);
+            vm.warp(vm.getBlockTimestamp() + bound(jumps[i], 0, (3650 days + 365 days) / 4));
+            uint256 vested = math.vested(s.amount, s.start, s.cliff, s.duration, uint64(vm.getBlockTimestamp()));
+            assertEq(locks.vestedAt(1, uint64(vm.getBlockTimestamp())), vested);
             assertGe(vested, last);
             assertLe(vested, s.amount);
             last = vested;
@@ -552,7 +552,7 @@ contract Reentrant is ITokenHooks {
         uint256[] memory ids = new uint256[](1);
         ids[0] = 1;
         KirealLocks.Schedule[] memory list = new KirealLocks.Schedule[](1);
-        list[0] = KirealLocks.Schedule(address(this), 1, uint64(block.timestamp), uint64(block.timestamp), 1 hours, true);
+        list[0] = KirealLocks.Schedule(address(this), 1, uint64(vm.getBlockTimestamp()), uint64(vm.getBlockTimestamp()), 1 hours, true);
         bytes[3] memory calls = [
             abi.encodeCall(_locks.release, (1)),
             abi.encodeCall(_locks.releaseMany, (ids)),

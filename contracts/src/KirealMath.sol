@@ -15,6 +15,7 @@ contract KirealMath {
     uint256 public constant VERSION = 1;
     uint256 private constant BPS = 10_000;
     uint24 private constant PIPS = 1_000_000;
+    uint256 private constant MAX_INT256 = (1 << 255) - 1;
 
     error InvalidInput();
     error ExceedsCirculating();
@@ -63,13 +64,15 @@ contract KirealMath {
         pure
         returns (uint160 next, uint256 amountIn, uint256 amountOut, uint256 fee)
     {
-        if (amountRemaining > uint256(type(int256).max) || feePips >= PIPS) revert InvalidInput();
+        if (amountRemaining > MAX_INT256 || feePips >= PIPS) revert InvalidInput();
         if (amountRemaining == 0) {
             // SwapMath reads zero as an exact-output step. A single unit that goes to the fee entirely takes the
             // exact-input path with nothing left to swap, which is what an empty step means here.
             (next, amountIn, amountOut,) = SwapMath.computeSwapStep(sqrtPrice, target, liquidity, -1, PIPS - 1);
             return (next, amountIn, amountOut, 0);
         }
+        // The check above makes this cast exact.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return SwapMath.computeSwapStep(sqrtPrice, target, liquidity, -int256(amountRemaining), feePips);
     }
 
