@@ -1,0 +1,63 @@
+{
+  "rehearsal": {
+    "treasury": "0x616a48e08f42ac722dcf317e0265b9e1bdb32646",
+    "math": "0x9ec038cbc2b42a7539b04e8b656c73a1dd328f87",
+    "locks": "0xafae7fedbf49717fbe84baf968c3807d19fa1aca",
+    "reports": "0xef389db889db8bcf66caf53ede956aed8a3b2207",
+    "testInfra": "0xc811f07b8c78a1005bde213f9c1b81590defd589",
+    "uniswap": {
+      "weth": "0x90897d6d3eb12a1a7ae747ca08975b336d717260",
+      "v3Factory": "0xa89c55c1b2b8ad39ec92959587cc521ca242569c",
+      "v3Quoter": "0x011dbbdf4b4b59d4eaba433d6f1de4e231ffa719",
+      "poolManager": "0x68f181477d3b46c3bb2c11a54af43bde35e80bfa",
+      "stateView": "0xc7fff832247222e00d7edca01a6cfd6ffcd9dc23",
+      "v4Quoter": "0x2223b25076ac9884a3a4b0762ece5f9733ee90d5"
+    },
+    "testWallets": [
+      "0xcce4134cff5bc88566f753f1d5b4638eaa64e4f8",
+      "0x6b232f6df1bbd3ff47a4a06bf8e271b9178cff72",
+      "0xe6689e172a4421817632b7df1ab483720699ca8b",
+      "0xee741e77b200ab6a7412eaae3587b7b3e3a3c012",
+      "0xfc7ce92febeaa19e0ec704494d1fd0bee039cc33",
+      "0x73f58aa668b17aa0700f1fae3c4d57cab8a1ee5b",
+      "0xbae9460b1187665a75c6abe524144a0350f8c024",
+      "0xdbbd1fbdfec5d72c8ef72d6f3104f48cc73af39b",
+      "0x5e5dbe447c60f197bd67e28b645b3a3976639927",
+      "0x8d7810271eec0142f176108d8f1e2df89c5a843c"
+    ]
+  },
+  "staging": {
+    "treasury": "0xddbe1c2a1fca03917f95c7f6ced8270f160d64b6",
+    "math": "0x6d138c497be74fc1ba1016b848cf035d4bbe0a39",
+    "locks": "0x09b702719a03569e1811b03c454d47af414adf01",
+    "reports": "0xfc3402495dea1aa4a05d99913e9457dfe55f6815",
+    "testInfra": "0xb927e49d8adf7423c347cd06b2374e8ba313e166",
+    "uniswap": {
+      "weth": "0x5592a10c70db442d70bbdde1d33552ee2f10f621",
+      "v3Factory": "0x5a96fe935b0b2808cc99dea05a684ae529654ee8",
+      "v3Quoter": "0x8d77d6cd3a474de94c77380042f5a092f57f9931",
+      "poolManager": "0xcd93f682d646d69a6c9d744170bede0ba1c35915",
+      "stateView": "0xce4d2824262d8ea3ee76d966d3a9d06fe93d6b16",
+      "v4Quoter": "0x96c5c481e5356e765fda79644a2ed6508692f111"
+    },
+    "testWallets": [
+      "0x2e82847ccbab906f9f3ad389f0d6ef5339744012",
+      "0x9ba66d08c4115ad0725f617205707c71e1559a8f",
+      "0x125e3884dc5c1ce1d092d88a499f1a34cb8ba791",
+      "0x056f1fd56c0eafd4faae889fffb6f1bc723b9f87",
+      "0x764dbd2d2896aa0416b69837db45a34b16078792",
+      "0xab995dca41b883b6529b3205c7442e9e2622113e",
+      "0x1772b070a7c46d5ff53bf376a3e80d85929b16e2",
+      "0xdb48f4f095f373d53febdf86dc7589b1e7dc8edc",
+      "0x227ee1e7f3f7690ac1f17b5a4565fa10f283d3fc",
+      "0x6b7369ef0dd474f09ffc54f633fe91eb45787e2b"
+    ]
+  },
+  "production": {
+    "treasury": "0xbf99d417d2755132476a0eed833c390095ea27c4",
+    "math": "0x11cdc468fa5d5ce5e90e8798eaf089f4cca1f84d",
+    "locks": "0xe589c8d108742395398789c91404121b95b6b164",
+    "reports": "0xbfd9a1a086ea5fdb32d932a8a4cea4292947db79",
+    "canary": "0xf9e044865e99b4c3db8180c2491d939a913d362b"
+  }
+}
