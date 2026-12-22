@@ -74,9 +74,10 @@ for (const [i, text] of pass.entries()) {
   pass[i] = ["bash", place, ...rest].join(" ");
 }
 if (dirty) {
-  const list = (...options) =>
-    execFileSync("git", ["ls-files", "-z", ...options, "--", ...dirty], { encoding: "utf8" }).split("\0");
-  const names = new Set([...list("-m"), ...list("-o", "--exclude-standard")].filter(Boolean));
+  const list = (...command) => execFileSync("git", [...command, "--", ...dirty], { encoding: "utf8" }).split("\0");
+  // Whatever differs from HEAD, staged or not. Files that are gone here are removed there too.
+  const changed = list("diff", "--name-only", "--no-renames", "-z", "HEAD");
+  const names = new Set([...changed, ...list("ls-files", "-z", "-o", "--exclude-standard")].filter(Boolean));
   const files = [...names].map((name) => [
     name,
     existsSync(name) && statSync(name).isFile() ? readFileSync(name).toString("base64") : null,

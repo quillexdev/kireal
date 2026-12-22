@@ -1,8 +1,9 @@
+import { isNodeTrouble } from "@kireal/chain";
 import type { PublicClient } from "viem";
 import type { z } from "zod";
 import { readEnv, serviceVars } from "./env.ts";
 import { createLog, type Log } from "./log.ts";
-import { createLife, type Life } from "./shutdown.ts";
+import { createLife, type Life, sleep } from "./shutdown.ts";
 
 export interface Context<T extends z.ZodRawShape> {
   readonly env: z.output<z.ZodObject<typeof serviceVars & T>>;
@@ -39,4 +40,23 @@ export async function start<T extends z.ZodRawShape>(
 export async function assertChain(client: PublicClient, chainId: number, name: string): Promise<void> {
   const actual = await client.getChainId();
   if (actual !== chainId) throw new Error(`${name} is on chain ${actual}, not on ${chainId}`);
+}
+
+/** The same for services that go on forever. They wait for a node that doesn't answer, instead of giving up. */
+export async function waitForChain(
+  client: PublicClient,
+  chainId: number,
+  name: string,
+  { log, signal, everyMs = 5_000 }: { readonly log: Log; readonly signal: AbortSignal; readonly everyMs?: number },
+): Promise<void> {
+  for (;;) {
+    try {
+      return await assertChain(client, chainId, name);
+    } catch (err) {
+      if (!isNodeTrouble(err)) throw err;
+      log.warn({ err, source: name }, "the node doesn't answer");
+    }
+    await sleep(everyMs, signal);
+    signal.throwIfAborted();
+  }
 }

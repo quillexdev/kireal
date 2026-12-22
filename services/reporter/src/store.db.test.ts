@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { SkipReason } from "@kireal/chain";
-import { reportFailures, reportStages, reports, tokens } from "@kireal/db";
+import { chainCursors, reportFailures, reportStages, reports, tokens } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import { type Address, type Hex, KirealError, keccak256, MAX_U256, parseResult, parseSnapshot } from "@kireal/engine";
 import { checkedLeg, type ReportMeta, reportMeta } from "@kireal/service-shared/report";
@@ -9,7 +9,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
 import { EnginesDisagree, type FinishedReport, type ReportRequest } from "./pipeline.ts";
-import { hourlyRates, storeFailure, storeReport, storeStage } from "./store.ts";
+import { hourlyRates, stalledStreams, storeFailure, storeReport, storeStage } from "./store.ts";
 
 const TOKEN = `0x${"7".repeat(40)}` as Address;
 const OTHER = `0x${"9".repeat(40)}` as Address;
@@ -248,5 +248,21 @@ describe("the rates of the last hour", () => {
       failure("TOO_MANY_CALLS", 1),
     ]);
     expect(await hourlyRates(db)).toEqual({ attempts: 9, failed: 6, disagreed: 2 });
+  });
+});
+
+describe("an index that doesn't go on", () => {
+  it("is one that nobody has written for five minutes", async () => {
+    const { db } = database;
+    expect(await stalledStreams(db)).toEqual([]);
+    const cursor = (stream: string, seconds: number) => ({
+      stream,
+      firstBlock: 0n,
+      nextBlock: 1n,
+      headBlock: 2n,
+      updatedAt: sql`now() - make_interval(secs => ${seconds})`,
+    });
+    await db.insert(chainCursors).values([cursor("v4-pools", 305), cursor("locks", 290), cursor("anchors", 86_400)]);
+    expect(await stalledStreams(db)).toEqual(["anchors", "v4-pools"]);
   });
 });

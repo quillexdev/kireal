@@ -1,6 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { isApiCode, KirealError } from "@kireal/engine";
-import { checkReadiness } from "@kireal/service-shared/health";
+import { readiness } from "@kireal/service-shared/health";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import { HTTPException } from "hono/http-exception";
@@ -29,14 +29,15 @@ export function createApp(context: AppContext): OpenAPIHono<AppEnv> {
 
   app.use(security(log));
   app.get("/healthz", (c) => c.json({ ok: true }));
+  const ready = readiness(context.needs);
   app.get("/readyz", async (c) => {
-    const result = await checkReadiness(context.ready);
+    const result = await ready();
     c.header("Cache-Control", "no-store");
     return c.json(result, result.ok ? 200 : 503);
   });
 
   app.use("/v1/*", cors(context.webOrigin));
-  app.use("/v1/*", limit(new RateLimiter(REQUESTS_PER_MINUTE), context.secret));
+  app.use(limit(new RateLimiter(REQUESTS_PER_MINUTE), context.secret));
   app.use("/v1/*", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: refuse }));
   app.use("/v1/*", compress());
   configRoutes(app, context);
@@ -54,8 +55,9 @@ export function createApp(context: AppContext): OpenAPIHono<AppEnv> {
   });
   app.onError((error, c) => {
     const requestId = c.get("requestId");
-    // Hono itself refuses a body that isn't JSON.
-    const known = error instanceof HTTPException && error.status < 500 ? new KirealError("BAD_REQUEST") : error;
+    // Hono itself refuses a body that isn't JSON. A visitor who leaves in the middle of sending one isn't our error.
+    const isTheirs = (error instanceof HTTPException && error.status < 500) || c.req.raw.signal.aborted;
+    const known = isTheirs ? new KirealError("BAD_REQUEST") : error;
     const { code, detail } =
       known instanceof KirealError && isApiCode(known.code)
         ? { code: known.code, detail: known.detail }

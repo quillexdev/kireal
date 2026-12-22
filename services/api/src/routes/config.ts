@@ -3,6 +3,7 @@ import { ETH, quoteAssets } from "@kireal/chain";
 import { SIZES } from "@kireal/engine";
 import { VERSION } from "@kireal/service-shared/version";
 import type { AppContext, AppEnv } from "../context.ts";
+import { answer, failures } from "../openapi.ts";
 
 const address = z.string().regex(/^0x[0-9a-f]{40}$/);
 const configSchema = z
@@ -40,7 +41,7 @@ const route = createRoute({
   method: "get",
   path: "/v1/config",
   summary: "Networks, contract addresses and what is open",
-  responses: { 200: { description: "OK", content: { "application/json": { schema: configSchema } } } },
+  responses: { ...answer("OK", configSchema), ...failures },
 });
 
 export function configRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): void {

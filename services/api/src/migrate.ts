@@ -8,7 +8,7 @@ const { APP_ENV, APP_COMMIT, DATABASE_URL } = serviceVars;
 try {
   const env = readEnv({ APP_ENV, APP_COMMIT, DATABASE_URL });
   const log = createLog({ service: "migrate", env: env.APP_ENV, commit: env.APP_COMMIT });
-  const { pool, close } = connect(env.DATABASE_URL, { name: "migrate", max: 1 });
+  const { pool, close } = connect(env.DATABASE_URL, { name: "migrate", max: 1, timeoutMs: 15 * 60_000 });
   try {
     const applied = await migrate(pool);
     await migrateQueue(env.DATABASE_URL, { name: "migrate", log, max: 1 });

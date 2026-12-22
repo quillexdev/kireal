@@ -1,15 +1,17 @@
 import { serve } from "@hono/node-server";
 import { createRpc, searchExplorer } from "@kireal/chain";
-import { connect, waitForSchema } from "@kireal/db";
+import { chainCursors, connect, waitForSchema } from "@kireal/db";
 import { ContractWatch } from "@kireal/service-shared/contracts";
 import { chainVars, readChain, variable } from "@kireal/service-shared/env";
 import { beat } from "@kireal/service-shared/heartbeat";
 import { openQueue } from "@kireal/service-shared/queue";
-import { assertChain, start } from "@kireal/service-shared/start";
+import { start, waitForChain } from "@kireal/service-shared/start";
+import { desc } from "drizzle-orm";
 import { z } from "zod";
 import { createApp } from "./app.ts";
 import { headReader } from "./head.ts";
 import { reportQueue } from "./queue.ts";
+import { unix } from "./report.ts";
 import { settingsReader } from "./settings.ts";
 import { tokenReader } from "./tokens.ts";
 
@@ -29,18 +31,22 @@ await start("api", vars, async ({ env, log, life }) => {
   const { db, pool, close } = connect(env.DATABASE_URL, {
     name: "api",
     max: 15,
+    // Nobody waits longer than this for an answer.
+    timeoutMs: 10_000,
     onError: (err) => log.warn({ err }, "a database connection broke"),
   });
   life.onExit("database", close);
   const client = createRpc(env.RPC_URLS_A);
   const watch = new ContractWatch(client, contracts, log);
-  const head = headReader(client);
+  const head = headReader(client, async () => {
+    const [cursor] = await db.select().from(chainCursors).orderBy(desc(chainCursors.headBlock)).limit(1);
+    // The index follows the chain closely, so it saw this block when it was new.
+    return cursor ? { number: cursor.headBlock, time: unix(cursor.updatedAt), at: cursor.updatedAt.getTime() } : null;
+  });
 
-  await assertChain(client, config.chainId, "RPC_URLS_A");
-  await waitForSchema(pool, { signal, timeoutMs: 60_000 });
+  await waitForSchema(pool, { signal });
   const boss = await openQueue(env.DATABASE_URL, { name: "api", log, role: "send" });
   life.onExit("queue", () => boss.stop({ graceful: false }));
-  await Promise.all([watch.check(), head()]);
 
   const explorerApi = env.EXPLORER_API_URL;
   const app = createApp({
@@ -61,16 +67,27 @@ await start("api", vars, async ({ env, log, life }) => {
     explorer: explorerApi === undefined ? null : (text) => searchExplorer(explorerApi, text),
     watch,
     settings: settingsReader(db, env.APP_ENV),
-    ready: async () => ({
-      database: await pool.query("select 1").then(() => true),
-      rpc: await client.getChainId().then((id) => id === config.chainId),
-    }),
+    needs: {
+      database: () => pool.query("select 1").then(() => true),
+      rpc: () => client.getChainId().then((id) => id === config.chainId),
+    },
     log,
   });
-  // Both IPv4 and IPv6: Railway's private network uses IPv6.
-  const server = serve({ fetch: app.fetch, port: env.PORT, hostname: "::" });
+  const server = serve({
+    fetch: app.fetch,
+    port: env.PORT,
+    // Both IPv4 and IPv6: Railway's private network uses IPv6.
+    hostname: "::",
+    // Railway's proxy keeps idle connections for 60 seconds. If this side closes one first, a request can get lost in it.
+    serverOptions: { keepAliveTimeout: 65_000, headersTimeout: 66_000 },
+  });
   // Requests that already arrived are still answered.
   life.onExit("server", () => new Promise((done) => server.close(done)));
   log.info({ port: env.PORT }, "listening");
-  await Promise.all([watch.watch(signal), beat(db, "api", () => ({ contractsReady: watch.ready }), log, signal)]);
+  await Promise.all([
+    // The reports in the database can be read while the node is down.
+    waitForChain(client, config.chainId, "RPC_URLS_A", { log, signal }),
+    watch.watch(signal, 15_000),
+    beat(db, "api", () => ({ contractsReady: watch.ready }), log, signal),
+  ]);
 });

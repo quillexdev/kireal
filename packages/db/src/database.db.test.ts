@@ -1,5 +1,8 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { connect } from "./client.ts";
 import { holdLock } from "./lock.ts";
 import { MIGRATIONS, migrate, SCHEMA_VERSION, schemaVersion, waitForSchema } from "./migrate.ts";
 import * as schema from "./schema.ts";
@@ -24,6 +27,14 @@ describe("migrations", () => {
     expect(await schemaVersion(pool)).toBe(SCHEMA_VERSION);
     expect(await migrate(pool)).toEqual([]);
     await waitForSchema(pool, { signal, timeoutMs: 1 });
+  });
+
+  it("are all the files in their folder, in order", () => {
+    const folder = new URL("../migrations/", import.meta.url);
+    const files = readdirSync(folder).sort();
+    expect(files).toEqual(MIGRATIONS.map(({ version, name }) => `${String(version).padStart(4, "0")}_${name}.sql`));
+    expect(MIGRATIONS.map(({ version }) => version)).toEqual(files.map((_, i) => i + 1));
+    expect(MIGRATIONS.map((m) => m.sql)).toEqual(files.map((file) => readFileSync(new URL(file, folder), "utf8")));
   });
 
   it("refuse to continue if an applied file was changed", async () => {
@@ -94,6 +105,19 @@ describe("schema", () => {
   });
 });
 
+describe("a connection", () => {
+  it("gives up a statement that takes too long, and works again afterwards", async () => {
+    const { db, pool, close, url } = await createTestDatabase(server);
+    const impatient = connect(url, { name: "test", max: 1, timeoutMs: 200 });
+    await expect(impatient.pool.query("select pg_sleep(5)")).rejects.toThrow("statement timeout");
+    expect((await impatient.pool.query("select 1 as one")).rows).toEqual([{ one: 1 }]);
+    await impatient.close();
+    expect((await db.execute(sql`select 1 as one`)).rows).toEqual([{ one: 1 }]);
+    expect(pool.options.query_timeout).toBeGreaterThan(Number(pool.options.statement_timeout));
+    await close();
+  });
+});
+
 describe("advisory lock", () => {
   it("lets the second process wait until the first one is done", async () => {
     const database = await createTestDatabase(server);
@@ -124,7 +148,11 @@ describe("advisory lock", () => {
     const waiting = holdLock(database.url, 2, { signal: ending.signal, onLost: () => {}, retryMs: 20 });
     ending.abort(new Error("the end"));
     await expect(waiting).rejects.toThrow("the end");
-    await database.pool.query("select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory'");
+    // Other tests hold locks on the same server, but in databases of their own.
+    await database.pool.query(
+      `select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory'
+        and database = (select oid from pg_database where datname = current_database())`,
+    );
     await expect.poll(() => lost).toBeInstanceOf(Error);
     await lock.release();
     await database.close();

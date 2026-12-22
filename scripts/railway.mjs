@@ -16,7 +16,10 @@ const ALL = ["rehearsal", "staging", "production"];
 const PGDATA = "/var/lib/postgresql/data";
 const POSTGRES_IMAGE = "ghcr.io/railwayapp-templates/postgres-ssl:18";
 
-/** docs/11 section 2, scaled to the Hobby plan (docs/16, D-23). */
+/**
+ * docs/11 section 2, scaled to the Hobby plan (docs/16, D-23). Services that go on forever are always started again.
+ * With ON_FAILURE, Railway would give up after ten times, and a longer outage of a node or the database would end them.
+ */
 const SERVICES = {
   Postgres: { envs: ALL, image: POSTGRES_IMAGE, cpu: 2, memory: 2, volume: PGDATA },
   api: {
@@ -24,19 +27,19 @@ const SERVICES = {
     cpu: 1,
     memory: 1,
     health: "/readyz",
-    restart: "ON_FAILURE",
+    restart: "ALWAYS",
     domain: (env) => placeOf(env).api,
     before: "node dist/migrate.js",
   },
-  indexer: { envs: ALL, cpu: 1, memory: 1, health: "/readyz", restart: "ON_FAILURE" },
-  reporter: { envs: ALL, cpu: 2, memory: 2, health: "/readyz", restart: "ON_FAILURE" },
+  indexer: { envs: ALL, cpu: 1, memory: 1, health: "/readyz", restart: "ALWAYS" },
+  reporter: { envs: ALL, cpu: 2, memory: 2, health: "/readyz", restart: "ALWAYS" },
   ops: { envs: ALL, cpu: 4, memory: 8, restart: "ON_FAILURE", volume: "/data" },
   chain: {
     envs: ["rehearsal"],
     cpu: 2,
     memory: 4,
     health: "/healthz",
-    restart: "ON_FAILURE",
+    restart: "ALWAYS",
     volume: "/data",
     domain: (env) => placeOf(env).rpc,
   },

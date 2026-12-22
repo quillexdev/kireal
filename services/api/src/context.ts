@@ -2,7 +2,7 @@ import type { HttpBindings } from "@hono/node-server";
 import type { ChainConfig, FoundToken, KirealContracts } from "@kireal/chain";
 import type { Database } from "@kireal/db";
 import type { ContractWatch } from "@kireal/service-shared/contracts";
-import type { Readiness } from "@kireal/service-shared/health";
+import type { Conditions } from "@kireal/service-shared/health";
 import type { Log } from "@kireal/service-shared/log";
 import type { PublicClient } from "viem";
 import type { HeadReader } from "./head.ts";
@@ -28,11 +28,11 @@ export interface AppContext {
   readonly head: HeadReader;
   readonly queue: ReportQueue;
   readonly tokens: TokenReader;
-  /** Finds tokens by a text in the network's block explorer. Null where there is none. */
+  /** Finds tokens by a text in the network's block explorer, or fails. Null where there is none. */
   readonly explorer: ((text: string) => Promise<readonly FoundToken[]>) | null;
   readonly watch: Pick<ContractWatch, "ready">;
   readonly settings: SettingsReader;
-  readonly ready: Readiness;
+  readonly needs: Conditions;
   readonly log: Log;
 }
 /** What the middleware adds to each request. */

@@ -9,7 +9,7 @@ import { beat } from "@kireal/service-shared/heartbeat";
 import { openQueue, REPORT_QUEUE, type ReportJob, type ReportOutcome } from "@kireal/service-shared/queue";
 import { OWN_FAILURES } from "@kireal/service-shared/report";
 import { sleep } from "@kireal/service-shared/shutdown";
-import { assertChain, start } from "@kireal/service-shared/start";
+import { assertChain, start, waitForChain } from "@kireal/service-shared/start";
 import { VERSION } from "@kireal/service-shared/version";
 import { z } from "zod";
 import release from "../../../engine/release.json" with { type: "json" };
@@ -47,11 +47,11 @@ await start("reporter", vars, async ({ env, log, life }) => {
   const alarms = new Alarms(env.APP_ENV, log, env.ALERT_WEBHOOK_URL);
 
   let started = false;
-  const health = await serveHealth(env.PORT, async () => ({
-    database: await pool.query("select 1").then(() => true),
-    rpc: await a.getChainId().then((id) => id === config.chainId),
-    started,
-  }));
+  const health = await serveHealth(env.PORT, {
+    database: () => pool.query("select 1").then(() => true),
+    rpc: () => a.getChainId().then((id) => id === config.chainId),
+    started: () => started,
+  });
   life.onExit("health", () => health.close());
 
   const engines = {
@@ -65,7 +65,7 @@ await start("reporter", vars, async ({ env, log, life }) => {
   });
   log.info(tested, "both engines passed their own test");
 
-  await assertChain(a, config.chainId, "RPC_URLS_A");
+  await waitForChain(a, config.chainId, "RPC_URLS_A", { log, signal });
   if (b) {
     await assertChain(b, config.chainId, "RPC_URLS_B").catch((err) => {
       if (!isNodeTrouble(err)) throw err;

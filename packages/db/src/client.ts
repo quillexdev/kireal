@@ -15,18 +15,25 @@ export interface ConnectOptions {
   /** Shown in pg_stat_activity. */
   readonly name: string;
   readonly max?: number;
+  /** How long one statement may take. */
+  readonly timeoutMs?: number;
   /** Called when an idle connection breaks. The pool replaces it by itself. */
   readonly onError?: (error: Error) => void;
 }
 
-export function connect(url: string, { name, max = 10, onError = () => {} }: ConnectOptions): Connection {
+export function connect(
+  url: string,
+  { name, max = 10, timeoutMs = 30_000, onError = () => {} }: ConnectOptions,
+): Connection {
   const pool = new pg.Pool({
     connectionString: url,
     application_name: name,
     max,
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,
-    statement_timeout: 30_000,
+    // The server ends a statement that takes too long. The second limit is for a server that doesn't answer at all.
+    statement_timeout: timeoutMs,
+    query_timeout: timeoutMs + 5_000,
     keepAlive: true,
   });
   pool.on("error", onError);

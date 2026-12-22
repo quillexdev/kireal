@@ -3,7 +3,7 @@ import { connect, holdLock, LOCKS, waitForSchema } from "@kireal/db";
 import { chainVars, readChain } from "@kireal/service-shared/env";
 import { serveHealth } from "@kireal/service-shared/health";
 import { beat } from "@kireal/service-shared/heartbeat";
-import { assertChain, start } from "@kireal/service-shared/start";
+import { start, waitForChain } from "@kireal/service-shared/start";
 import { followLockTokens } from "./jobs/lock-tokens.ts";
 import { pruneDaily } from "./jobs/prune.ts";
 import { follow, type StreamState } from "./stream.ts";
@@ -22,14 +22,14 @@ await start("indexer", chainVars, async ({ env, log, life }) => {
   const client = createRpc(env.RPC_URLS_A);
   const states = new Map<string, StreamState>();
   let started = false;
-  const health = await serveHealth(env.PORT, async () => ({
-    database: await pool.query("select 1").then(() => true),
-    rpc: await client.getChainId().then((id) => id === config.chainId),
-    started,
-  }));
+  const health = await serveHealth(env.PORT, {
+    database: () => pool.query("select 1").then(() => true),
+    rpc: () => client.getChainId().then((id) => id === config.chainId),
+    started: () => started,
+  });
   life.onExit("health", () => health.close());
 
-  await assertChain(client, config.chainId, "RPC_URLS_A");
+  await waitForChain(client, config.chainId, "RPC_URLS_A", { log, signal });
   await waitForSchema(pool, { signal });
   // Ready from here on. During a deployment the old instance still holds the lock, and it only stops once this one is
   // ready.

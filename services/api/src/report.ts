@@ -15,19 +15,41 @@ const DYNAMIC_FEE = 0x800000;
 /** Reports never change, so the ones that people look at right now are kept. Their anchors aren't part of this. */
 const KEPT = 200;
 const kept = new Map<Hex, Described>();
+/** Reports that are being read. A link that many people open at once is only read for the first one. */
+const reading = new Map<Hex, Promise<Described | null>>();
 
 type Described = Omit<Report, "anchors" | "anchorCount">;
 type Row = typeof reports.$inferSelect;
 
-export async function readReport(db: Database, hash: Hex): Promise<Report | null> {
-  let report = kept.get(hash);
-  if (!report) {
-    const [row] = await db.select().from(reports).where(eq(reports.hash, hash));
-    if (!row) return null;
-    report = await describeReport(row);
-    kept.set(hash, report);
-    if (kept.size > KEPT) kept.delete(kept.keys().next().value as Hex);
+async function findReport(db: Database, hash: Hex): Promise<Described | null> {
+  const known = kept.get(hash);
+  if (known) {
+    // The one that nobody has read for the longest time goes first.
+    kept.delete(hash);
+    kept.set(hash, known);
+    return known;
   }
+  const other = reading.get(hash);
+  if (other) return other;
+  const work = db
+    .select()
+    .from(reports)
+    .where(eq(reports.hash, hash))
+    .then(([row]) => (row ? describeReport(row) : null));
+  reading.set(hash, work);
+  try {
+    const report = await work;
+    if (report) kept.set(hash, report);
+    if (kept.size > KEPT) kept.delete(kept.keys().next().value as Hex);
+    return report;
+  } finally {
+    reading.delete(hash);
+  }
+}
+
+export async function readReport(db: Database, hash: Hex): Promise<Report | null> {
+  const report = await findReport(db, hash);
+  if (!report) return null;
   const mine = eq(anchors.reportHash, hash);
   const [first, [total]] = await Promise.all([
     db

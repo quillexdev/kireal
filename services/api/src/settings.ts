@@ -1,6 +1,6 @@
 import { type Database, settings } from "@kireal/db";
+import { memo } from "@kireal/service-shared/memo";
 import { inArray } from "drizzle-orm";
-import { memo } from "./memo.ts";
 
 export interface Settings {
   /** Whether the site shows everything, or only that it opens soon. */

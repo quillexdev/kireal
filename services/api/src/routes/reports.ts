@@ -3,14 +3,15 @@ import { gunzip } from "node:zlib";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { quoteAssets, quoteTokens } from "@kireal/chain";
 import { reportFailures, reportStages, reports } from "@kireal/db";
-import { type Hex, KirealError } from "@kireal/engine";
+import { type Address, type Hex, KirealError } from "@kireal/engine";
+import { memo } from "@kireal/service-shared/memo";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import type { TypedResponse } from "hono";
 import type { AppContext, AppEnv } from "../context.ts";
 import { describeApiError } from "../errors.ts";
-import { memo } from "../memo.ts";
 import { clientOf, RateLimiter } from "../middleware/limits.ts";
 import { addressInput, answer, failures, hashInput, inJson, paging } from "../openapi.ts";
+import { heavy } from "../pace.ts";
 import { readReport, unix } from "../report.ts";
 import { asset, hash, historyPoint, type Job, jobSchema, pageOf, reportItem, reportSchema } from "../schemas.ts";
 
@@ -215,22 +216,27 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
     );
   });
 
-  app.openapi(historyRoute, async (c) => {
-    const { address: token } = c.req.valid("param");
-    const { quote } = c.req.valid("query");
-    const mine = sql`${reports.token} = ${token} and ${reports.quote} = ${quote}`;
-    const { rows } = await db.execute<{ hash: Hex; time: string; face: string; exit: string | null }>(sql`
-      with ends as (select min(${reports.blockTime}) as first, max(${reports.blockTime}) as last from ${reports} where ${mine})
-      select distinct on (part) ${reports.hash} as hash, ${reports.blockTime} as time, ${reports.face}::text as face,
-        case when ${reports.exitFullKnown} then ${reports.exitFull}::text end as exit,
-        (${reports.blockTime} - ends.first) * ${HISTORY_POINTS} / (ends.last - ends.first + 1) as part
-      from ${reports}, ends where ${mine}
-      order by part, ${reports.blockNumber} desc`);
-    c.header("Cache-Control", brief);
-    return c.json(
-      { items: rows.map(({ hash, time, face, exit }) => ({ hash, blockTime: Number(time), face, exitFull: exit })) },
-      200,
+  // Popular tokens have a new report every 30 seconds, and all of them have to be looked at.
+  const history = memo({ ttlMs: 30_000, max: 1_000 }, async (key) => {
+    const [token, quote] = key.split(":") as [Address, "ETH" | "USDG"];
+    const time = reports.blockTime;
+    const { rows } = await heavy(() =>
+      db.execute<{ hash: Hex; time: string; face: string; exit: string | null }>(sql`
+        with mine as (
+          select ${reports.hash} as hash, ${time} as time, ${reports.face}::text as face, ${reports.blockNumber} as block,
+            case when ${reports.exitFullKnown} then ${reports.exitFull}::text end as exit,
+            (${time} - min(${time}) over ()) * ${HISTORY_POINTS} / (max(${time}) over () - min(${time}) over () + 1) as part
+          from ${reports} where ${reports.token} = ${token} and ${reports.quote} = ${quote})
+        select distinct on (part) hash, time, face, exit from mine
+        order by part, case when part = 0 then block end, block desc`),
     );
+    return rows.map(({ hash, time, face, exit }) => ({ hash, blockTime: Number(time), face, exitFull: exit }));
+  });
+  app.openapi(historyRoute, async (c) => {
+    const { address } = c.req.valid("param");
+    const items = await history(`${address}:${c.req.valid("query").quote}`);
+    c.header("Cache-Control", brief);
+    return c.json({ items }, 200);
   });
 
   app.openapi(oneRoute, async (c) => {

@@ -211,7 +211,8 @@ export const tokenSchema = z
     token: tokenRef.extend({ decimals: z.int() }),
     quotes: z.array(asset).openapi({ description: "The assets that a Uniswap v3 or v4 pool pays for this token" }),
     reports: z
-      .object({ ETH: reportSchema.nullable(), USDG: reportSchema.nullable() })
+      // nullable() would ask for an object even where there is none.
+      .object({ ETH: z.union([reportSchema, z.null()]), USDG: z.union([reportSchema, z.null()]) })
       .openapi({ description: "The newest report for each asset" }),
     locks: z.object({ count: z.int(), active: z.int(), total: amount, vested: amount, released: amount }),
     unlocks: z
@@ -249,7 +250,7 @@ export const statusSchema = z
   .object({
     overall: z.enum(["operational", "delayed", "down"]),
     chainId: z.int(),
-    latestBlock: z.string(),
+    latestBlock: z.string().nullable(),
     services: z.array(
       z.object({
         name: z.enum(["api", "indexer", "reporter"]),
@@ -258,17 +259,21 @@ export const statusSchema = z
         version: z.string().nullable(),
       }),
     ),
-    v4IndexPercent: z.int(),
+    v4IndexPercent: z.int().nullable(),
     engine: verdictSchema,
-    last24h: z.object({
-      reports: z.int(),
-      medianSeconds: z.number().nullable(),
-      checksMatched: z.int(),
-      checksRun: z.int(),
-      failed: z.int(),
-    }),
+    last24h: z
+      .object({
+        reports: z.int(),
+        medianSeconds: z.number().nullable(),
+        checksMatched: z.int(),
+        checksRun: z.int(),
+        failed: z.int(),
+      })
+      .nullable()
+      .openapi({ description: "Null while the database can't be read" }),
     recompute: z
       .object({ matched: z.int(), run: z.int() })
+      .nullable()
       .openapi({ description: "Old reports that were computed again in the last 30 days" }),
   })
   .openapi("Status");

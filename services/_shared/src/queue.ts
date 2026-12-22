@@ -43,7 +43,10 @@ export interface QueueOptions {
 }
 
 function create(url: string, { name, log, max = 3 }: QueueOptions, role: "migrate" | "send" | "work"): PgBoss {
+  // Goes on to the connections. Without it, a database that is stuck would keep everybody waiting forever.
+  const patience = { query_timeout: role === "migrate" ? 15 * 60_000 : 15_000 };
   const boss = new PgBoss({
+    ...patience,
     connectionString: url,
     application_name: `${name} queue`,
     instanceName: name,

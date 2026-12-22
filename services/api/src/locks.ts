@@ -1,6 +1,7 @@
 import { type Database, locks, type tokens } from "@kireal/db";
 import { type Address, vested } from "@kireal/engine";
 import { type SQL, sql } from "drizzle-orm";
+import { heavy } from "./pace.ts";
 import { unix } from "./report.ts";
 import type { Lock, Token } from "./schemas.ts";
 
@@ -12,30 +13,39 @@ const vestedAt = (time: SQL | number) => sql`case
 
 /** All locks of a token together. */
 export async function lockTotals(db: Database, token: Address, now: number): Promise<Token["locks"]> {
-  const { rows } = await db.execute<Token["locks"]>(sql`
+  const { rows } = await heavy(() =>
+    db.execute<Token["locks"]>(sql`
     select count(*)::int as count, (count(*) filter (where ${locks.released} < ${locks.total}))::int as active,
       coalesce(sum(${locks.total}), 0)::text as total, coalesce(sum(${vestedAt(now)}), 0)::text as vested,
       coalesce(sum(${locks.released}), 0)::text as released
-    from ${locks} where ${locks.token} = ${token}`);
+    from ${locks} where ${locks.token} = ${token}`),
+  );
   return rows[0] as Token["locks"];
 }
 
 const DAY = 86_400;
 const WINDOW_DAYS = 90;
 
-/** What vests on each UTC day from now until 90 days from now. */
+/** What vests on each UTC day from now until 90 days from now. Midnight belongs to the day that begins. */
 export async function unlocksAhead(db: Database, token: Address, now: number): Promise<Token["unlocks"]> {
   const end = now + WINDOW_DAYS * DAY;
-  const from = sql`greatest(days.day, ${now}::bigint)`;
-  const to = sql`least(days.day + ${DAY}, ${end}::bigint)`;
-  const { rows } = await db.execute<{ day: string; amount: string }>(sql`
-    select days.day, sum(${vestedAt(to)} - ${vestedAt(from)})::text as amount
-    from generate_series(${now - (now % DAY)}::bigint, ${end - 1}::bigint, ${DAY}::bigint) as days (day)
-    join ${locks} on ${locks.token} = ${token}
-      and ${locks.startAt} + ${locks.duration} >= ${from} and ${locks.startAt} <= ${to}
-    group by days.day having sum(${vestedAt(to)} - ${vestedAt(from)}) > 0
-    order by days.day`);
-  return rows.map(({ day, amount }) => ({ day: Number(day), amount }));
+  const days = Array.from({ length: WINDOW_DAYS + 1 }, (_, i) => now - (now % DAY) + i * DAY);
+  // What has vested by the last second of each day. The difference between two days is what vests on the second one.
+  const moments = [now, ...days.map((day) => Math.min(day + DAY - 1, end))];
+  const { rows } = await heavy(() =>
+    db.execute<{ vested: string }>(sql`
+      select sum(${vestedAt(sql`moments.at`)})::text as vested
+      from unnest(${sql.param(moments)}::bigint[]) with ordinality as moments (at, n)
+      join ${locks} on ${locks.token} = ${token}
+        and ${locks.startAt} + ${locks.duration} > ${now}::bigint and ${locks.startAt} <= ${end}::bigint
+      group by moments.n order by moments.n`),
+  );
+  // Without a lock that still vests there are no rows.
+  const sums = rows.map((row) => BigInt(row.vested));
+  return days.flatMap((day, i) => {
+    const amount = (sums[i + 1] ?? 0n) - (sums[i] ?? 0n);
+    return amount > 0n ? [{ day, amount: String(amount) }] : [];
+  });
 }
 
 type LockRow = typeof locks.$inferSelect;
