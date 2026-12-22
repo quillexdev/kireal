@@ -1,0 +1,33 @@
+# secrets
+.env*
+!.env.example
+owner.env
+.secrets/
+.run/
+*.key
+keystore/
+
+# dependencies and builds
+node_modules/
+dist/
+.next/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+
+# contracts
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+contracts/test/artifacts/
+
+# engines
+engine/rust/target/
+engine/vectors/random/
+
+# tools
+.vercel/
+.railway/
+.DS_Store
+*.log
