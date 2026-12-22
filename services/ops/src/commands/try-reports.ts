@@ -30,19 +30,25 @@ export async function tryReports([file]: readonly string[]): Promise<boolean> {
   const env = vars.parse(process.env);
   const cases: Case[] = JSON.parse(await readFile(file ?? "", "utf8"));
   const log = createLog({ service: "try-reports", env: "mainnet", commit: "", level: "warn" });
-  const pools = new Map<Case, readonly V4Pool[]>();
+  const pools = new Map<string, readonly V4Pool[]>();
+  const nameOf = ({ token, quote }: ReportRequest) => `${token}:${quote}`;
   const options: PipelineOptions = {
     chain: MAINNET,
     a: createRpc(env.RPC_URLS_A),
     b: createRpc(env.RPC_URLS_B),
-    known: async (request) => ({ v4Pools: pools.get(request) ?? [], locks: null, percent: 100 }),
+    known: async (request, block) => ({
+      v4Pools: pools.get(nameOf(request)) ?? [],
+      locks: null,
+      indexedTo: block,
+      percent: 100,
+    }),
     engines: { a: engineA(new URL(`file://${env.ENGINE_WORKER}`)), b: engineB(env.ENGINE_PROGRAM) },
     versions: { a: "", b: release.version, level: release.level as "rust" },
     log,
   };
   let passed = true;
-  for (const request of cases) {
-    pools.set(request, request.pools?.map((pool) => ({ ...pool, id: v4PoolId(pool) })) ?? (await search(request)));
+  for (const { pools: given, ...request } of cases) {
+    pools.set(nameOf(request), given?.map((pool) => ({ ...pool, id: v4PoolId(pool) })) ?? (await search(request)));
     const started = performance.now();
     try {
       const { check, data, meta, snapshot, snapshotFile } = await makeReport(options, request);
@@ -79,7 +85,7 @@ export async function tryReports([file]: readonly string[]): Promise<boolean> {
   }
   return passed;
 
-  async function search({ token, quote }: Case): Promise<readonly V4Pool[]> {
+  async function search({ token, quote }: ReportRequest): Promise<readonly V4Pool[]> {
     const started = performance.now();
     const reader = new LogReader(env.RPC_URLS_A, { startRange: 10_000_000n, maxRange: 10_000_000n });
     const head = await options.a.getBlockNumber();

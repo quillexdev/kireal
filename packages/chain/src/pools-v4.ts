@@ -1,5 +1,5 @@
 import { type Address, type Hex, MAX_U128, PIPS } from "@kireal/engine";
-import { encodeAbiParameters, keccak256, parseAbiParameters } from "viem";
+import { encodeAbiParameters, keccak256, type PublicClient, parseAbiParameters } from "viem";
 import { poolManagerAbi, poolStorageAbi } from "./abis.ts";
 import { type ChainConfig, ETH, type QuoteAsset, quoteTokens, type UniswapContracts } from "./config.ts";
 import type { LogReader } from "./logs.ts";
@@ -118,23 +118,44 @@ export async function findV4Pools(
   signal: AbortSignal,
 ): Promise<V4Pool[]> {
   const others = [...quoteTokens(uniswap, quote)];
-  const lower = (address: string) => address.toLowerCase() as Address;
   const found: V4Pool[] = [];
   for (const args of [
     { currency0: token, currency1: others },
     { currency0: others, currency1: token },
   ]) {
     const query = { address: uniswap.poolManager, events: poolManagerAbi, args };
-    for (const { args: pool } of await reader.readAll(query, poolManagerBlock, to, signal)) {
-      found.push({
-        id: pool.id,
-        currency0: lower(pool.currency0),
-        currency1: lower(pool.currency1),
-        fee: pool.fee,
-        tickSpacing: pool.tickSpacing,
-        hooks: lower(pool.hooks),
-      });
-    }
+    for (const { args: pool } of await reader.readAll(query, poolManagerBlock, to, signal)) found.push(poolOf(pool));
   }
   return found;
+}
+
+/** The same for a few blocks that an index hasn't read yet, in one request. */
+export async function newV4Pools(
+  c: PublicClient,
+  { uniswap }: Pick<ChainConfig, "uniswap">,
+  token: Address,
+  quote: QuoteAsset,
+  from: bigint,
+  to: bigint,
+): Promise<V4Pool[]> {
+  const others = quoteTokens(uniswap, quote);
+  const either = [token, ...others];
+  const [event] = poolManagerAbi;
+  const args = { currency0: either, currency1: either };
+  const logs = await c.getLogs({ address: uniswap.poolManager, event, args, fromBlock: from, toBlock: to, strict: true });
+  return logs
+    .map(({ args }) => poolOf(args))
+    .filter(({ currency0: a, currency1: b }) => (a === token && others.includes(b)) || (b === token && others.includes(a)));
+}
+
+function poolOf(created: V4Pool): V4Pool {
+  const lower = (address: string) => address.toLowerCase() as Address;
+  return {
+    id: created.id,
+    currency0: lower(created.currency0),
+    currency1: lower(created.currency1),
+    fee: created.fee,
+    tickSpacing: created.tickSpacing,
+    hooks: lower(created.hooks),
+  };
 }

@@ -6,6 +6,7 @@ import {
   checkAgainstQuoter,
   isNodeTrouble,
   type KnownLocks,
+  newV4Pools,
   type QuoteAsset,
   RequestBudget,
   readBlock,
@@ -38,6 +39,9 @@ export type Stage = "reading" | "computing" | "checking";
 export interface Known {
   readonly v4Pools: readonly V4Pool[];
   readonly locks: KnownLocks | null;
+  /** The last block in which the index has looked for v4 pools. Null if it hasn't started. */
+  readonly indexedTo: bigint | null;
+  /** How much of the chain it had searched by then. */
   readonly percent: number;
 }
 export interface PipelineOptions {
@@ -75,6 +79,8 @@ export class EnginesDisagree extends KirealError {
 const ATTEMPT_MS = 30_000;
 /** How long the second source may take to see a block that the first one has (docs/06 section 4). */
 const CATCH_UP_MS = 5_000;
+/** Blocks that the main source searches for new pools in one request. */
+const MAX_GAP = 100_000n;
 /** Problems that may be gone at the next block. Everything else is a fact about the token, or a bug. */
 const PASSING = new Set(["SOURCES_DISAGREE", "REPORT_TIMEOUT", "UPSTREAM_UNAVAILABLE"]);
 
@@ -138,7 +144,8 @@ async function attempt(
   budget.spend();
   const block = await readBlock(a, "latest");
   onStage("reading", block.number);
-  const { v4Pools, locks, percent } = await known(request, block.number);
+  const { locks, ...found } = await known(request, block.number);
+  const { v4Pools, percent } = await withNewest(found);
   const build = (client: PublicClient) =>
     buildSnapshot(client, { ...request, block: block.number, config: chain, v4Pools, locks, budget });
   const [first, second] = await Promise.all([outcome(build(a)), b ? confirm(b, block, build, budget) : null]);
@@ -190,6 +197,22 @@ async function attempt(
       },
     },
   };
+
+  /** The index is always a few blocks behind, so pools from the last seconds come straight from the chain. */
+  async function withNewest({ v4Pools, indexedTo, percent }: Omit<Known, "locks">) {
+    const missing = indexedTo === null ? null : block.number - indexedTo;
+    if (indexedTo === null || missing === null || missing <= 0n || missing > MAX_GAP) return { v4Pools, percent };
+    budget.spend();
+    try {
+      const newest = await newV4Pools(a, chain, request.token, request.quote, indexedTo + 1n, block.number);
+      const old = new Set(v4Pools.map(({ id }) => id));
+      return { v4Pools: [...v4Pools, ...newest.filter(({ id }) => !old.has(id))], percent: 100 };
+    } catch (err) {
+      // The report then says that pools may be missing.
+      log.warn({ err, ...request, block: block.number }, "couldn't look for the newest v4 pools");
+      return { v4Pools, percent: Math.min(percent, 99) };
+    }
+  }
 }
 
 /** Limits stop everything. Any other known problem is something that both sources have to see. */

@@ -43,6 +43,7 @@ export async function readKnown(
   return {
     v4Pools: pools,
     locks: contract && ids ? { contract, ids: ids.own.map(BigInt), next: BigInt(ids.next) } : null,
+    indexedTo: cursor?.headBlock ?? null,
     percent: cursor ? percentRead(cursor.firstBlock, cursor.headBlock, block) : 0,
   };
 }
