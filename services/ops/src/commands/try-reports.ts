@@ -1,8 +1,9 @@
-import { createRpc, findV4Pools, MAINNET, type QuoteAsset } from "@kireal/chain";
-import { type Address, KirealError } from "@kireal/engine";
+import { readFile } from "node:fs/promises";
+import { createRpc, MAINNET, type V4Pool, type V4PoolKey, v4PoolId } from "@kireal/chain";
+import { KirealError } from "@kireal/engine";
 import { engineA } from "@kireal/reporter/engine-a";
 import { engineB } from "@kireal/reporter/engine-b";
-import { makeReport, type PipelineOptions } from "@kireal/reporter/pipeline";
+import { makeReport, type PipelineOptions, type ReportRequest } from "@kireal/reporter/pipeline";
 import { variable } from "@kireal/service-shared/env";
 import { createLog } from "@kireal/service-shared/log";
 import { z } from "zod";
@@ -16,20 +17,25 @@ const vars = z.object({
   ENGINE_WORKER: z.string(),
 });
 
+/** One token of the file: what the index would say about it. */
+interface Case extends ReportRequest {
+  readonly pools: readonly V4PoolKey[];
+}
+
 /**
- * try-reports <token:quote...>: makes reports about mainnet tokens with the reporter's own code, but without a database.
- * It finds v4 pools in the chain's events instead. It passes if no report differs from Uniswap's quoters.
+ * try-reports <file>: makes reports about mainnet tokens with the reporter's own code, but without a database. The file
+ * lists the tokens with their v4 pools. It passes if no report differs from Uniswap's quoters.
  */
-export async function tryReports(args: readonly string[]): Promise<boolean> {
+export async function tryReports([file]: readonly string[]): Promise<boolean> {
   const env = vars.parse(process.env);
-  const a = createRpc(env.RPC_URLS_A);
+  const cases: Case[] = JSON.parse(await readFile(file ?? "", "utf8"));
   const log = createLog({ service: "try-reports", env: "mainnet", commit: "", level: "warn" });
   const options: PipelineOptions = {
     chain: MAINNET,
-    a,
+    a: createRpc(env.RPC_URLS_A),
     b: createRpc(env.RPC_URLS_B),
-    known: async ({ token, quote }, block) => ({
-      v4Pools: await findV4Pools(a, MAINNET, token, quote, block),
+    known: async (request) => ({
+      v4Pools: (request as Case).pools.map((pool): V4Pool => ({ ...pool, id: v4PoolId(pool) })),
       locks: null,
       percent: 100,
     }),
@@ -38,9 +44,7 @@ export async function tryReports(args: readonly string[]): Promise<boolean> {
     log,
   };
   let passed = true;
-  for (const arg of args) {
-    const [token, quote = "ETH"] = arg.toLowerCase().split(":");
-    const request = { token: token as Address, quote: quote.toUpperCase() as QuoteAsset };
+  for (const request of cases) {
     const started = performance.now();
     try {
       const { check, data, meta, snapshot, snapshotFile } = await makeReport(options, request);

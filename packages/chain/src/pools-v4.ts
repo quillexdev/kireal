@@ -1,7 +1,8 @@
 import { type Address, type Hex, MAX_U128, PIPS } from "@kireal/engine";
-import { encodeAbiParameters, keccak256, type PublicClient, parseAbiParameters } from "viem";
+import { encodeAbiParameters, keccak256, parseAbiParameters } from "viem";
 import { poolManagerAbi, poolStorageAbi } from "./abis.ts";
 import { type ChainConfig, ETH, type QuoteAsset, quoteTokens, type UniswapContracts } from "./config.ts";
+import type { LogReader } from "./logs.ts";
 import { ask, type BlockReader, type Call, mapped } from "./multicall.ts";
 import type { OpenPool } from "./ticks.ts";
 
@@ -107,45 +108,33 @@ export async function openV4Pools<P extends V4Pool>(
   });
 }
 
-/**
- * Finds a token's v4 pools for one asset without an index, in the events of PoolManager. The RPC has to allow long
- * ranges for a query about one token. If it doesn't, ranges get shorter until it does.
- */
+/** Finds a token's v4 pools for one asset without an index, in the events of PoolManager. */
 export async function findV4Pools(
-  client: PublicClient,
+  reader: LogReader,
   { uniswap, poolManagerBlock }: ChainConfig,
   token: Address,
   quote: QuoteAsset,
   to: bigint,
+  signal: AbortSignal,
 ): Promise<V4Pool[]> {
   const others = [...quoteTokens(uniswap, quote)];
-  const [event] = poolManagerAbi;
-  const read = async (from: bigint, until: bigint): Promise<V4Pool[]> => {
-    const query = (args: { currency0: Address | Address[]; currency1: Address | Address[] }) =>
-      client.getLogs({ address: uniswap.poolManager, event, args, fromBlock: from, toBlock: until, strict: true });
-    try {
-      const logs = await Promise.all([
-        query({ currency0: token, currency1: others }),
-        query({ currency0: others, currency1: token }),
-      ]);
-      return logs.flat().map(({ args }) => ({
-        id: args.id,
-        currency0: args.currency0.toLowerCase() as Address,
-        currency1: args.currency1.toLowerCase() as Address,
-        fee: args.fee,
-        tickSpacing: args.tickSpacing,
-        hooks: args.hooks.toLowerCase() as Address,
-      }));
-    } catch (error) {
-      if (until - from < 1_000n) throw error;
-      const middle = (from + until) / 2n;
-      return [...(await read(from, middle)), ...(await read(middle + 1n, until))];
-    }
-  };
+  const lower = (address: string) => address.toLowerCase() as Address;
   const found: V4Pool[] = [];
-  const STEP = 10_000_000n;
-  for (let from = poolManagerBlock; from <= to; from += STEP) {
-    found.push(...(await read(from, from + STEP - 1n < to ? from + STEP - 1n : to)));
+  for (const args of [
+    { currency0: token, currency1: others },
+    { currency0: others, currency1: token },
+  ]) {
+    const query = { address: uniswap.poolManager, events: poolManagerAbi, args };
+    for (const { args: pool } of await reader.readAll(query, poolManagerBlock, to, signal)) {
+      found.push({
+        id: pool.id,
+        currency0: lower(pool.currency0),
+        currency1: lower(pool.currency1),
+        fee: pool.fee,
+        tickSpacing: pool.tickSpacing,
+        hooks: lower(pool.hooks),
+      });
+    }
   }
   return found;
 }

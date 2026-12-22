@@ -2,6 +2,7 @@ import type { Address } from "@kireal/engine";
 import {
   type AbiEvent,
   createPublicClient,
+  type GetLogsParameters,
   type GetLogsReturnType,
   HttpRequestError,
   type PublicClient,
@@ -13,6 +14,8 @@ import { httpTransport } from "./clients.ts";
 export interface LogQuery<E extends readonly AbiEvent[] = readonly AbiEvent[]> {
   readonly address: Address;
   readonly events: E;
+  /** Values that the indexed arguments must have. Only for a query with one event. */
+  readonly args?: Readonly<Record<string, Address | readonly Address[]>>;
 }
 /** Logs with decoded arguments. Logs that don't fit their event's ABI never get this far. */
 export type Logs<E extends readonly AbiEvent[]> = GetLogsReturnType<undefined, E, true>;
@@ -113,13 +116,10 @@ export class LogReader {
       const last = from + endpoint.range - 1n < to ? from + endpoint.range - 1n : to;
       const started = this.now();
       try {
-        const logs = (await endpoint.client.getLogs({
-          address: query.address,
-          events: query.events,
-          fromBlock: from,
-          toBlock: last,
-          strict: true,
-        })) as Logs<E>;
+        const { address, events, args } = query;
+        const wanted = args ? { event: events[0], args } : { events };
+        const blocks = { fromBlock: from, toBlock: last, strict: true };
+        const logs = (await endpoint.client.getLogs({ address, ...wanted, ...blocks } as GetLogsParameters)) as Logs<E>;
         const light = this.now() - started < LIGHT_MS && logs.length < LIGHT_LOGS;
         this.succeeded(endpoint, last - from + 1n, light);
         return { logs, to: last };
