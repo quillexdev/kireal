@@ -1,6 +1,6 @@
 //! Ticks, their prices, and where Uniswap makes a swap stop.
 use crate::failure::Failure;
-use crate::u256::{MAX, U256, add, div, mul_shift, small, wide};
+use crate::u256::{MAX, U256, div, mul_shift, small, wide};
 use std::collections::BTreeMap;
 
 pub const MIN_TICK: i32 = -887_272;
