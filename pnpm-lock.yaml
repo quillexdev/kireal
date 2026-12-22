@@ -342,6 +342,9 @@ importers:
       '@kireal/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      pg-boss:
+        specifier: 12.43.0
+        version: 12.43.0(@opentelemetry/api@1.10.0)
       pino:
         specifier: 10.4.0
         version: 10.4.0
@@ -435,6 +438,9 @@ importers:
       '@kireal/indexer':
         specifier: workspace:*
         version: link:../indexer
+      '@kireal/reporter':
+        specifier: workspace:*
+        version: link:../reporter
       '@kireal/service-shared':
         specifier: workspace:*
         version: link:../_shared
@@ -474,9 +480,6 @@ importers:
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
-      pg-boss:
-        specifier: 12.43.0
-        version: 12.43.0(@opentelemetry/api@1.10.0)
       pino:
         specifier: 10.4.0
         version: 10.4.0

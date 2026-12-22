@@ -2,6 +2,7 @@
 import { connect, migrate, SCHEMA_VERSION } from "@kireal/db";
 import { EnvError, readEnv, serviceVars } from "@kireal/service-shared/env";
 import { createLog } from "@kireal/service-shared/log";
+import { migrateQueue } from "@kireal/service-shared/queue";
 
 const { APP_ENV, APP_COMMIT, DATABASE_URL } = serviceVars;
 try {
@@ -10,6 +11,7 @@ try {
   const { pool, close } = connect(env.DATABASE_URL, { name: "migrate", max: 1 });
   try {
     const applied = await migrate(pool);
+    await migrateQueue(env.DATABASE_URL, { name: "migrate", log, max: 1 });
     log.info({ applied, version: SCHEMA_VERSION }, applied.length > 0 ? "migrated" : "already up to date");
   } catch (err) {
     log.fatal({ err }, "the migration failed");

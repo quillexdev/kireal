@@ -13,6 +13,7 @@
     "@kireal/db": "workspace:*",
     "@kireal/engine": "workspace:*",
     "@kireal/indexer": "workspace:*",
+    "@kireal/reporter": "workspace:*",
     "@kireal/service-shared": "workspace:*",
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1",

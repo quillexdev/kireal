@@ -11,6 +11,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 // These tables have the same columns as migrations/*.sql, which is what creates them. A test compares the two.
@@ -85,6 +86,14 @@ export const reportFailures = pgTable("report_failures", {
   quote: text("quote").$type<"ETH" | "USDG">().notNull(),
   code: text("code").notNull(),
   detail: jsonb("detail").notNull(),
+  at: time("at").notNull().defaultNow(),
+});
+
+/** How far a running report has come. */
+export const reportStages = pgTable("report_stages", {
+  jobId: uuid("job_id").primaryKey(),
+  stage: text("stage").$type<"reading" | "computing" | "checking">().notNull(),
+  blockNumber: block("block_number"),
   at: time("at").notNull().defaultNow(),
 });
 

@@ -4,9 +4,12 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "node ../../scripts/bundle.mjs src/main.ts dist/main.js"
+    "build": "node ../../scripts/bundle.mjs src/main.ts dist/main.js && node ../../scripts/bundle.mjs src/engine-a.worker.ts dist/engine-a.worker.js"
   },
   "dependencies": {
     "@kireal/chain": "workspace:*",
@@ -14,7 +17,6 @@
     "@kireal/engine": "workspace:*",
     "@kireal/service-shared": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "pg-boss": "12.43.0",
     "pino": "10.4.0",
     "viem": "2.58.14",
     "zod": "4.6.7"

@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import init from "../migrations/0001_init.sql";
+import reportStages from "../migrations/0002_report_stages.sql";
 import { LOCKS } from "./lock.ts";
 
 /** Migrations only go forward. A released file never changes, and each one works with the previous version's code. */
 export const MIGRATIONS: readonly { readonly version: number; readonly name: string; readonly sql: string }[] = [
   { version: 1, name: "init", sql: init },
+  { version: 2, name: "report_stages", sql: reportStages },
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

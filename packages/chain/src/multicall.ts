@@ -2,7 +2,6 @@ import { type Address, type Hex, KirealError } from "@kireal/engine";
 import {
   type Abi,
   type AbiStateMutability,
-  BaseError,
   type ContractFunctionArgs,
   type ContractFunctionName,
   type ContractFunctionReturnType,
@@ -11,10 +10,10 @@ import {
   type EncodeFunctionDataParameters,
   encodeFunctionData,
   type PublicClient,
-  RpcRequestError,
 } from "viem";
 import { multicallAbi } from "./abis.ts";
 import { type BlockRef, readBlock } from "./blocks.ts";
+import { isRefusal } from "./clients.ts";
 import { MULTICALL3 } from "./config.ts";
 
 /** A question for a contract, and how to read the answer. */
@@ -81,15 +80,6 @@ export class RequestBudget {
     this.used++;
     if (this.used > this.limit) throw new KirealError("TOO_MANY_CALLS", { limit: this.limit });
   }
-}
-
-/** Whether a node said that the call itself failed. Every other error is about the node or the network. */
-function isRefusal(error: unknown): boolean {
-  const cause = error instanceof BaseError ? error.walk((e) => e instanceof RpcRequestError) : null;
-  if (!(cause instanceof RpcRequestError)) return false;
-  // Nodes use the same code when they don't have the state of this block.
-  if (/state|trie|header|block|archive|pruned|too many|limit exceeded/i.test(cause.details)) return false;
-  return cause.code === 3 || /revert|out of gas|gas uint64|invalid (opcode|jump)|stack/i.test(cause.details);
 }
 
 /**

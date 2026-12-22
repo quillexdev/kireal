@@ -1,4 +1,4 @@
-import { type PoolState, type ReportData, type Snapshot, sell } from "@kireal/engine";
+import { KirealError, type PoolState, type ReportData, type Snapshot, sell } from "@kireal/engine";
 import type { PublicClient } from "viem";
 import { ETH, type UniswapContracts } from "./config.ts";
 import { type Answer, BlockReader, type Call, type RequestBudget } from "./multicall.ts";
@@ -49,8 +49,11 @@ export async function checkAgainstQuoter(
     questions.set(key, question(snapshot, pool, sold, options));
   }
   const reader = new BlockReader(c, snapshot.block, options.budget);
-  // A report is complete without its check, so trouble with the node only means that there is no answer.
-  const answers = await reader.settle([...questions.values()], { isFinal: saysWhy }).catch(() => null);
+  const answers = await reader.settle([...questions.values()], { isFinal: saysWhy }).catch((error) => {
+    if (error instanceof KirealError) throw error;
+    // A report is complete without its check, so trouble with the node only means that there is no answer.
+    return null;
+  });
   const answered = new Map([...questions.keys()].map((key, i) => [key, answers?.[i]]));
 
   const legs = sales.map(({ bps, pool, sold, out }): CheckedLeg => {
