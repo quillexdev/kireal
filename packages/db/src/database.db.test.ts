@@ -73,7 +73,8 @@ describe("schema", () => {
       })
       .sort();
     await database.close();
-    expect(actual).toEqual(expected);
+    // No version writes this one any more, so a later file can drop it.
+    expect(actual).toEqual([...expected, "v4_pools.swap_hook bool NO"].sort());
   });
 
   it("keeps the largest amounts and raw bytes exact", async () => {
@@ -114,6 +115,26 @@ describe("a connection", () => {
     await impatient.close();
     expect((await db.execute(sql`select 1 as one`)).rows).toEqual([{ one: 1 }]);
     expect(pool.options.query_timeout).toBeGreaterThan(Number(pool.options.statement_timeout));
+    await close();
+  });
+});
+
+describe("a connection that breaks in the middle of a transaction", () => {
+  it("fails the transaction, but doesn't end the process", async () => {
+    const { pool, url, close } = await createTestDatabase(server);
+    const errors: string[] = [];
+    const broken = connect(url, { name: "broken", max: 1, onError: ({ message }) => errors.push(message) });
+    const work = broken.db.transaction(async (tx) => {
+      const { rows } = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      await pool.query("select pg_terminate_backend($1)", [rows[0]?.pid]);
+      // Nobody waits for an answer when it happens.
+      await expect.poll(() => errors.length).toBeGreaterThan(0);
+      await tx.execute(sql`select 1`);
+    });
+    await expect(work).rejects.toThrow();
+    // The pool goes on with a new one.
+    expect((await broken.pool.query("select 1 as one")).rows).toEqual([{ one: 1 }]);
+    await broken.close();
     await close();
   });
 });

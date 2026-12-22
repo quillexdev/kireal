@@ -1,78 +1,16 @@
-import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import type { SkipReason } from "@kireal/chain";
-import { chainCursors, reportFailures, reportStages, reports, tokens } from "@kireal/db";
+import { reportFailures, reportStages, reports, tokens } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
-import { type Address, type Hex, KirealError, keccak256, MAX_U256, parseResult, parseSnapshot } from "@kireal/engine";
-import { checkedLeg, type ReportMeta, reportMeta } from "@kireal/service-shared/report";
-import { eq, sql } from "drizzle-orm";
+import { type Address, KirealError, MAX_U256 } from "@kireal/engine";
+import { checkedLeg, reportMeta } from "@kireal/service-shared/report";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
-import { EnginesDisagree, type FinishedReport, type ReportRequest } from "./pipeline.ts";
-import { hourlyRates, stalledStreams, storeFailure, storeReport, storeStage } from "./store.ts";
+import { EnginesDisagree } from "./pipeline.ts";
+import { storeFailure, storeReport, storeStage } from "./store.ts";
+import { ETH_REPORT, finished, META, OTHER, TOKEN, vector } from "./testing.ts";
 
-const TOKEN = `0x${"7".repeat(40)}` as Address;
-const OTHER = `0x${"9".repeat(40)}` as Address;
-const ID = `0x${"4".repeat(64)}` as Hex;
-const ETH_REPORT: ReportRequest = { token: TOKEN, quote: "ETH" };
-const vector = (name: string) =>
-  new Uint8Array(readFileSync(new URL(`../../../engine/vectors/${name}`, import.meta.url)));
 const same = (stored: Uint8Array, file: Uint8Array) => Buffer.compare(gunzipSync(stored), file) === 0;
-
-/** Every reason to leave out a pool, as the chain package knows them. */
-const REASONS: Record<SkipReason, number> = {
-  TOO_MANY_TICKS: 1,
-  BEYOND_LIMIT: 2_000,
-  NO_LIQUIDITY: 3,
-  FULL_FEE: 4,
-  EDGE_PRICE: 5,
-};
-const META: ReportMeta = {
-  symbol: `"★"`,
-  name: null,
-  decimals: 18,
-  blockHash: `0x${"ab".repeat(32)}`,
-  sources: 2,
-  v4Pools: [
-    {
-      id: ID,
-      currency0: `0x${"0".repeat(40)}`,
-      currency1: TOKEN,
-      fee: 0x800000,
-      tickSpacing: 32_767,
-      hooks: `0x${"c8".repeat(20)}`,
-    },
-  ],
-  skipped: Object.keys(REASONS).map((reason) => ({ id: OTHER, reason: reason as SkipReason })),
-  skippedCounts: REASONS,
-  // More than a JSON number can hold.
-  v2: { pair: OTHER, reserve: String((1n << 112n) - 1n) },
-  lockedUntil: 4_102_444_800,
-  indexPercent: 100,
-  engines: { a: "1.0.0", b: "1.0.0", level: "rust" },
-  requests: 400,
-  ms: { reading: 1, computing: 2, checking: 3, total: 6 },
-};
-
-/** A report made of a vector. Its first check has the largest amount there is, and its second one no amount. */
-function finished(id: string, meta: Partial<ReportMeta> = {}): FinishedReport {
-  const [snapshotFile, resultFile] = [vector(`${id}.snapshot`), vector(`${id}.result`)];
-  return {
-    hash: keccak256(resultFile),
-    snapshotFile,
-    resultFile,
-    snapshot: parseSnapshot(snapshotFile),
-    data: parseResult(resultFile),
-    check: {
-      status: "partial",
-      legs: [
-        { bps: 10, pool: 0, result: "match", quoted: MAX_U256, reason: null },
-        { bps: 10_000, pool: 7, result: "unavailable", quoted: null, reason: "more gas than a call may use" },
-      ],
-    },
-    meta: { ...META, ...meta },
-  };
-}
 
 let database: TestDatabase;
 beforeEach(async () => {
@@ -214,55 +152,5 @@ describe("the stage of a job", () => {
     ]);
     await storeStage(database.db, job, "reading", null);
     expect((await rows())[0]).toEqual({ jobId: job, stage: "reading", blockNumber: null });
-  });
-});
-
-describe("the rates of the last hour", () => {
-  it("count the reports and the failures that Kireal is responsible for", async () => {
-    const { db } = database;
-    expect(await hourlyRates(db)).toEqual({ attempts: 0, failed: 0, disagreed: 0 });
-
-    const ago = (minutes: number) => sql`now() - make_interval(mins => ${minutes})`;
-    for (const id of ["S1", "S2", "S3", "S4", "S5"]) await storeReport(db, ETH_REPORT, finished(id));
-    // Two of the five are older than an hour.
-    for (const [id, minutes] of [["S1", 59] as const, ["S2", 61] as const, ["S3", 600] as const]) {
-      await db
-        .update(reports)
-        .set({ createdAt: ago(minutes) })
-        .where(eq(reports.hash, finished(id).hash));
-    }
-    const failure = (code: string, minutes: number) => ({ ...ETH_REPORT, code, detail: {}, at: ago(minutes) });
-    await db.insert(reportFailures).values([
-      failure("SOURCES_DISAGREE", 1),
-      failure("SOURCES_DISAGREE", 59),
-      failure("SOURCES_DISAGREE", 61),
-      failure("ENGINES_DISAGREE", 2),
-      failure("REPORT_TIMEOUT", 3),
-      failure("UPSTREAM_UNAVAILABLE", 4),
-      failure("INTERNAL", 5),
-      failure("INTERNAL", 90),
-      // Facts about tokens.
-      failure("NO_POOLS", 1),
-      failure("NOT_ERC20", 1),
-      failure("NOTHING_SELLABLE", 1),
-      failure("TOO_MANY_CALLS", 1),
-    ]);
-    expect(await hourlyRates(db)).toEqual({ attempts: 9, failed: 6, disagreed: 2 });
-  });
-});
-
-describe("an index that doesn't go on", () => {
-  it("is one that nobody has written for five minutes", async () => {
-    const { db } = database;
-    expect(await stalledStreams(db)).toEqual([]);
-    const cursor = (stream: string, seconds: number) => ({
-      stream,
-      firstBlock: 0n,
-      nextBlock: 1n,
-      headBlock: 2n,
-      updatedAt: sql`now() - make_interval(secs => ${seconds})`,
-    });
-    await db.insert(chainCursors).values([cursor("v4-pools", 305), cursor("locks", 290), cursor("anchors", 86_400)]);
-    expect(await stalledStreams(db)).toEqual(["anchors", "v4-pools"]);
   });
 });

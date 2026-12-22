@@ -36,7 +36,10 @@ export const tokenRef = z
   .openapi("TokenRef");
 export type TokenRef = z.infer<typeof tokenRef>;
 
-export const chainCheck = z.enum(["match", "differs", "partial", "unavailable"]);
+export const chainCheck = z.enum(["match", "differs", "partial", "quoted", "unavailable"]).openapi({
+  description:
+    "What Uniswap's quoter says about the engine's numbers. quoted: every pool has a hook, so all numbers are its own.",
+});
 export const legCheck = z.enum(["match", "differs", "unavailable"]);
 
 export const anchorSchema = z
@@ -78,9 +81,10 @@ export const reportSchema = z
         hook: address.nullable().openapi({ description: "A hook that can't change what a swap pays, if there is one" }),
       }),
     ),
-    hookedPools: z
-      .array(z.object({ index: z.int(), id: hash, spotPrice: z.string() }).extend(v4Key.shape))
-      .openapi({ description: "Pools whose hook can change a swap. Their numbers come from Uniswap's quoter." }),
+    hookedPools: z.array(z.object({ index: z.int(), id: hash, spotPrice: z.string() }).extend(v4Key.shape)).openapi({
+      description:
+        "Pools whose hook can change or refuse a swap. Their numbers come from Uniswap's quoter, and spotPrice is the best price that one of these sales got.",
+    }),
     sizes: z.array(
       z.object({
         bps: z.int().openapi({ description: "The size of the sale in basis points of the sellable supply" }),
@@ -93,7 +97,7 @@ export const reportSchema = z
         }),
         quotes: z.array(z.object({ pool: z.int(), out: amount })),
         best: z.object({ source: z.enum(["engine", "hook", "none"]), pool: z.int().nullable(), out: amount }),
-        check: legCheck,
+        check: legCheck.nullable().openapi({ description: "Null if the engine sold nothing at this size" }),
       }),
     ),
     chainCheck,

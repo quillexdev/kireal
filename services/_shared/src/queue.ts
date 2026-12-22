@@ -58,7 +58,11 @@ function create(url: string, { name, log, max = 3 }: QueueOptions, role: "migrat
     superviseIntervalSeconds: 5,
     monitorIntervalSeconds: 5,
   });
-  boss.on("error", (err) => log.warn({ err }, "the queue has a problem"));
+  // It copies the errors of its workers into plain objects, of which a log would only say "[object Object]".
+  boss.on("error", (error: unknown) => {
+    const err = error instanceof Error ? error : Object.assign(new Error("a worker's error"), error);
+    log.warn({ err }, "the queue has a problem");
+  });
   boss.on("warning", (warning) => log.warn({ warning }, "the queue warns"));
   return boss;
 }

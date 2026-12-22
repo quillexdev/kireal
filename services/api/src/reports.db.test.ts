@@ -204,8 +204,8 @@ describe("a report", () => {
       [5_000, "unavailable", ["unavailable", "unavailable"]],
       [10_000, "unavailable", ["unavailable", "unavailable"]],
     ]);
-    // The engine computed nothing in S4, so nothing of it could be wrong.
-    expect((await one(HASHES.S4)).sizes.map(({ check }) => check)).toEqual(Array(8).fill("match"));
+    // The engine computed nothing in S4, so there was nothing to check.
+    expect((await one(HASHES.S4)).sizes.map(({ check }) => check)).toEqual(Array(8).fill(null));
   });
 
   it("has its oldest anchors, the first one first, and counts all of them", async () => {

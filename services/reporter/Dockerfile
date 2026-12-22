@@ -1,9 +1,7 @@
 FROM node:24.24.0-bookworm-slim AS engine
-ARG ENGINE_URL
-ARG ENGINE_SHA256
 WORKDIR /engine
-COPY services/reporter/fetch-engine.mjs /tmp/
-RUN node /tmp/fetch-engine.mjs "$ENGINE_URL" "$ENGINE_SHA256" /engine/kireal_engine
+COPY services/reporter/fetch-engine.mjs engine/release.json /tmp/
+RUN node /tmp/fetch-engine.mjs /tmp/release.json /engine/kireal_engine
 COPY engine/vectors vectors
 
 FROM node:24.24.0-bookworm-slim AS build

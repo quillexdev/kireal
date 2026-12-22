@@ -1,5 +1,5 @@
 import { type ChainConfig, ETH, MAINNET, type QuoteAsset, type V4Pool, v4PoolId } from "@kireal/chain";
-import { chainCursors, locks, v4Pools } from "@kireal/db";
+import { chainCursors, locks, type Queries, v4Pools } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import type { Address } from "@kireal/engine";
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
@@ -46,7 +46,7 @@ describe("the v4 pools of a token", () => {
       return { id: v4PoolId(key), ...key };
     }),
   );
-  beforeEach(() => database.db.insert(v4Pools).values(all.map((p) => ({ ...p, swapHook: false, blockNumber: 1n }))));
+  beforeEach(() => database.db.insert(v4Pools).values(all.map((p) => ({ ...p, blockNumber: 1n }))));
 
   it("are those in which it's sold for exactly this asset, on either side of the pool", async () => {
     const pairs = async (token: Address, quote: QuoteAsset) => {
@@ -73,6 +73,16 @@ describe("the v4 pools of a token", () => {
       expect(pool).toEqual(all.find(({ id }) => id === pool.id));
       expect(v4PoolId(pool)).toBe(pool.id);
     }
+  });
+
+  it("start with the oldest one, and are the same list every time", async () => {
+    const key = { currency0: ETH, currency1: address("55"), tickSpacing: 1, hooks: ETH };
+    const pools = [7n, 3n, 5n, 3n, 9n, 1n].map((blockNumber, fee) => ({ ...key, fee, blockNumber }));
+    const rows = pools.map((pool) => ({ id: v4PoolId(pool), ...pool }));
+    await database.db.insert(v4Pools).values(rows);
+    const { v4Pools: found } = await read(address("55"));
+    const inOrder = rows.toSorted((a, b) => Number(a.blockNumber - b.blockNumber) || (a.id < b.id ? -1 : 1));
+    expect(found.map(({ id }) => id)).toEqual(inOrder.map(({ id }) => id));
   });
 
   it("are none for USDG on a chain that doesn't have it", async () => {
@@ -119,11 +129,34 @@ describe("the locks of a token", () => {
 });
 
 describe("how much of the chain's history was searched for v4 pools", () => {
-  const cursor = (stream: string, firstBlock: bigint, headBlock: bigint) =>
-    database.db
+  const cursor = (stream: string, firstBlock: bigint, headBlock: bigint, db: Queries = database.db) =>
+    db
       .insert(chainCursors)
       .values({ stream, firstBlock, headBlock, nextBlock: firstBlock })
       .onConflictDoUpdate({ target: chainCursors.stream, set: { firstBlock, headBlock, nextBlock: firstBlock } });
+
+  it("belongs to exactly the pools that are given with it, while the indexer goes on", async () => {
+    let running = true;
+    // One new pool in every block.
+    const indexer = (async () => {
+      for (let fee = 1; running; fee++) {
+        const key = { currency0: LOW, currency1: WETH, fee, tickSpacing: 1, hooks: ETH };
+        await database.db.transaction(async (tx) => {
+          await tx.insert(v4Pools).values({ id: v4PoolId(key), ...key, blockNumber: BigInt(fee) });
+          await cursor("v4-pools", 0n, BigInt(fee), tx);
+        });
+      }
+    })();
+    const seen: [number, bigint | null][] = [];
+    for (let i = 0; i < 150; i++) {
+      const { v4Pools: found, indexedTo } = await read(LOW);
+      seen.push([found.length, indexedTo]);
+    }
+    running = false;
+    await indexer;
+    expect(seen.filter(([pools, block]) => BigInt(pools) !== (block ?? 0n))).toEqual([]);
+    expect(new Set(seen.map(([pools]) => pools)).size).toBeGreaterThan(10);
+  });
 
   it("is nothing before the index of pools has started, however far the others are", async () => {
     await cursor("locks", 0n, 1_000_000n);

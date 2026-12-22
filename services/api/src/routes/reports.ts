@@ -5,7 +5,7 @@ import { quoteAssets, quoteTokens } from "@kireal/chain";
 import { reportFailures, reportStages, reports } from "@kireal/db";
 import { type Address, type Hex, KirealError } from "@kireal/engine";
 import { memo } from "@kireal/service-shared/memo";
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { TypedResponse } from "hono";
 import type { AppContext, AppEnv } from "../context.ts";
 import { describeApiError } from "../errors.ts";
@@ -18,6 +18,8 @@ import { asset, hash, historyPoint, type Job, jobSchema, pageOf, reportItem, rep
 const decompress = promisify(gunzip);
 /** A report that is younger than this is given to everybody who asks (docs/07 section 2). */
 const FRESH_SECONDS = 30;
+/** Large reports are given to everybody for longer, so that those of one token can't fill the database. */
+const BYTES_PER_SECOND = 600;
 const REPORTS_PER_MINUTE = 6;
 /** Points of the history chart, spread over the whole time that there have been reports. */
 const HISTORY_POINTS = 200;
@@ -36,13 +38,14 @@ const askRoute = createRoute({
   method: "post",
   path: "/v1/tokens/{address}/reports",
   summary: "Ask for a report",
-  description: "Gives the hash of a report from the last 30 seconds, or the ID of the job that makes a new one.",
+  description:
+    "Gives the hash of a report from the last 30 seconds, or the ID of the job that makes a new one. Reports that take more than 18 kB count as new for longer: one second for every 600 bytes.",
   request: {
     params: byToken,
     body: { required: true, content: inJson(z.object({ quote: asset })) },
   },
   responses: {
-    ...answer("There is one from the last 30 seconds", z.object({ hash })),
+    ...answer("There is a new one already", z.object({ hash })),
     202: { description: "It's being made", content: inJson(z.object({ jobId: z.string() })) },
     ...failures,
   },
@@ -97,12 +100,18 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
   const { chain, db, queue, settings } = context;
   const requests = new RateLimiter(REPORTS_PER_MINUTE);
 
-  const usedToday = memo({ ttlMs: 5_000 }, async () => {
+  const size = sql`octet_length(${reports.snapshotGzip}) + octet_length(${reports.resultGzip})`;
+  /** Whether today's reports, or all of them together, leave no room for another one. */
+  const full = memo({ ttlMs: 5_000 }, async () => {
     const today = sql`date_trunc('day', now(), 'UTC')`;
-    const { rows } = await db.execute<{ used: number }>(sql`select
-      (select count(*) from ${reports} where ${reports.createdAt} >= ${today})::int
-      + (select count(*) from ${reportFailures} where ${reportFailures.at} >= ${today})::int as used`);
-    return rows[0]?.used ?? 0;
+    const { rows } = await db.execute<{ full: boolean }>(sql`
+      with made as (select count(*) as count, coalesce(sum(${size}), 0) as bytes from ${reports}
+          where ${reports.createdAt} >= ${today}),
+        failed as (select count(*) as count from ${reportFailures} where ${reportFailures.at} >= ${today})
+      select made.count + failed.count >= ${context.reportsPerDay} or made.bytes >= ${context.bytesPerDay}
+        or pg_database_size(current_database()) >= ${context.databaseLimit} as full
+      from made, failed`);
+    return rows[0]?.full ?? false;
   });
 
   app.openapi(askRoute, async (c) => {
@@ -114,22 +123,17 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
       throw new KirealError("NO_POOLS", { quote });
     }
     c.header("Cache-Control", "no-store");
-    const [fresh] = await db
-      .select({ hash: reports.hash })
-      .from(reports)
-      .where(
-        and(
-          eq(reports.token, token),
-          eq(reports.quote, quote),
-          gt(reports.createdAt, sql`now() - make_interval(secs => ${FRESH_SECONDS})`),
-        ),
-      )
-      .orderBy(desc(reports.blockNumber))
-      .limit(1);
-    if (fresh) return c.json({ hash: fresh.hash }, 200);
+    const { rows } = await db.execute<{ hash: Hex }>(sql`
+      select hash from (
+        select ${reports.hash}, ${reports.createdAt}, ${reports.blockNumber}, ${size} as size from ${reports}
+        where ${reports.token} = ${token} and ${reports.quote} = ${quote} order by ${reports.blockNumber} desc limit 10
+      ) as newest
+      where created_at > now() - make_interval(secs => greatest(${FRESH_SECONDS}::int, size / ${BYTES_PER_SECOND}::int))
+      order by block_number desc limit 1`);
+    if (rows[0]) return c.json({ hash: rows[0].hash }, 200);
 
     if (!c.get("signed")) requests.take(clientOf(c));
-    if ((await usedToday()) >= context.reportsPerDay) throw new KirealError("REPORTS_BUSY");
+    if (await full()) throw new KirealError("REPORTS_BUSY");
     return c.json({ jobId: await queue.request({ token, quote }) }, 202);
   });
 

@@ -37,6 +37,8 @@ export const chainVars = {
   LOCKS_ADDRESS: address,
   REPORTS_ADDRESS: address,
 };
+/** The size of Postgres' volume (docs/11 section 2). */
+export const volumeVars = { DATABASE_VOLUME_BYTES: z.coerce.number().int().positive().default(5_000_000_000) };
 /** Without a second source, reports are still published, but they say so. */
 export const secondSourceVars = { RPC_URLS_B: urls.optional() };
 export const variable = { address, url, urls };

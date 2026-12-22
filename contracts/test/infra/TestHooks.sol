@@ -15,6 +15,13 @@ struct SwapParams {
     uint160 sqrtPriceLimitX96;
 }
 
+struct LiquidityParams {
+    int24 tickLower;
+    int24 tickUpper;
+    int256 liquidityDelta;
+    bytes32 salt;
+}
+
 interface IPoolManagerTake {
     function take(address currency, address to, uint256 amount) external;
 }
@@ -45,7 +52,8 @@ contract FeeHook {
     receive() external payable {}
 }
 
-/// @notice A hook that only counts swaps. It can't change them, because its address has just the afterSwap bit (1 << 6).
+/// @notice A hook that only counts swaps. Its address needs the afterSwap bit (1 << 6). With that alone it can't change
+///         what a swap pays, but it could refuse one.
 contract CountingHook {
     uint256 public swaps;
 
@@ -55,6 +63,47 @@ contract CountingHook {
     {
         ++swaps;
         return (CountingHook.afterSwap.selector, 0);
+    }
+}
+
+/// @notice A hook that has no say in swaps. It only counts who adds liquidity, with the bit for that (1 << 10).
+contract LiquidityHook {
+    uint256 public additions;
+
+    function afterAddLiquidity(address, PoolKey calldata, LiquidityParams calldata, int256, int256, bytes calldata)
+        external
+        returns (bytes4, int256)
+    {
+        ++additions;
+        return (LiquidityHook.afterAddLiquidity.selector, 0);
+    }
+}
+
+/// @notice A hook that lets nobody swap, whatever the pool holds. Its address needs the afterSwap bit (1 << 6).
+contract RefusingHook {
+    error Closed();
+
+    function afterSwap(address, PoolKey calldata, SwapParams calldata, int256, bytes calldata)
+        external
+        pure
+        returns (bytes4, int128)
+    {
+        revert Closed();
+    }
+}
+
+/// @notice A hook that says a swap pays a thousand times as much, and never hands it over. Uniswap's quoter believes it,
+///         because it stops before PoolManager asks for the money. Its address needs the bits 1 << 6 and 1 << 2.
+contract PromisingHook {
+    function afterSwap(address, PoolKey calldata, SwapParams calldata params, int256 delta, bytes calldata)
+        external
+        pure
+        returns (bytes4, int128)
+    {
+        // The side that the swapper didn't specify. For an exact input that is the output.
+        bool isCurrency1 = (params.amountSpecified < 0) == params.zeroForOne;
+        int128 paid = isCurrency1 ? int128(delta) : int128(delta >> 128);
+        return (PromisingHook.afterSwap.selector, -999 * paid);
     }
 }
 

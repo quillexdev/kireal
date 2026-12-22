@@ -328,6 +328,24 @@ describe("indexer", () => {
     expect([await db.select().from(v4Pools), await db.select().from(chainCursors)]).toEqual([[], []]);
   });
 
+  it("shows new rows and how far they go at the same moment, or neither", async () => {
+    const chain = new FakeChain(randomFrom(7));
+    chain.mine(60);
+    chain.safe = 20;
+    const { db, pool } = database;
+    const state = async () => [await db.select().from(v4Pools), await db.select().from(chainCursors)];
+    const indexer = new Indexer(chain, database, [streamsOf(chain)[0] as Stream]);
+    await indexer.catchUp();
+    const before = await state();
+    chain.mine(30);
+    await pool.query("alter table chain_cursors add constraint stuck check (head_block < 70)");
+    await expect(indexer.catchUp()).rejects.toThrow();
+    expect(await state()).toEqual(before);
+    await pool.query("alter table chain_cursors drop constraint stuck");
+    await indexer.catchUp();
+    expect((await state())[0]?.length).toBeGreaterThan(before[0]?.length ?? 0);
+  });
+
   it("refuses a pool whose ID doesn't belong to its key", async () => {
     const chain = new FakeChain(randomFrom(6));
     const wrong = {

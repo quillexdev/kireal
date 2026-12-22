@@ -1,12 +1,4 @@
-import {
-  type ChainConfig,
-  hasQuoteAsset,
-  hookChangesSwaps,
-  type LogReader,
-  type Logs,
-  poolManagerAbi,
-  v4PoolId,
-} from "@kireal/chain";
+import { type ChainConfig, hasQuoteAsset, type LogReader, type Logs, poolManagerAbi, v4PoolId } from "@kireal/chain";
 import { type Queries, v4Pools } from "@kireal/db";
 import type { Address, Hex } from "@kireal/engine";
 import { and, gte, lte, sql } from "drizzle-orm";
@@ -37,7 +29,7 @@ export function poolRows(logs: Logs<typeof poolManagerAbi>, { uniswap }: ChainCo
     };
     if (v4PoolId(key) !== args.id) throw new Error(`Pool ${args.id} doesn't match its own key`);
     if (!hasQuoteAsset(key, uniswap)) return [];
-    return [{ id: args.id, ...key, swapHook: hookChangesSwaps(key.hooks), blockNumber }];
+    return [{ id: args.id, ...key, blockNumber }];
   });
 }
 

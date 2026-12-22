@@ -140,8 +140,11 @@ export async function round(
   if (to >= next) {
     const reading = await stream.read(next, to, true, signal);
     seen = `${next}|${reading.fingerprint}`;
-    if (seen !== last) await db.transaction((tx) => reading.store(tx, { from: next, to: null }));
-    await saveCursor(db, stream.name, { firstBlock: first, nextBlock: next, headBlock: to });
+    // Whoever reads the cursor may count on the rows up to there.
+    await db.transaction(async (tx) => {
+      if (seen !== last) await reading.store(tx, { from: next, to: null });
+      await saveCursor(tx, stream.name, { firstBlock: first, nextBlock: next, headBlock: to });
+    });
   }
   report(stream.name, { state: "live", next, safe: safe.number, head: head.number });
   return { more: false, seen };

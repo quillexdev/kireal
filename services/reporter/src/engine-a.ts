@@ -15,7 +15,7 @@ export class EngineTimeout extends Error {
 
 /**
  * The TypeScript engine, the same one that browsers run. The largest snapshots take seconds, so it works in a thread of
- * its own and never holds up other reports or health checks.
+ * its own. Other reports and health checks don't wait for it.
  */
 export function engineA(script: URL, timeoutMs = 20_000): Engine {
   return (snapshot) =>

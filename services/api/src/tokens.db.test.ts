@@ -60,7 +60,6 @@ const pool = (a: Address, b: Address): typeof v4Pools.$inferInsert => ({
   fee: 3_000,
   tickSpacing: 60,
   hooks: ETH,
-  swapHook: false,
   blockNumber: 1n,
 });
 const NOTHING = {

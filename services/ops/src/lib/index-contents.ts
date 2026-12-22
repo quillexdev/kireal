@@ -2,7 +2,10 @@ import type { Connection } from "@kireal/db";
 
 /** Rows that follow from blocks below $1. A lock counts only if nothing has happened to it since then. */
 const ROWS = {
-  "v4-pools": { v4_pools: "select t::text from v4_pools t where block_number < $1" },
+  "v4-pools": {
+    v4_pools: `select (id, currency0, currency1, fee, tick_spacing, hooks, block_number)::text from v4_pools
+      where block_number < $1`,
+  },
   reports: { anchors: "select t::text from anchors t where block_number < $1" },
   locks: {
     lock_events: "select t::text from lock_events t where block_number < $1",

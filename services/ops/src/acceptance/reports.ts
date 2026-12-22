@@ -1,13 +1,22 @@
 import type { Report } from "@kireal/api/schemas";
 import { DEAD, ETH, type QuoteAsset, stateViewAbi, v3PoolAbi, v3QuoterAbi, v4QuoterAbi } from "@kireal/chain";
-import { type Address, computeReport, type Hex, parseSnapshot, SIZES, sqrtPriceAtTick, vested } from "@kireal/engine";
+import {
+  type Address,
+  computeReport,
+  type Hex,
+  parseSnapshot,
+  SIZES,
+  spotValue,
+  sqrtPriceAtTick,
+  vested,
+} from "@kireal/engine";
 import { BaseError, ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData } from "viem";
 import type { OpsContext } from "../context.ts";
 import { Api, Refused } from "../lib/api.ts";
 import { chainClock } from "../lib/clock.ts";
 import { withFaults } from "../lib/faults.ts";
 import { costOf, topUp, topUpAll } from "../lib/funding.ts";
-import { infraSteps } from "../lib/infra.ts";
+import { type HookName, infraSteps } from "../lib/infra.ts";
 import { createLocks, readLock, releaseLock } from "../lib/locks.ts";
 import {
   infraOf,
@@ -57,7 +66,7 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
   const clock = await chainClock(context);
   const testInfra = wallets.testInfra as Wallet;
   const steps = infraSteps(env.CONTRACTS_DIR, infra.owner, weth);
-  const hook = (name: "feeHook" | "countingHook") => steps.find((step) => step.name === name)?.address as Address;
+  const hook = (name: HookName) => steps.find((step) => step.name === name)?.address as Address;
 
   // What changes something for everybody comes first. After that, all cases but one run at the same time.
   const enough = costOf(40_000_000n, await client.getGasPrice()) + 30n * E;
@@ -134,10 +143,10 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
     return traded(pool, answer);
   };
 
-  /** Compares everything in a report with Uniswap's quoters at its block. */
+  /** Compares everything in a report with Uniswap's quoters at its block. `pools` are the ones for the engine. */
   const verify = async (report: Report, pools: readonly PoolRef[]): Promise<Report> => {
     const block = BigInt(report.blockNumber);
-    equal([report.sources, report.chainCheck], [2, "match"], "sources and chain check");
+    equal([report.sources, report.chainCheck], [2, pools.length > 0 ? "match" : "quoted"], "sources and chain check");
     equal(
       report.sizes.map((size) => size.bps),
       [...SIZES],
@@ -147,7 +156,7 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
     await Promise.all(
       report.sizes.map(async ({ bps, amount, engine, check }) => {
         equal(amount, String((BigInt(report.sellable) * BigInt(bps)) / 10_000n), `amount at ${bps} bps`);
-        equal(check, "match", `check at ${bps} bps`);
+        equal(check, engine.legs.length > 0 ? "match" : null, `check at ${bps} bps`);
         let [sold, out] = [0n, 0n];
         for (const leg of engine.legs) {
           const pool = known[leg.pool];
@@ -383,19 +392,67 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
       return `Uniswap priced ${seen.join(", then ")}`;
     }),
 
-    test("R9", "a hook that can't change swaps stays in the engine", async (market) => {
-      const hooks = hook("countingHook");
-      const token = market.token({ supply: SUPPLY });
-      const pool = market.v4({ token, quoteToken: ETH, ...MIDDLE, positions: WIDE, hooks });
+    test("R9", "a hook stays in the engine if it has no say in swaps, and only then", async (market) => {
+      const [free, watched] = [market.token({ supply: SUPPLY }), market.token({ supply: SUPPLY / 100n })];
+      const plan = { quoteToken: ETH, ...MIDDLE, positions: WIDE };
+      const hooks = hook("liquidityHook");
+      const pool = market.v4({ ...plan, token: free, hooks });
+      // This one only counts swaps, but it could also refuse them.
+      const counted = market.v4({ ...plan, token: watched, hooks: hook("countingHook") });
+      const twin = market.v4({ ...plan, token: watched });
       await market.build();
-      const report = await verified(token, "ETH", [pool]);
+      const report = await verified(free, "ETH", [pool]);
       equal(report.hookedPools, [], "hooked pools");
       equal(
         report.pools.map(({ id, hook }) => [id, hook]),
         [[pool.id, hooks]],
         "pools of the engine",
       );
+      const second = await verified(watched, "ETH", [twin]);
+      equal([idsOf(second.pools), idsOf(second.hookedPools)], [[twin.id], [counted.id]], "pools with a twin");
+      for (const { bps, amount, quotes } of second.sizes) {
+        const paid = await quote(twin, BigInt(amount), BigInt(second.blockNumber));
+        equal(quotes, paid === null ? [] : [{ pool: 0, out: String(paid) }], `the same as its twin at ${bps} bps`);
+      }
       return describe(report);
+    }),
+
+    test("R16", "a hook that lets nobody sell is named, and never counted", async (market) => {
+      const [alone, both] = [market.token({ supply: SUPPLY }), market.token({ supply: SUPPLY })];
+      const plan = { ...MIDDLE, positions: WIDE };
+      // It seems to pay nearly twice as much as the honest pool.
+      const closed = [alone, both].map((token) =>
+        market.v4({ ...plan, token, quoteToken: ETH, hooks: hook("refusingHook"), dearer: 6_000 }),
+      );
+      const honest = market.v3({ ...plan, token: both, quoteToken: weth });
+      await market.build();
+      const report = await verified(both, "ETH", [honest]);
+      equal([idsOf(report.pools), report.hookedPools], [[honest.id], []], "pools");
+      equal(report.skippedPools, [{ id: closed[1]?.id as Hex, reason: "REFUSED" }], "pools that were left out");
+      const { price: sqrtPrice = 0n } = await stateIn(report, honest);
+      const face = spotValue({ sqrtPrice, zeroForOne: honest.zeroForOne }, BigInt(report.sellable));
+      equal(report.face, String(face), "the face value at the honest pool's price");
+      const refusal = await api.report(alone, "ETH").catch((error: unknown) => error);
+      ensure(refusal instanceof Refused && refusal.code === "NO_POOLS", `Without another pool: ${refusal}`);
+      ensure(refusal.message.includes("has a hook that refused every sale we tried"), refusal.message);
+      return `${describe(report)}; alone: ${refusal.message}`;
+    }),
+
+    test("R17", "a hook that promises money to Uniswap's quoter and never pays it", async (market) => {
+      const token = market.token({ supply: SUPPLY });
+      const plan = { token, ...MIDDLE, positions: WIDE };
+      const lying = market.v4({ ...plan, quoteToken: ETH, hooks: hook("promisingHook") });
+      const honest = market.v3({ ...plan, quoteToken: weth });
+      await market.build();
+      const report = await verified(token, "ETH", [honest]);
+      const [block, amount] = [BigInt(report.blockNumber), BigInt(report.sizes[0]?.amount ?? 0)];
+      const [promised, real] = await Promise.all([quote(lying, amount, block), quote(honest, amount, block)]);
+      ensure((promised ?? 0n) > 900n * (real ?? 0n) && real !== null, `The quoter said ${promised}, and not ${real}`);
+      const sale = trySwap(market, lying, amount, block);
+      equal(await sale.then(({ out }) => String(out)).catch(() => "nothing"), "nothing", "what a real sale would get");
+      equal([idsOf(report.pools), report.hookedPools], [[honest.id], []], "pools");
+      equal(report.skippedPools, [{ id: lying.id, reason: "REFUSED" }], "pools that were left out");
+      return `the quoter said ${promised} for what gets ${real}`;
     }),
 
     test("R10", "burned, pooled and locked tokens don't count, and vested ones do", async (market) => {

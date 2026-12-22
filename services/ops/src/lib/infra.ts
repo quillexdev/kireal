@@ -29,12 +29,19 @@ const ORDER = [
   "multicall",
 ] as const;
 export type InfraName = (typeof ORDER)[number];
+export type HookName = "feeHook" | "countingHook" | "liquidityHook" | "refusingHook" | "promisingHook";
+
+/** The permission bits of a v4 hook's address that the test hooks use. */
+const AFTER_ADD_LIQUIDITY = 1n << 10n;
+const AFTER_SWAP = 1n << 6n;
+const AFTER_SWAP_CHANGES_AMOUNTS = 1n << 2n;
 
 export interface InfraStep {
-  readonly nonce: number;
-  readonly name: InfraName | "feeHook" | "countingHook";
+  readonly name: InfraName | HookName;
   readonly address: Address;
-  /** Null creates the contract directly. The hooks go through the CREATE2 contract. */
+  /** Null for a hook, which goes through the CREATE2 contract and has the same address at any time. */
+  readonly nonce: number | null;
+  /** Null creates the contract directly. */
   readonly to: Address | null;
   readonly data: Hex;
 }
@@ -73,17 +80,20 @@ export function infraSteps(contractsDir: string, owner: Address, weth: Address):
   };
   const created = ORDER.map((name, nonce) => ({ nonce, name, address: at(name), to: null, data: data[name]() }));
   const deployer = at("deployer");
-  const hooks = [
-    // Permission bits: afterSwap, with and without changing the amounts.
-    { name: "feeHook", code: build("FeeHook", [manager]), bits: (1n << 6n) | (1n << 2n) },
-    { name: "countingHook", code: build("CountingHook"), bits: 1n << 6n },
-  ] as const;
+  const hooks: Record<HookName, readonly [code: Hex, bits: bigint]> = {
+    feeHook: [build("FeeHook", [manager]), AFTER_SWAP | AFTER_SWAP_CHANGES_AMOUNTS],
+    countingHook: [build("CountingHook"), AFTER_SWAP],
+    liquidityHook: [build("LiquidityHook"), AFTER_ADD_LIQUIDITY],
+    refusingHook: [build("RefusingHook"), AFTER_SWAP],
+    promisingHook: [build("PromisingHook"), AFTER_SWAP | AFTER_SWAP_CHANGES_AMOUNTS],
+  };
   return [
     ...created,
-    ...hooks.map(({ name, code, bits }, i) => {
+    ...(Object.keys(hooks) as HookName[]).map((name) => {
+      const [code, bits] = hooks[name];
       const { salt, address } = mineHookSalt(deployer, code, bits);
       const data = encodeFunctionData({ abi: deployerAbi, functionName: "deploy", args: [salt, code] });
-      return { nonce: ORDER.length + i, name, address, to: deployer, data };
+      return { name, address, nonce: null, to: deployer, data };
     }),
   ];
 }

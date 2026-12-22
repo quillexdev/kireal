@@ -1,7 +1,9 @@
 export * from "./abis.ts";
+export * from "./again.ts";
 export * from "./blocks.ts";
 export * from "./build.ts";
 export * from "./check.ts";
+export * from "./choose.ts";
 export * from "./clients.ts";
 export * from "./config.ts";
 export * from "./excluded.ts";
@@ -13,4 +15,5 @@ export * from "./pools-v3.ts";
 export * from "./pools-v4.ts";
 export * from "./quoter.ts";
 export * from "./token.ts";
+export * from "./trials.ts";
 export * from "./verify.ts";

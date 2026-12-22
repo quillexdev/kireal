@@ -16,7 +16,7 @@ export function askV3Quoter(
   return mapped(ask(v3Quoter, v3QuoterAbi, "quoteExactInputSingle", [params], gas), ([amountOut]) => amountOut);
 }
 
-/** Asks Uniswap what selling exactly `amount` in a v4 pool pays, with everything that the pool's hook does. */
+/** Asks Uniswap what selling exactly `amount` in a v4 pool pays. */
 export function askV4Quoter(
   { v4Quoter }: UniswapContracts,
   sale: { readonly pool: V4Pool; readonly zeroForOne: boolean; readonly amount: bigint },

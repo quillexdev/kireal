@@ -30,6 +30,9 @@ const FILES: Record<string, string> = {
   NoReturnToken: "TestTokens",
   FeeHook: "TestHooks",
   CountingHook: "TestHooks",
+  LiquidityHook: "TestHooks",
+  RefusingHook: "TestHooks",
+  PromisingHook: "TestHooks",
   Create2Deployer: "TestHooks",
 };
 

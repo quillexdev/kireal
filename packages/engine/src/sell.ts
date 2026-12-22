@@ -11,10 +11,16 @@ import {
 } from "./ticks.ts";
 import type { PoolState } from "./types.ts";
 
-/** Sells `amountIn` into one pool, or as much as the pool can absorb. `used` is what went in, with the fee. */
-export function sell(pool: PoolState, amountIn: bigint): { used: bigint; out: bigint; state: PoolState } {
+/**
+ * Sells `amountIn` into one pool, or as much as the pool can absorb. `used` is what went in, with the fee. The sale
+ * stops when the price reaches `limit`, which is the end of all prices unless somebody names another one.
+ */
+export function sell(
+  pool: PoolState,
+  amountIn: bigint,
+  limit = pool.zeroForOne ? MIN_SQRT_PRICE + 1n : MAX_SQRT_PRICE - 1n,
+): { used: bigint; out: bigint; state: PoolState } {
   const { zeroForOne } = pool;
-  const limit = zeroForOne ? MIN_SQRT_PRICE + 1n : MAX_SQRT_PRICE - 1n;
   let { sqrtPrice, tick, liquidity } = pool;
   let left = amountIn;
   let out = 0n;

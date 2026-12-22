@@ -195,14 +195,14 @@ describe("the status", () => {
         report(3, 90_000, DAY + 60, "match", "differs"),
       ]);
     const failure = { token: TOKEN, quote: "ETH" as const, detail: {} };
-    // Of these, five are Kireal's own fault. The others are facts about tokens.
+    // Of these, six are Kireal's own fault. The others are facts about tokens.
     await database.db
       .insert(reportFailures)
       .values([
         ...API_CODES.map((code) => ({ ...failure, code, at: ago(60) })),
         { ...failure, code: "INTERNAL", at: ago(DAY + 60) },
       ]);
-    const totals = { reports: 2, checksMatched: 3, checksRun: 4, failed: 5 };
+    const totals = { reports: 2, checksMatched: 3, checksRun: 4, failed: 6 };
     // Between 2 and 9.1 seconds.
     expect((await now()).last24h).toEqual({ ...totals, medianSeconds: 5.6 });
     await database.db.insert(reports).values(report(4, 2_340, 5));

@@ -24,7 +24,7 @@ async function follow(id: string, onStage: (stage: Stage) => void, signal: Abort
   for (let wait = 500; ; wait = Math.min(1_500, wait * 1.2)) {
     const { state, hash, error, blockNumber } = await getJson<Job>(paths.job(id), { signal });
     if (state === "done" && hash) return hash;
-    if (state === "failed" && error) throw new ApiError(error.code, 200, id, null, error.v2Pair);
+    if (state === "failed" && error) throw new ApiError(error.code, 200, id, null, error.v2Pair, error.message);
     if (state === "computing" || state === "checking") onStage({ at: state, block: blockNumber });
     else onStage({ at: "reading", block: blockNumber });
     await pause(wait, signal);

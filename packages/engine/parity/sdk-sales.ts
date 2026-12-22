@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { type Random, random } from "../../../engine/vectors/random.mjs";
-import { type PoolState, sell, sqrtPriceAtTick } from "../src/index.ts";
+import { MAX_SQRT_PRICE, MIN_SQRT_PRICE, type PoolState, sell, sqrtPriceAtTick } from "../src/index.ts";
 import { core, fromJsbi, sdk, toJsbi } from "./sdk.ts";
 
 const TIERS = [
@@ -63,14 +63,21 @@ const mine = (w: World, zeroForOne: boolean, price: bigint, tick: number): PoolS
   ticks: w.ticks.filter((t) => (zeroForOne ? t.tick <= tick : t.tick > tick)),
 });
 
-/** One eighth of 3,000 pools: a first sale, one more from where it ended, and one that starts exactly on a tick. */
+/** One eighth of 3,000 pools: a first sale, one more from where it ended, one from a tick, and one up to a price. */
 export function compareSales(part: number): void {
   it(`matches the Uniswap SDK's swaps, part ${part} of 8`, { timeout: 400_000 }, async () => {
-    const totals = { first: 0, drained: 0, next: 0, atTick: 0 };
-    const check = async (seed: number, what: string, sdkPool: SdkPool, pool: PoolState, amount: bigint) => {
+    const totals = { first: 0, drained: 0, next: 0, atTick: 0, limited: 0 };
+    const check = async (
+      seed: number,
+      what: string,
+      sdkPool: SdkPool,
+      pool: PoolState,
+      amount: bigint,
+      limit?: bigint,
+    ) => {
       const input = core.CurrencyAmount.fromRawAmount(pool.zeroForOne ? T0 : T1, toJsbi(amount));
-      const [output, after] = await sdkPool.getOutputAmount(input);
-      const sale = sell(pool, amount);
+      const [output, after] = await sdkPool.getOutputAmount(input, limit && toJsbi(limit));
+      const sale = sell(pool, amount, limit);
       const { sqrtPrice, liquidity, tick } = sale.state;
       const a = `${sale.out} ${sqrtPrice} ${liquidity} ${tick}`;
       const b = `${fromJsbi(output.quotient)} ${fromJsbi(after.sqrtRatioX96)} ${fromJsbi(after.liquidity)} ${after.tickCurrent}`;
@@ -98,6 +105,16 @@ export function compareSales(part: number): void {
         await check(seed, "The next sale", after, sale.state, r.sized(120, 1));
         totals.next++;
       }
+      // Up to the price of a tick, or up to any other one that a sale can reach.
+      const down = pool.zeroForOne;
+      const end = down ? MIN_SQRT_PRICE + 1n : MAX_SQRT_PRICE - 1n;
+      const way = down ? price - end : end - price;
+      const near = r.below(way < 1n << 90n ? way : 1n << 90n) + 1n;
+      const prices = w.ticks.map((t) => sqrtPriceAtTick(t.tick));
+      const ahead = prices.filter((p) => (down ? p < price && p >= end : p > price && p <= end));
+      const limit = r.pick([down ? price - near : price + near, ...ahead]);
+      const limited = await check(seed, "The sale up to a price", theirs(w, price, tick), pool, amount, limit);
+      if (limited.sale.used < amount && limited.sale.state.sqrtPrice === limit) totals.limited++;
       // A swap that ends exactly on a tick leaves the price on it. A falling price counts as the tick below.
       const at = r.pick(w.ticks).tick;
       if (at > -887271 && at < 887271) {
@@ -113,5 +130,6 @@ export function compareSales(part: number): void {
     expect(totals.drained).toBeGreaterThan(20);
     expect(totals.next).toBeGreaterThan(20);
     expect(totals.atTick).toBeGreaterThan(300);
+    expect(totals.limited).toBeGreaterThan(100);
   });
 }

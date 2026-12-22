@@ -4,6 +4,7 @@ import { poolManagerAbi, poolStorageAbi } from "./abis.ts";
 import { type ChainConfig, ETH, type QuoteAsset, quoteTokens, type UniswapContracts } from "./config.ts";
 import type { LogReader } from "./logs.ts";
 import { ask, type BlockReader, type Call, mapped } from "./multicall.ts";
+import { inSteps } from "./steps.ts";
 import type { OpenPool } from "./ticks.ts";
 
 /** What identifies a v4 pool. Its ID is the hash of these five values. */
@@ -39,9 +40,11 @@ const SLOTS_PER_CALL = 3_000;
 const SLOT_GAS = 3_500;
 
 const word = (value: bigint) => BigInt.asUintN(256, value).toString(16).padStart(64, "0");
-/** The slot in which Solidity keeps `mapping[key]`. */
-const entry = (key: bigint, mapping: bigint) => BigInt(keccak256(`0x${word(key)}${word(mapping)}`));
-const slotOf = (id: Hex) => entry(BigInt(id), POOLS);
+/** The slots in which Solidity keeps `mapping[key]`, for each key. */
+function entries(keys: readonly bigint[], mapping: bigint): bigint[] {
+  const last = word(mapping);
+  return keys.map((key) => BigInt(keccak256(`0x${word(key)}${last}`)));
+}
 
 /** Questions whose answers, put together, are the contents of these storage slots, in this order. */
 function slots(poolManager: Address, wanted: readonly bigint[]): Call<readonly bigint[]>[] {
@@ -70,7 +73,7 @@ export async function openV4Pools<P extends V4Pool>(
   token: Address,
   pools: readonly P[],
 ): Promise<(OpenPool & { readonly key: P })[]> {
-  const places = pools.map(({ id }) => slotOf(id));
+  const places = await inSteps(pools, ({ id }) => entries([BigInt(id)], POOLS)[0] as bigint);
   const values = (
     await reader.all(
       slots(
@@ -93,17 +96,12 @@ export async function openV4Pools<P extends V4Pool>(
       liquidity: (values[2 * i + 1] as bigint) & MAX_U128,
       fee: swapFee(BigInt.asUintN(24, slot0 >> 184n), BigInt.asUintN(24, slot0 >> 208n), zeroForOne),
       spacing: key.tickSpacing,
-      bitmaps: (words) =>
-        slots(
-          poolManager,
-          words.map((n) => entry(BigInt(n), at + BITMAP)),
-        ),
+      bitmaps: (words) => slots(poolManager, entries(words.map(BigInt), at + BITMAP)),
       // The upper half of a tick's first slot is its liquidityNet.
       nets: (ticks) =>
-        slots(
-          poolManager,
-          ticks.map((tick) => entry(BigInt(tick), at + TICKS)),
-        ).map((call) => mapped(call, (found) => found.map((value) => BigInt.asIntN(128, value >> 128n)))),
+        slots(poolManager, entries(ticks.map(BigInt), at + TICKS)).map((call) =>
+          mapped(call, (found) => found.map((value) => BigInt.asIntN(128, value >> 128n))),
+        ),
     };
   });
 }

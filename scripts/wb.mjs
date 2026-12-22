@@ -23,7 +23,7 @@ const pass = [];
 const FIX =
   'set -e; D=$(mktemp -d /work/fix-XXXXXX); trap "rm -rf $D" EXIT; T=$PWD; git archive HEAD | tar -x -C $D; ln -s $T/node_modules $D/node_modules; cd $D; git init -q; git add -A; ' +
   "(pnpm exec biome check --write --colors=off --max-diagnostics=40 . || true); " +
-  "if [ -f contracts/foundry.toml ]; then (cd contracts && forge fmt src test script 2>&1 || true); fi; if [ -f engine/rust/Cargo.toml ]; then (cd engine/rust && cargo fmt 2>&1 || true); fi; " +
+  "if [ -f contracts/foundry.toml ]; then (cd contracts && forge fmt src lens test script 2>&1 || true); fi; if [ -f engine/rust/Cargo.toml ]; then (cd engine/rust && cargo fmt 2>&1 || true); fi; " +
   "node engine/vectors/extract.mjs; git add -N .; " +
   'git diff --stat | tail -1; echo "PATCH:$(git diff --binary | gzip -9 | base64 -w0)"';
 while (argv.length) {
@@ -91,7 +91,7 @@ set -e
 D=$(mktemp -d /work/copy-XXXXXX)
 trap 'rm -rf $D' EXIT
 T=$PWD
-(git ls-files; ls -d packages/*/node_modules services/*/node_modules apps/*/node_modules) | tar -c -T - | tar -x -C $D
+(git ls-files; ls -d contracts/node_modules packages/*/node_modules services/*/node_modules apps/*/node_modules) | tar -c -T - | tar -x -C $D
 ln -s $T/node_modules $D/node_modules
 cd $D
 cat > .unpack.mjs <<'SCRIPT'

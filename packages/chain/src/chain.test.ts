@@ -34,11 +34,11 @@ describe("v4 pools", () => {
 });
 
 describe("hookChangesSwaps", () => {
-  it("looks at exactly three of the fourteen permissions", () => {
+  it("looks at exactly the four of fourteen permissions that concern swaps", () => {
     const changing = Array.from({ length: 14 }, (_, bit) => bit).filter((bit) =>
       hookChangesSwaps(`0x${(1n << BigInt(bit)).toString(16).padStart(40, "0")}`),
     );
-    expect(changing).toEqual([2, 3, 7]);
+    expect(changing).toEqual([2, 3, 6, 7]);
     expect(hookChangesSwaps(ETH)).toBe(false);
     // Bits outside the last fourteen are just part of an address.
     expect(hookChangesSwaps(`0x${"f".repeat(36)}0000`)).toBe(false);

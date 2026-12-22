@@ -93,6 +93,8 @@ export function checkOf(report: Report): CheckView {
         tone: "danger",
         text: "Differs from Uniswap's quoter. Treat this report with care while we look into it.",
       };
+    case "quoted":
+      return { tone: "ok", text: "Priced by Uniswap's quoter, and a trial sale was paid the same" };
     case "unavailable":
       return { tone: "muted", text: "Couldn't be checked. The node no longer has this block." };
   }

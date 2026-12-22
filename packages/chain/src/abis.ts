@@ -51,6 +51,13 @@ export const v4QuoterAbi = parseAbi([
   "function quoteExactInputSingle(QuoteExactSingleParams params) returns (uint256 amountOut, uint256 gasEstimate)",
 ]);
 
+/** contracts/lens/TrialSales.sol. Nobody deploys it, so its constructor is all that there is. */
+export const trialSalesAbi = parseAbi([
+  "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }",
+  "struct Sale { PoolKey pool; bool zeroForOne; uint128 amount; }",
+  "constructor(address manager, address quoter, uint256 gasLimit, Sale[] sales)",
+]);
+
 /** Uniswap's own multicall. It gives each question a gas limit, and says how much gas the answer took. */
 export const limitedCallAbi = parseAbi([
   "struct Call { address target; uint256 gasLimit; bytes callData; }",

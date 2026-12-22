@@ -489,6 +489,16 @@ describe.concurrent("a report", () => {
     expect(await failure(setup({ b: null }).make("USDG"))).toMatchObject({ code: "NO_POOLS" });
   });
 
+  it("says how far the index is if there is no pool yet, because one may be missing", async () => {
+    const known = async () => ({ ...INDEXED, v4Pools: [], indexedTo: null, percent: 40 });
+    const { detail } = await failure(setup({ known }).make("USDG"));
+    expect(detail).toMatchObject({ quote: "USDG", v2Pair: null, indexPercent: 40 });
+    // The newest blocks were searched on the way, so nothing is missing.
+    const nearly: PipelineOptions["known"] = async (_, block) => ({ ...INDEXED, v4Pools: [], indexedTo: block - 9n });
+    const complete = await failure(setup({ known: nearly }).make("USDG"));
+    expect(complete.detail).not.toHaveProperty("indexPercent");
+  });
+
   it("takes a problem that only one source sees for a difference", async () => {
     for (const which of ["a", "b"] as const) {
       const sources = setup();

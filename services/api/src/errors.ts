@@ -24,17 +24,30 @@ const ERRORS = {
   INTERNAL: [500, "Something went wrong. Reference: {requestId}"],
 } as const satisfies Record<ApiCode, readonly [number, string]>;
 
+type Values = Readonly<Record<string, string | number | boolean | null>>;
 export type ErrorStatus = (typeof ERRORS)[ApiCode][0];
 export interface ErrorBody {
   readonly error: { readonly code: ApiCode; readonly message: string; readonly requestId: string };
 }
 
+/** Two more reasons for a report without a pool. Neither of them means that there is none. */
+function noPools({ indexPercent, refused }: Values, usual: string): string {
+  if (typeof indexPercent === "number") {
+    return "We found no Uniswap v3 or v4 pool that buys this token for {quote} yet. Still indexing Uniswap v4 pools ({indexPercent}%). Some pools may be missing.";
+  }
+  if (typeof refused !== "number" || refused === 0) return usual;
+  if (refused === 1)
+    return "The one pool that buys this token for {quote} has a hook that refused every sale we tried.";
+  return "The {refused} pools that buy this token for {quote} have hooks that refused every sale we tried.";
+}
+
 export function describeApiError(
   code: ApiCode,
   requestId: string,
-  values: Readonly<Record<string, string | number | boolean | null>> = {},
+  values: Values = {},
 ): { status: ErrorStatus; body: ErrorBody } {
-  const [status, text] = ERRORS[code];
+  const [status, usual] = ERRORS[code];
+  const text = code === "NO_POOLS" ? noPools(values, usual) : usual;
   const message = text.replaceAll(/\{(\w+)\}/g, (_, name) => String(name === "requestId" ? requestId : values[name]));
   return { status, body: { error: { code, message, requestId } } };
 }

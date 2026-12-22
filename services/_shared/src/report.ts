@@ -6,13 +6,21 @@ const address = z.string().regex(/^0x[0-9a-f]{40}$/);
 const hash = z.string().regex(/^0x[0-9a-f]{64}$/);
 const amount = z.string().regex(/^\d+$/);
 
-export const SKIP_REASONS = ["TOO_MANY_TICKS", "BEYOND_LIMIT", "NO_LIQUIDITY", "FULL_FEE", "EDGE_PRICE"] as const;
+export const SKIP_REASONS = [
+  "TOO_MANY_TICKS",
+  "BEYOND_LIMIT",
+  "NO_LIQUIDITY",
+  "REFUSED",
+  "FULL_FEE",
+  "EDGE_PRICE",
+] as const;
 /** Failures that Kireal or its sources are responsible for. The others are facts about a token. */
 export const OWN_FAILURES: readonly string[] = [
   "ENGINES_DISAGREE",
   "SOURCES_DISAGREE",
   "REPORT_TIMEOUT",
   "UPSTREAM_UNAVAILABLE",
+  "TOO_MANY_CALLS",
   "INTERNAL",
 ];
 

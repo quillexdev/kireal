@@ -85,6 +85,7 @@ export function variablesOf(env, service, commit) {
   const backend = { ...base, DATABASE_URL: `\${{Postgres.DATABASE_URL}}`, ...chainVariables(env) };
   switch (service) {
     case "indexer":
+    case "reporter":
       return backend;
     case "api":
       return {
@@ -94,10 +95,6 @@ export function variablesOf(env, service, commit) {
         REPORTS_PER_DAY_MAX: env === "rehearsal" ? "100000" : "20000",
         INTERNAL_HMAC_SECRET: null,
       };
-    case "reporter": {
-      const { engine } = read("engine/release.json");
-      return { ...backend, ENGINE_URL: engine.url, ENGINE_SHA256: engine.sha256 };
-    }
     case "ops":
       return {
         ...backend,

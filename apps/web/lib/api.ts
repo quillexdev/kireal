@@ -44,10 +44,12 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     throw new ApiError("UPSTREAM_UNAVAILABLE", 0, null);
   }
   if (response.ok) return response;
-  const body = (await response.json().catch(() => null)) as { error?: { code?: string; requestId?: string } } | null;
-  const code: ApiCode = body?.error?.code && isApiCode(body.error.code) ? body.error.code : "INTERNAL";
+  type Said = { error?: { code?: string; message?: string; requestId?: string } };
+  const { error = {} } = ((await response.json().catch(() => null)) ?? {}) as Said;
+  const code: ApiCode = error.code && isApiCode(error.code) ? error.code : "INTERNAL";
   const wait = Number(response.headers.get("Retry-After"));
-  throw new ApiError(code, response.status, body?.error?.requestId ?? null, wait > 0 ? wait : null);
+  const { requestId = null, message = null } = error;
+  throw new ApiError(code, response.status, requestId, wait > 0 ? wait : null, null, message);
 }
 
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {

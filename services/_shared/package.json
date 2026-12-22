@@ -14,6 +14,7 @@
     "@kireal/chain": "workspace:*",
     "@kireal/db": "workspace:*",
     "@kireal/engine": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "pg-boss": "12.43.0",
     "pino": "10.4.0",
     "viem": "2.58.14",

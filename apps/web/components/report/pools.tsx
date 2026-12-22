@@ -27,8 +27,9 @@ const PoolName = ({ kind, id }: { readonly kind: "v3" | "v4"; readonly id: strin
 
 const SKIPPED: Record<Report["skippedPools"][number]["reason"], string> = {
   TOO_MANY_TICKS: "Has too many price steps to read",
-  BEYOND_LIMIT: "Pays less than the pools above",
+  BEYOND_LIMIT: "A report uses at most 8 pools of each kind",
   NO_LIQUIDITY: "Has nothing to pay with",
+  REFUSED: "Its hook refused every sale we tried",
   FULL_FEE: "Keeps the whole sale as its fee",
   EDGE_PRICE: "Its price is at the end of Uniswap's range",
 };
@@ -79,8 +80,8 @@ export function Pools({ report, index }: { readonly report: Report; readonly ind
       {hookedPools.length > 0 && (
         <div>
           <p className="measure mb-4 text-15 text-muted">
-            These pools use a hook that can change a swap. Their numbers come from Uniswap's quoter, not from Kireal's
-            engine.
+            These pools use a hook that can change or refuse a swap. Their numbers come from Uniswap's quoter, not from
+            Kireal's engine, and only count if a trial sale at the same block is paid in full.
           </p>
           <DataTable
             caption={`Pools with a hook, and what the quoter says about a sale of ${at}`}
@@ -89,7 +90,7 @@ export function Pools({ report, index }: { readonly report: Report; readonly ind
             columns={[
               { title: "Pool", head: true, render: ({ id }) => <PoolName kind="v4" id={id} /> },
               { title: "Hook", render: ({ hook }) => <AddressChip value={hook} what="hook" /> },
-              { title: "Price", end: true, render: ({ spotPrice }) => `${priceText(spotPrice)} ${quote.symbol}` },
+              { title: "Best price", end: true, render: ({ spotPrice }) => `${priceText(spotPrice)} ${quote.symbol}` },
               {
                 title: `Quote for ${at}`,
                 end: true,

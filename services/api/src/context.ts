@@ -20,6 +20,10 @@ export interface AppContext {
   /** Shared by Kireal's own services, which sign their requests with it. */
   readonly secret: string;
   readonly reportsPerDay: number;
+  /** What a day's reports may take up in the database. */
+  readonly bytesPerDay: number;
+  /** At this size of the database, in bytes, no new reports are made. */
+  readonly databaseLimit: number;
   readonly chain: ChainConfig;
   readonly contracts: KirealContracts;
   readonly explorerUrl: string | null;

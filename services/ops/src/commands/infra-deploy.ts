@@ -6,7 +6,7 @@ import { costOf, topUp } from "../lib/funding.ts";
 import { type InfraStep, infraSteps } from "../lib/infra.ts";
 import { send } from "../lib/send.ts";
 
-/** The two hooks go through a contract that may not exist yet, so their gas can't be estimated beforehand. */
+/** The hooks go through a contract that may not exist yet, so their gas can't be estimated beforehand. */
 const HOOK_GAS = 1_500_000n;
 
 async function gasFor(client: PublicClient, account: Address, steps: readonly InfraStep[]): Promise<bigint> {
@@ -17,8 +17,8 @@ async function gasFor(client: PublicClient, account: Address, steps: readonly In
 }
 
 /**
- * Puts Uniswap's own contracts, test tokens and two hooks on a test network (docs/10 section 3). It continues with the
- * first nonce that hasn't been used. Mainnet has the real ones, so it refuses to run there.
+ * Puts Uniswap's own contracts, test tokens and hooks on a test network (docs/10 section 3). It skips what is already
+ * there. Mainnet has the real ones, so it refuses to run there.
  */
 export const infraDeploy: Command = async (context) => {
   const { env, log, chain, client, wallets } = context;
@@ -28,21 +28,23 @@ export const infraDeploy: Command = async (context) => {
   const owner = wallet.account.address;
   const steps = infraSteps(env.CONTRACTS_DIR, owner, chain.uniswap.weth);
 
+  const exists = async (address: Address) => ((await client.getCode({ address })) ?? "0x") !== "0x";
+  const there = await Promise.all(steps.map(({ address }) => exists(address)));
+  const left = steps.filter((_, i) => !there[i]);
   const first = await client.getTransactionCount({ address: owner });
-  const left = steps.filter((step) => step.nonce >= first);
+  // An address belongs to a nonce, and one that is used can't be used again.
+  const lost = left.find(({ nonce }) => nonce !== null && nonce < first);
+  if (lost) throw new Error(`${lost.name} isn't at ${lost.address}, but the wallet has already used its nonce`);
   if (left.length > 0) {
     const [needed, gasPrice] = await Promise.all([gasFor(client, owner, left), client.getGasPrice()]);
     await topUp(context, wallet, costOf(needed, gasPrice));
   }
   let gas = 0n;
-  for (const { nonce, name, address, to, data } of steps) {
-    if (nonce >= first) {
-      const receipt = await send(client, wallet, { to, data, nonce });
-      gas += receipt.gasUsed;
-      log.info({ name, address, tx: receipt.transactionHash }, "deployed");
-    }
-    const code = await client.getCode({ address });
-    if (code === undefined || code === "0x") throw new Error(`${name} isn't at ${address}`);
+  for (const { nonce, name, address, to, data } of left) {
+    const receipt = await send(client, wallet, { to, data, ...(nonce !== null && { nonce }) });
+    if (!(await exists(address))) throw new Error(`${name} isn't at ${address}`);
+    gas += receipt.gasUsed;
+    log.info({ name, address, tx: receipt.transactionHash }, "deployed");
   }
   // The same checks as for the real contracts on mainnet: who refers to whom, symbols and decimals.
   const checks = await checkContracts(client, chain);

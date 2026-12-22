@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { createRpc, searchExplorer } from "@kireal/chain";
 import { chainCursors, connect, waitForSchema } from "@kireal/db";
 import { ContractWatch } from "@kireal/service-shared/contracts";
-import { chainVars, readChain, variable } from "@kireal/service-shared/env";
+import { chainVars, readChain, variable, volumeVars } from "@kireal/service-shared/env";
 import { beat } from "@kireal/service-shared/heartbeat";
 import { openQueue } from "@kireal/service-shared/queue";
 import { start, waitForChain } from "@kireal/service-shared/start";
@@ -17,6 +17,7 @@ import { tokenReader } from "./tokens.ts";
 
 const vars = {
   ...chainVars,
+  ...volumeVars,
   PUBLIC_API_URL: variable.url,
   WEB_ORIGIN: variable.url,
   INTERNAL_HMAC_SECRET: z.string().min(32),
@@ -56,6 +57,8 @@ await start("api", vars, async ({ env, log, life }) => {
     webOrigin: env.WEB_ORIGIN,
     secret: env.INTERNAL_HMAC_SECRET,
     reportsPerDay: env.REPORTS_PER_DAY_MAX,
+    bytesPerDay: Math.round(env.DATABASE_VOLUME_BYTES * 0.1),
+    databaseLimit: Math.round(env.DATABASE_VOLUME_BYTES * 0.9),
     chain: config,
     contracts,
     explorerUrl: env.EXPLORER_URL ?? null,

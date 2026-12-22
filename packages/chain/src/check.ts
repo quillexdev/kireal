@@ -1,9 +1,11 @@
-import { KirealError, type PoolState, type ReportData, type Snapshot, sell } from "@kireal/engine";
+import { type PoolState, type ReportData, type Snapshot, sell } from "@kireal/engine";
 import type { PublicClient } from "viem";
+import { isNodeTrouble } from "./clients.ts";
 import { ETH, type UniswapContracts } from "./config.ts";
 import { type Answer, BlockReader, type Call, type RequestBudget } from "./multicall.ts";
 import type { V4Pool } from "./pools-v4.ts";
 import { askV3Quoter, askV4Quoter, refusalReason } from "./quoter.ts";
+import { MAX_V4_AMOUNT } from "./trials.ts";
 
 export interface CheckedLeg {
   readonly bps: number;
@@ -16,12 +18,10 @@ export interface CheckedLeg {
   readonly reason: string | null;
 }
 export interface CheckResult {
-  readonly status: "match" | "differs" | "partial" | "unavailable";
+  /** `quoted` means that the engine computed nothing, because every pool has a hook and Uniswap's own quotes. */
+  readonly status: "match" | "differs" | "partial" | "quoted" | "unavailable";
   readonly legs: readonly CheckedLeg[];
 }
-
-/** PoolManager counts the amounts of a swap in int128. */
-const MAX_V4_AMOUNT = (1n << 127n) - 1n;
 
 /**
  * Asks Uniswap's own quoters, at the block of the snapshot, what every part of every sale pays. They get the amount
@@ -48,14 +48,14 @@ export async function checkAgainstQuoter(
     if (questions.has(key) || (pool.kind === "v4" && sold > MAX_V4_AMOUNT)) continue;
     questions.set(key, question(snapshot, pool, sold, options));
   }
+  if (sales.length === 0) return { status: "quoted", legs: [] };
   const reader = new BlockReader(c, snapshot.block, options.budget);
-  const units = [...questions.values()].map((call) => [call]);
-  const answers = await reader.limited(options.contracts.multicall, units).catch((error) => {
-    if (error instanceof KirealError) throw error;
+  const answers = await reader.limited(options.contracts.multicall, [...questions.values()]).catch((error) => {
     // A report is complete without its check, so trouble with the node only means that there is no answer.
-    return null;
+    if (isNodeTrouble(error)) return null;
+    throw error;
   });
-  const answered = new Map([...questions.keys()].map((key, i) => [key, answers?.[i]?.[0]]));
+  const answered = new Map([...questions.keys()].map((key, i) => [key, answers?.[i]]));
 
   const legs = sales.map(({ bps, pool, sold, out }): CheckedLeg => {
     const key = `${pool}:${sold}`;

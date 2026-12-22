@@ -163,8 +163,9 @@ export async function describeReport(row: Row): Promise<Described> {
   };
 }
 
-/** A sale without legs has nothing that could be wrong. */
-function worst(results: readonly StoredLeg["result"][]): StoredLeg["result"] {
+/** Null if there was nothing to check. */
+function worst(results: readonly StoredLeg["result"][]): StoredLeg["result"] | null {
+  if (results.length === 0) return null;
   if (results.includes("differs")) return "differs";
   return results.includes("unavailable") ? "unavailable" : "match";
 }

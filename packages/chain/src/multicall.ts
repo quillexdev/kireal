@@ -2,6 +2,7 @@ import { type Address, type Hex, KirealError } from "@kireal/engine";
 import {
   type Abi,
   type AbiStateMutability,
+  bytesToHex,
   type ContractFunctionArgs,
   type ContractFunctionName,
   type ContractFunctionReturnType,
@@ -9,6 +10,7 @@ import {
   decodeFunctionResult,
   type EncodeFunctionDataParameters,
   encodeFunctionData,
+  hexToBytes,
   type PublicClient,
 } from "viem";
 import { limitedCallAbi, multicallAbi } from "./abis.ts";
@@ -25,7 +27,7 @@ export interface Call<T> {
   /** Roughly how much gas it takes. Questions share a request until half of the request's gas is planned for. */
   readonly gas: number;
 }
-/** A refusal is an answer too. `reason` is what the contract said, which can be nothing. */
+/** A refusal is an answer too. `reason` is what the contract said: the first thousand bytes, or nothing. */
 export type Answer<T> =
   | { readonly ok: true; readonly value: T }
   /** `ranOut` means that the question used up its gas, so its real answer is unknown. */
@@ -36,10 +38,12 @@ export const MAX_CALLS = 500;
 /** The most that every RPC in docs/10 gives one call. It's always sent, so that two sources can't differ in it. */
 export const CALL_GAS = 50_000_000n;
 const READ_GAS = 40_000;
-/** What the questions of one unit may use together, see `limited`. The rest of a request's gas is for the multicall. */
-export const UNIT_GAS = 45_000_000;
+/** What a single question may use. The rest of a request's gas is for asking it. */
+export const MOST_GAS = 45_000_000;
 /** The most data in one request. One of the RPCs refuses a body of more than 256 KB, and hex doubles the size. */
-const MAX_BYTES = 110_000;
+const MAX_BYTES = 124_000;
+/** What a multicall needs around each question, with the zeros that fill up its last word. */
+const AROUND = 192;
 /** Requests that may be on their way to one source at the same time. */
 const MAX_PARALLEL = 6;
 
@@ -157,28 +161,33 @@ export class BlockReader {
   }
 
   /**
-   * For questions that may need any amount of gas, because they run a hook or cross many ticks. The questions of a unit
-   * share UNIT_GAS equally. However badly the contracts behind a unit behave, it takes at most one request of its own,
-   * and the other units still get their answers.
+   * For questions that may need any amount of gas, for example because they cross many ticks. Each one has a limit of
+   * its own, so it can't take away what the others need. If that isn't enough, it gets a request for itself.
    */
-  async limited<T>(multicall: Address, units: readonly (readonly Call<T>[])[]): Promise<Answer<T>[][]> {
-    const answers = units.map((unit) => unit.map((): Answer<T> | null => null));
-    const questions = units.flatMap((unit, u) => unit.map((call, i) => ({ ...call, u, i })));
-    const send = async (group: typeof questions, limitOf: (question: (typeof questions)[number]) => number) => {
-      const results = await this.limitedRequest(
+  async limited<T>(multicall: Address, calls: readonly Call<T>[]): Promise<Answer<T>[]> {
+    const send = (group: readonly Call<T>[], limitOf: (call: Call<T>) => number) =>
+      this.limitedRequest(
         multicall,
         group.map((call) => ({ ...call, limit: limitOf(call) })),
       );
-      for (const [n, { u, i }] of group.entries()) (answers[u] as (Answer<T> | null)[])[i] = results[n] ?? null;
-    };
-    const share = ({ u }: { readonly u: number }) => Math.floor(UNIT_GAS / (units[u]?.length ?? 1));
-    // First as many together as usually fit, with some room for each one.
-    const usual = inGroups(questions, Number(CALL_GAS) / 2);
-    await Promise.all(usual.map((group) => send(group, (call) => Math.min(3 * call.gas, share(call)))));
-    // Whatever ran out of gas gets all that its unit can give it.
-    const left = units.map((_, u) => questions.filter((q) => q.u === u && isOpen(answers[u]?.[q.i])));
-    await Promise.all(left.filter((unit) => unit.length > 0).map((unit) => send(unit, share)));
-    return answers.map((unit) => unit.map((answer) => answer ?? { ok: false, reason: "0x", ranOut: true }));
+    const groups = await Promise.all(
+      inGroups(calls, Number(CALL_GAS) / 2).map(async (group) => {
+        const answers = await send(group, ({ gas }) => Math.min(3 * gas, MOST_GAS));
+        return group.map((_, i) => answers[i]);
+      }),
+    );
+    return Promise.all(
+      groups.flat().map(async (answer, i): Promise<Answer<T>> => {
+        if (answer && (answer.ok || !answer.ranOut)) return answer;
+        const [alone] = await send([calls[i] as Call<T>], () => MOST_GAS);
+        return alone ?? { ok: false, reason: "0x", ranOut: true };
+      }),
+    );
+  }
+
+  /** Runs code that isn't on the chain, as if it were just being deployed. Null if the node refuses to do that. */
+  run(code: Hex): Promise<Hex | null> {
+    return this.call(undefined, code, CALL_GAS);
   }
 
   /** One request with a limit for each question. If it fails as a whole, there are no answers. */
@@ -204,7 +213,7 @@ export class BlockReader {
       if (success) return decoded(decode, returnData);
       // Each contract on the way keeps 1/64 for itself, so a call that ran out hasn't used quite everything.
       const ranOut = Number(gasUsed) >= granted * 0.75;
-      return { ok: false, reason: returnData, ...(ranOut && { ranOut }) };
+      return { ok: false, reason: short(returnData), ...(ranOut && { ranOut }) };
     });
   }
 
@@ -220,12 +229,12 @@ export class BlockReader {
     const results = decodeFunctionResult({ abi: multicallAbi, functionName: "aggregate3", data: answer });
     if (results.length !== calls.length) throw new Error("Multicall3 left out an answer");
     return results.map(({ success, returnData }, i) =>
-      success ? decoded((calls[i] as Call<T>).decode, returnData) : { ok: false, reason: returnData },
+      success ? decoded((calls[i] as Call<T>).decode, returnData) : { ok: false, reason: short(returnData) },
     );
   }
 
   /** What a contract returns, or null if it refuses. */
-  private call(to: Address, data: Hex, gas: bigint): Promise<Hex | null> {
+  private call(to: Address | undefined, data: Hex, gas: bigint): Promise<Hex | null> {
     return this.request(async () => {
       try {
         return (await this.client.call({ to, data, gas, blockNumber: this.block })).data ?? "0x";
@@ -252,7 +261,11 @@ export class BlockReader {
   }
 }
 
-const isOpen = (answer: Answer<unknown> | null | undefined) => !answer || (!answer.ok && answer.ranOut === true);
+/**
+ * The beginning of what a contract said, which can be megabytes long. It's a copy, because a part of a string would keep
+ * all of it in memory.
+ */
+const short = (data: Hex): Hex => (data.length <= 2_002 ? data : bytesToHex(hexToBytes(data.slice(0, 2_002) as Hex)));
 
 /** An answer that doesn't have the expected form counts as a refusal without a reason. */
 function decoded<T>(decode: (data: Hex) => T, data: Hex): Answer<T> {
@@ -269,7 +282,7 @@ function inGroups<Q extends { readonly gas: number; readonly data: Hex }>(calls:
   let gas = 0;
   let bytes = 0;
   for (const call of calls) {
-    const size = call.data.length / 2;
+    const size = AROUND + call.data.length / 2;
     const last = groups.at(-1);
     if (last && last.length < MAX_CALLS && gas + call.gas <= most && bytes + size <= MAX_BYTES) {
       last.push(call);

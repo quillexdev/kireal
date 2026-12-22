@@ -17,7 +17,7 @@ export interface ConnectOptions {
   readonly max?: number;
   /** How long one statement may take. */
   readonly timeoutMs?: number;
-  /** Called when an idle connection breaks. The pool replaces it by itself. */
+  /** Called when a connection breaks. The pool replaces it by itself. */
   readonly onError?: (error: Error) => void;
 }
 
@@ -36,6 +36,9 @@ export function connect(
     query_timeout: timeoutMs + 5_000,
     keepAlive: true,
   });
-  pool.on("error", onError);
+  // The pool itself only listens to connections that nobody uses. One that breaks in the middle of a transaction would
+  // end the process.
+  pool.on("connect", (client) => client.on("error", onError));
+  pool.on("error", () => {});
   return { db: drizzle(pool, { schema }), pool, close: () => pool.end() };
 }

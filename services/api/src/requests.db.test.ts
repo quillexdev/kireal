@@ -98,6 +98,19 @@ describe("asking for a report", () => {
     for (const id of [(await take()).id, (await take()).id]) await finish(id, { hash: hash(1) });
   });
 
+  it("gives a large one for longer: a second for every 600 bytes", async () => {
+    const app = api();
+    const files = { snapshotGzip: new Uint8Array(59_000), resultGzip: new Uint8Array(1_000) };
+    const [young, old] = [newToken(), newToken()];
+    await database.db.insert(reports).values([
+      { ...reportRow(11, { token: young, ...files }), createdAt: secondsAgo(98) },
+      { ...reportRow(12, { token: old, ...files }), createdAt: secondsAgo(101) },
+    ]);
+    expect(await hashIn(askFor(app, young, "ETH"))).toBe(hash(11));
+    await jobIn(askFor(app, old, "ETH"));
+    await finish((await take()).id, { hash: hash(12) });
+  });
+
   it("has one job at a time for a token and an asset", async () => {
     const app = api();
     const token = `0x${"cd".repeat(20)}` as Address;
@@ -211,7 +224,8 @@ describe("the daily limit", () => {
     const { db, close } = await createTestDatabase(inject("databaseUrl"));
     const job = "0190a0b0-0000-7000-8000-000000000001";
     const queue = { request: async () => job, find: async () => null };
-    const allowed = (reportsPerDay: number) => testApi(db, { queue, reportsPerDay }).app;
+    const app = (limits: Partial<AppContext>) => testApi(db, { queue, ...limits }).app;
+    const allowed = (reportsPerDay: number) => app({ reportsPerDay });
     const today = sql`date_trunc('day', now(), 'UTC')`;
     const yesterday = sql`${today} - interval '1 second'`;
     const token = address(1);
@@ -235,6 +249,19 @@ describe("the daily limit", () => {
     expect(await refusal(askFor(allowed(1), address(2), "ETH"))).toEqual(busy);
     await db.insert(reports).values(reportRow(4, { token: address(2) }));
     expect(await hashIn(askFor(allowed(1), address(2), "ETH"))).toBe(hash(4));
+
+    // Large reports, or too many of them since the first day, would fill the database.
+    const files = { snapshotGzip: new Uint8Array(7_000), resultGzip: new Uint8Array(500) };
+    await db.insert(reports).values([
+      { ...reportRow(5, { token, ...files }), createdAt: today },
+      { ...reportRow(6, { token, ...files }), createdAt: yesterday },
+    ]);
+    expect(await jobIn(askFor(app({ bytesPerDay: 7_501 }), address(3), "ETH"))).toBe(job);
+    expect(await refusal(askFor(app({ bytesPerDay: 7_500 }), address(3), "ETH"))).toEqual(busy);
+    const size = await db.execute<{ bytes: string }>(sql`select pg_database_size(current_database()) as bytes`);
+    const bytes = Number(size.rows[0]?.bytes);
+    expect(await jobIn(askFor(app({ databaseLimit: bytes * 2 }), address(3), "ETH"))).toBe(job);
+    expect(await refusal(askFor(app({ databaseLimit: Math.round(bytes / 2) }), address(3), "ETH"))).toEqual(busy);
     await close();
   });
 });
@@ -325,6 +352,26 @@ describe("a job", () => {
       const error = { code: "NO_POOLS", message: noPools("ETH").message, v2Pair };
       expect(await stateOf(id)).toEqual({ id, state: "failed", ...nothing, error });
     }
+  });
+
+  it("says if there may be a pool after all, or if there is one that nobody can sell to", async () => {
+    const say = async (detail: object) => {
+      const id = await start();
+      await finish((await take()).id, {
+        error: { code: "NO_POOLS", detail: { quote: "USDG", v2Pair: null, ...detail } },
+      });
+      return (await stateOf(id)).error?.message;
+    };
+    expect(await say({ refused: 0 })).toBe(noPools("USDG").message);
+    expect(await say({ refused: 1 })).toBe(
+      "The one pool that buys this token for USDG has a hook that refused every sale we tried.",
+    );
+    expect(await say({ refused: 12 })).toBe(
+      "The 12 pools that buy this token for USDG have hooks that refused every sale we tried.",
+    );
+    expect(await say({ refused: 0, indexPercent: 40 })).toBe(
+      "We found no Uniswap v3 or v4 pool that buys this token for USDG yet. Still indexing Uniswap v4 pools (40%). Some pools may be missing.",
+    );
   });
 
   it("has failed if it was cancelled or ended without a word", async () => {

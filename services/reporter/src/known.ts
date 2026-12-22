@@ -14,35 +14,42 @@ export async function readKnown(
   block: bigint,
 ): Promise<Known> {
   const others = [...quoteTokens(uniswap, quote)];
-  const [pools, [ids], [cursor]] = await Promise.all([
-    db
-      .select({
-        id: v4Pools.id,
-        currency0: v4Pools.currency0,
-        currency1: v4Pools.currency1,
-        fee: v4Pools.fee,
-        tickSpacing: v4Pools.tickSpacing,
-        hooks: v4Pools.hooks,
-      })
-      .from(v4Pools)
-      .where(
-        or(
-          and(eq(v4Pools.currency0, token), inArray(v4Pools.currency1, others)),
-          and(eq(v4Pools.currency1, token), inArray(v4Pools.currency0, others)),
-        ),
-      ),
-    // In one statement, because the indexer may replace rows between two of them.
-    db
-      .select({
-        next: sql<string>`coalesce(max(${locks.id}), 0) + 1`,
-        own: sql<string[]>`coalesce(array_agg(${locks.id}::text) filter (where ${locks.token} = ${token}), '{}')`,
-      })
-      .from(locks),
-    db.select().from(chainCursors).where(eq(chainCursors.stream, "v4-pools")),
-  ]);
+  // The indexer writes all the time. Everything here has to be from the same moment, or a pool could be missing that the
+  // cursor already counts as read.
+  const [pools, lockIds, cursor] = await db.transaction(
+    async (tx) => {
+      const found = await tx
+        .select({
+          id: v4Pools.id,
+          currency0: v4Pools.currency0,
+          currency1: v4Pools.currency1,
+          fee: v4Pools.fee,
+          tickSpacing: v4Pools.tickSpacing,
+          hooks: v4Pools.hooks,
+        })
+        .from(v4Pools)
+        .where(
+          or(
+            and(eq(v4Pools.currency0, token), inArray(v4Pools.currency1, others)),
+            and(eq(v4Pools.currency1, token), inArray(v4Pools.currency0, others)),
+          ),
+        )
+        // The oldest pools count first (docs/16, D-40).
+        .orderBy(v4Pools.blockNumber, v4Pools.id);
+      const [ids] = await tx
+        .select({
+          next: sql<string>`coalesce(max(${locks.id}), 0) + 1`,
+          own: sql<string[]>`coalesce(array_agg(${locks.id}::text) filter (where ${locks.token} = ${token}), '{}')`,
+        })
+        .from(locks);
+      const [row] = await tx.select().from(chainCursors).where(eq(chainCursors.stream, "v4-pools"));
+      return [found, ids, row] as const;
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
   return {
     v4Pools: pools,
-    locks: contract && ids ? { contract, ids: ids.own.map(BigInt), next: BigInt(ids.next) } : null,
+    locks: contract && lockIds ? { contract, ids: lockIds.own.map(BigInt), next: BigInt(lockIds.next) } : null,
     indexedTo: cursor?.headBlock ?? null,
     percent: cursor ? percentRead(cursor.firstBlock, cursor.headBlock, block) : 0,
   };

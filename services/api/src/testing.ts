@@ -62,6 +62,8 @@ export function testApi(db: Database, changes: Partial<AppContext> = {}): TestAp
     webOrigin: WEB,
     secret: SECRET,
     reportsPerDay: 1_000,
+    bytesPerDay: 10 ** 12,
+    databaseLimit: 10 ** 12,
     chain: config,
     contracts: { math: address(1), locks: address(2), reports: address(3) },
     explorerUrl: "https://explorer.example",

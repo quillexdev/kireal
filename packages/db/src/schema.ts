@@ -55,11 +55,10 @@ export const v4Pools = pgTable("v4_pools", {
   fee: integer("fee").notNull(),
   tickSpacing: integer("tick_spacing").notNull(),
   hooks: address("hooks").notNull(),
-  swapHook: boolean("swap_hook").notNull(),
   blockNumber: block("block_number").notNull(),
 });
 
-export type ChainCheck = "match" | "differs" | "partial" | "unavailable";
+export type ChainCheck = "match" | "differs" | "partial" | "quoted" | "unavailable";
 export const reports = pgTable("reports", {
   hash: hash("hash").primaryKey(),
   token: address("token").notNull(),
@@ -181,6 +180,15 @@ export const opsRuns = pgTable("ops_runs", {
   summary: jsonb("summary").notNull().default({}),
   startedAt: time("started_at").notNull().defaultNow(),
   finishedAt: time("finished_at"),
+});
+
+export const alarms = pgTable("alarms", {
+  name: text("name").primaryKey(),
+  level: text("level").$type<"critical" | "high" | "medium">().notNull(),
+  times: integer("times").notNull(),
+  detail: jsonb("detail").notNull(),
+  firstAt: time("first_at").notNull().defaultNow(),
+  lastAt: time("last_at").notNull().defaultNow(),
 });
 
 export const heartbeats = pgTable("heartbeats", {

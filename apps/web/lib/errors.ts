@@ -10,13 +10,16 @@ export class ApiError extends Error {
     readonly retryAfter: number | null = null,
     /** With NO_POOLS: the token's Uniswap v2 pair, if it has one. */
     readonly v2Pair: string | null = null,
+    /** The API's own words. */
+    readonly said: string | null = null,
   ) {
     super(code);
     this.name = "ApiError";
   }
 }
 
-// docs/08 section 11. These are the texts that people read, whatever the API's own ones say.
+// docs/08 section 11. These are the texts that people read, whatever the API's own ones say. Only for NO_POOLS, the API
+// knows more: whether there is a pool that refuses every sale, or whether the index is still incomplete.
 const NO_TOKEN = "There's no token at this address.";
 const TOO_LARGE = "This token's pools are too large to read in one go.";
 const SLOW = "The network is slow to answer. Try again in a moment.";
@@ -25,7 +28,7 @@ const TEXTS: Partial<Record<ApiCode, string>> = {
   TOKEN_NOT_FOUND: NO_TOKEN,
   BAD_DECIMALS: "This token reports an unusual number of decimals, so we can't read it.",
   BAD_SUPPLY: "This token reports an unusual supply, so we can't read it.",
-  NO_POOLS: "This token isn't in a Uniswap pool yet, so there's nothing to measure.",
+  NO_POOLS: "We found no Uniswap v3 or v4 pool that buys this token, so there's nothing to measure.",
   NOTHING_SELLABLE: "Every token is burned, locked or already in the pools.",
   TOO_MANY_TICKS: TOO_LARGE,
   TOO_MANY_CALLS: TOO_LARGE,
@@ -54,6 +57,7 @@ const FINAL = new Set<ApiCode>([
 export function errorText(error: unknown): string {
   if (!(error instanceof ApiError)) return "Something went wrong.";
   if (error.code === "RATE_LIMITED") return `Too many requests. Try again in ${error.retryAfter ?? 60} seconds.`;
+  if (error.code === "NO_POOLS" && error.said) return error.said;
   return TEXTS[error.code] ?? `Something went wrong.${error.requestId ? ` Reference: ${error.requestId}` : ""}`;
 }
 export const canRetry = (error: unknown) => !(error instanceof ApiError && FINAL.has(error.code));

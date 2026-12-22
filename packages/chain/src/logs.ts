@@ -6,6 +6,7 @@ import {
   type GetLogsReturnType,
   HttpRequestError,
   type PublicClient,
+  ResponseBodyTooLargeError,
   RpcRequestError,
   TimeoutError,
 } from "viem";
@@ -59,8 +60,8 @@ export function isEndpointTrouble(error: unknown): boolean {
     if (e instanceof RpcRequestError) {
       return e.code === 429 || e.code === -32_603 || /too many requests|rate.?limit|capacity/i.test(e.details);
     }
-    // An endpoint that needs longer than the limit gets a smaller range.
-    if (e instanceof TimeoutError) return false;
+    // An endpoint that needs too long gets a smaller range, and so does one whose answer is too large for the client.
+    if (e instanceof TimeoutError || e instanceof ResponseBodyTooLargeError) return false;
   }
   return true;
 }

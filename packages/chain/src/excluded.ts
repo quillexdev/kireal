@@ -1,4 +1,4 @@
-import { type Address, type ExcludedRow, vested } from "@kireal/engine";
+import { type Address, type ExcludedRow, KirealError, vested } from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
 import { DEAD, ETH } from "./config.ts";
 import { ask, type BlockReader } from "./multicall.ts";
@@ -69,7 +69,8 @@ async function stillLocked(
   const own = all.filter((lock) => lock.token.toLowerCase() === token);
   // The contract keeps this sum itself, so a lock that the index missed can't go unnoticed.
   const found = own.reduce((sum, lock) => sum + lock.total - lock.released, 0n);
-  if (found !== held) throw new Error(`The locks of ${token} add up to ${found}, but the contract holds ${held}`);
+  if (found !== held)
+    throw new KirealError("INTERNAL", { token, lockedHere: String(found), lockedThere: String(held) });
   return own.reduce((sum, { total, start, cliff, duration }) => {
     const left = total - vested(total, start, cliff, duration, timestamp);
     if (left === 0n) return sum;

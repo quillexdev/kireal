@@ -97,15 +97,16 @@ export function readText(data: Hex): string | null {
 const decodeText = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
 /**
- * Leaves what can stand in a line of text. Direction marks, invisible characters and control characters could change how
- * the text around a name looks, and so could a pile of accents.
+ * Leaves what can stand in a line of text. Direction marks, control characters and letters that nobody can see could
+ * change how the text around a name looks, and so could a pile of accents.
  */
 export function cleanText(words: string): string | null {
   const text = words
     .normalize("NFC")
-    .replace(/\s+/gu, " ")
-    .replace(/[\p{C}\p{Zl}\p{Zp}\uFFFD]/gu, "")
+    .replace(/\s/gu, " ")
+    .replace(/[\p{C}\p{Default_Ignorable_Code_Point}\u2800\uFFFD]/gu, "")
     .replace(/(\p{M}{2})\p{M}+/gu, "$1")
+    .replace(/ +/g, " ")
     .trim();
   return [...text].slice(0, MAX_TEXT).join("").trim() || null;
 }

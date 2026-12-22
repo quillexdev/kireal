@@ -166,7 +166,11 @@ async function attempt(
   if (second !== null && !sameOutcome(first, second)) {
     throw new KirealError("SOURCES_DISAGREE", { block: String(block.number), a: brief(first), b: brief(second) });
   }
-  if (first instanceof KirealError) throw first;
+  if (first instanceof KirealError) {
+    // There may be a pool that nobody has looked for yet.
+    if (first.code !== "NO_POOLS" || percent === 100) throw first;
+    throw new KirealError("NO_POOLS", { ...first.detail, indexPercent: percent });
+  }
   const read = performance.now();
 
   onStage("computing", block.number);
