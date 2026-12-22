@@ -42,5 +42,12 @@ RUN mkdir -p /root/.svm/0.8.30 \
 
 RUN python3 -m venv /opt/slither && /opt/slither/bin/pip install --no-cache-dir slither-analyzer==0.11.6 && slither --version
 
+# A browser to look at the website with. The acceptance suites have their own one, in ops.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN npx --yes playwright@1.66.1 install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
+
+# Every remote session leaves processes behind. Only an init collects them, and at 1,000 the container is full.
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/*
+
 COPY services/workbench/run.mjs /opt/run.mjs
-CMD ["node", "/opt/run.mjs", "serve"]
+CMD ["tini", "--", "node", "/opt/run.mjs", "serve"]
