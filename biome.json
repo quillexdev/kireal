@@ -22,5 +22,6 @@
       "style": { "useImportType": "error", "noNonNullAssertion": "error" }
     }
   },
+  "css": { "parser": { "tailwindDirectives": true } },
   "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all" } }
 }

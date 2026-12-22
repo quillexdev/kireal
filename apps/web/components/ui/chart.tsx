@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 /** A place in a chart, as a share of its width and height. (0, 0) is where the axes meet. */
 export interface Point {
@@ -32,9 +32,10 @@ interface ChartProps {
   readonly lines: readonly Line[];
   readonly xTicks: readonly Tick[];
   readonly yTicks: readonly Tick[];
+  /** From left to right, and at least one. */
   readonly readings: readonly Reading[];
   /** Which reading is shown when nobody points at one. */
-  readonly rest?: number;
+  readonly rest: number;
   readonly marks?: readonly Tick[];
   /** What the horizontal axis means, below its numbers. */
   readonly axis?: string;
@@ -43,59 +44,45 @@ interface ChartProps {
 
 const STROKE = { streak: "stroke-streak", ink: "stroke-ink", muted: "stroke-line-strong" };
 const FILL = { streak: "fill-streak", ink: "fill-ink", muted: "fill-muted" };
+const HALO = "stroke-bg [paint-order:stroke] [stroke-linejoin:round] [stroke-width:5]";
 const percent = (share: number) => `${Math.round(share * 10_000) / 100}%`;
 const up = (share: number) => percent(1 - share);
 const place = ({ x, y }: Point) => `${Math.round(x * 100_000) / 100} ${Math.round((1 - y) * 100_000) / 100}`;
+const area = (points: readonly Point[]) => {
+  const [first, last] = [points[0], points.at(-1)];
+  if (!first || !last) return "";
+  return `M${place({ x: first.x, y: 0 })}L${points.map(place).join("L")}L${place({ x: last.x, y: 0 })}Z`;
+};
 
 /** Lines on a grid. Names stand at the lines, and exact values above the chart. */
 export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = [], axis, onPick }: ChartProps) {
-  const id = useId();
+  const caption = useRef<HTMLElement>(null);
+  const control = useRef<HTMLInputElement>(null);
   const [pointed, setPointed] = useState<number | null>(null);
-  const shown = pointed ?? rest ?? null;
-  const reading = shown === null ? undefined : readings[shown];
   const last = readings.length - 1;
+  const shown = Math.max(0, Math.min(last, pointed ?? rest));
+  const reading = readings[shown];
 
-  const move = (event: KeyboardEvent) => {
-    const steps: Record<string, number> = {
-      ArrowLeft: (shown ?? 1) - 1,
-      ArrowRight: (shown ?? -1) + 1,
-      Home: 0,
-      End: last,
-    };
-    const next = steps[event.key];
-    if (next === undefined || last < 0) return;
-    event.preventDefault();
-    const index = Math.max(0, Math.min(last, next));
+  // Whoever can't see the chart hears what stands above it.
+  useEffect(() => control.current?.setAttribute("aria-valuetext", caption.current?.textContent ?? ""));
+
+  const choose = (index: number) => {
     setPointed(index);
     onPick?.(index);
   };
-  /** Each reading owns the strip that is closer to it than to its neighbors. */
-  const edge = (index: number) => {
-    if (index <= 0) return 0;
-    if (index > last) return 1;
-    return ((readings[index - 1] as Reading).x + (readings[index] as Reading).x) / 2;
+  const nearest = ({ clientX, currentTarget }: PointerEvent<HTMLInputElement>) => {
+    const { left, width } = currentTarget.getBoundingClientRect();
+    const away = readings.map(({ x }) => Math.abs(x - (clientX - left) / width));
+    return away.indexOf(Math.min(...away));
   };
 
   return (
     <figure className="min-w-0">
-      <figcaption id={id} aria-live="polite" className="mb-3 min-h-12 text-15">
+      <figcaption ref={caption} className="mb-2 min-h-12 text-15">
         {reading?.text}
       </figcaption>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the arrow keys move from one value to the next */}
-      <div
-        role="group"
-        aria-label={label}
-        aria-describedby={id}
-        tabIndex={0}
-        onKeyDown={move}
-        onBlur={() => setPointed(null)}
-        className="pt-5 pb-8"
-      >
-        <svg
-          aria-hidden="true"
-          className="block h-56 w-full overflow-visible sm:h-72"
-          onPointerLeave={() => setPointed(null)}
-        >
+      <div className="relative mt-5 mb-9 has-focus-visible:outline-2 has-focus-visible:outline-offset-8 has-focus-visible:outline-streak">
+        <svg aria-hidden="true" className="block h-56 w-full overflow-visible sm:h-72">
           {yTicks.map(({ at, text }) => (
             <g key={at}>
               <line
@@ -113,26 +100,40 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
             </g>
           ))}
           {xTicks.map(({ at, text }) => (
-            <g key={at}>
-              <line
-                x1={percent(at)}
-                x2={percent(at)}
-                y1="100%"
-                y2="100%"
-                transform="translate(0 0)"
-                className="stroke-line-strong"
-              />
-              <text
-                x={percent(at)}
-                y="100%"
-                dy="20"
-                textAnchor={at < 0.03 ? "start" : at > 0.97 ? "end" : "middle"}
-                className="fill-muted text-13"
-              >
-                {text}
-              </text>
-            </g>
+            <text
+              key={at}
+              x={percent(at)}
+              y="100%"
+              dy="20"
+              textAnchor={at < 0.03 ? "start" : at > 0.97 ? "end" : "middle"}
+              className="fill-muted text-13"
+            >
+              {text}
+            </text>
           ))}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            width="100%"
+            height="100%"
+            overflow="visible"
+          >
+            {lines.map(({ points, tone, filled }, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: lines have no other identity, and their order never changes
+              <g key={index} fill="none">
+                {filled && points.length > 1 && <path d={area(points)} className={`${FILL[tone]} opacity-15`} />}
+                <polyline
+                  points={points.map(place).join(" ")}
+                  className={STROKE[tone]}
+                  strokeWidth={tone === "streak" ? 2.5 : 1.5}
+                  strokeDasharray={tone === "ink" ? "6 5" : undefined}
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </g>
+            ))}
+          </svg>
           {marks.map(({ at, text }) => (
             <g key={text}>
               <line x1={percent(at)} x2={percent(at)} y1="0" y2="100%" className="stroke-ink" strokeDasharray="2 4" />
@@ -147,27 +148,6 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
               </text>
             </g>
           ))}
-          <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" width="100%" height="100%" overflow="visible">
-            {lines.map(({ points, tone, filled }, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: lines have no other identity, and their order never changes
-              <g key={index} fill="none">
-                {filled && points.length > 1 && (
-                  <path
-                    d={`M${place({ x: (points[0] as Point).x, y: 0 })}L${points.map(place).join("L")}L${place({ x: (points.at(-1) as Point).x, y: 0 })}Z`}
-                    className={`${FILL[tone]} opacity-15`}
-                  />
-                )}
-                <polyline
-                  points={points.map(place).join(" ")}
-                  className={STROKE[tone]}
-                  strokeWidth={tone === "streak" ? 2.5 : 1.5}
-                  strokeDasharray={tone === "ink" ? "6 5" : undefined}
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </g>
-            ))}
-          </svg>
           {reading && (
             <line x1={percent(reading.x)} x2={percent(reading.x)} y1="0" y2="100%" className="stroke-line-strong" />
           )}
@@ -199,27 +179,33 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
                 dx="-8"
                 dy={side === "above" ? -12 : 26}
                 textAnchor="end"
-                className={`${FILL[tone]} stroke-bg font-medium text-13 [paint-order:stroke] [stroke-linejoin:round] [stroke-width:5] sm:text-15`}
+                className={`${FILL[tone]} ${HALO} font-medium text-13 sm:text-15`}
               >
                 {name}
               </text>
             );
           })}
-          {readings.map(({ x }, index) => (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: the group around the chart handles the keys
-            <rect
-              key={x}
-              x={percent(edge(index))}
-              width={percent(Math.max(0, edge(index + 1) - edge(index)))}
-              y="0"
-              height="100%"
-              fill="transparent"
-              className={onPick ? "cursor-pointer" : undefined}
-              onPointerEnter={() => setPointed(index)}
-              onClick={() => onPick?.(index)}
-            />
-          ))}
         </svg>
+        {/* The browser's own slider lies over the chart. It brings the arrow keys, Home and End with it. */}
+        <input
+          ref={control}
+          type="range"
+          aria-label={label}
+          min={0}
+          max={last}
+          step={1}
+          value={shown}
+          onChange={(event) => choose(Number(event.target.value))}
+          onBlur={() => setPointed(null)}
+          onPointerMove={(event) => setPointed(nearest(event))}
+          onPointerLeave={() => setPointed(null)}
+          onPointerDown={(event) => {
+            // Its own steps are even, and the readings of a chart aren't.
+            event.preventDefault();
+            choose(nearest(event));
+          }}
+          className={`absolute inset-0 m-0 size-full touch-pan-y opacity-0 ${onPick ? "cursor-pointer" : "cursor-crosshair"}`}
+        />
       </div>
       {axis && <p className="text-13 text-muted">{axis}</p>}
     </figure>

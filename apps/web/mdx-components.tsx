@@ -58,9 +58,9 @@ const components: MDXComponents = {
   ),
   table: ({ children }) => (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: wide tables scroll, and the keyboard has to reach them
-    <div role="group" aria-label="Table" tabIndex={0} className="mt-5 overflow-x-auto">
+    <section aria-label="Table" tabIndex={0} className="mt-5 overflow-x-auto">
       <table className="w-full border-collapse text-15">{children}</table>
-    </div>
+    </section>
   ),
   th: ({ children }) => (
     <th className="border-line-strong border-b py-2 pr-6 text-left align-bottom font-normal text-13 text-muted last:pr-0">

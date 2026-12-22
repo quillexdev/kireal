@@ -96,7 +96,15 @@ export function FaceAndContent({
       {!unknown &&
         WIDTHS.map(({ at, size, show }) =>
           place(at, size) === "outside" ? (
-            <svg key={at} x={`${end / 10}%`} width="1" height="100%" overflow="visible" className={show}>
+            <svg
+              key={at}
+              aria-hidden="true"
+              x={`${end / 10}%`}
+              width="1"
+              height="100%"
+              overflow="visible"
+              className={show}
+            >
               <line x1="6" x2="34" y1="50%" y2="50%" className="stroke-streak" strokeWidth="1.5" />
               <text x="42" y="50%" className="fill-streak" transform={`translate(0 ${words[1] ? -size * 0.36 : 5})`}>
                 {text(size, 42)}
@@ -117,7 +125,13 @@ export function FaceAndContent({
 
       <g clipPath={`url(#${id}-drawn)`}>
         <rect width="100%" height="100%" fill="none" />
-        <svg viewBox={`0 0 ${FIELD} ${FIELD}`} preserveAspectRatio="none" width="100%" height="100%">
+        <svg
+          aria-hidden="true"
+          viewBox={`0 0 ${FIELD} ${FIELD}`}
+          preserveAspectRatio="none"
+          width="100%"
+          height="100%"
+        >
           <path d={path} className="fill-streak" />
         </svg>
         <g clipPath={`url(#${id}-streak)`}>

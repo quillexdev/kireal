@@ -61,7 +61,7 @@ export function About({ report, recompute, onRecompute }: AboutProps) {
           [
             "Block",
             block ? (
-              <a href={block} target="_blank" rel="noreferrer" className="link">
+              <a key="block" href={block} target="_blank" rel="noreferrer" className="link">
                 {countText(Number(blockNumber))}
               </a>
             ) : (

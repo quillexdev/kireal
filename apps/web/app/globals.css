@@ -190,14 +190,15 @@
 @utility working {
   animation: working 1400ms ease-in-out infinite;
 }
+/* This stands outside of all layers, so it wins over every class. */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
-    scroll-behavior: auto !important;
+    animation-duration: 1ms;
+    animation-iteration-count: 1;
+    transition-duration: 1ms;
+    scroll-behavior: auto;
   }
 }
 
