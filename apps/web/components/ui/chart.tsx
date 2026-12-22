@@ -8,6 +8,7 @@ export interface Point {
   readonly y: number;
 }
 export interface Line {
+  /** Stands at the end of the line. Empty where there is no room for it. */
   readonly name: string;
   readonly points: readonly Point[];
   readonly tone: "streak" | "ink" | "muted";
@@ -111,8 +112,9 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
             </g>
           ))}
           <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" width="100%" height="100%" overflow="visible">
-            {lines.map(({ name, points, tone, filled }) => (
-              <g key={name} fill="none">
+            {lines.map(({ points, tone, filled }, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: lines have no other identity, and their order never changes
+              <g key={index} fill="none">
                 {filled && points.length > 1 && (
                   <path
                     d={`M${place({ x: (points[0] as Point).x, y: 0 })}L${points.map(place).join("L")}L${place({ x: (points.at(-1) as Point).x, y: 0 })}Z`}
@@ -133,8 +135,9 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
           {reading && <line x1={percent(reading.x)} x2={percent(reading.x)} y1="0" y2="100%" className="stroke-line-strong" />}
           {lines
             .filter(({ dots }) => dots)
-            .map(({ name, points, tone }) => (
-              <g key={name}>
+            .map(({ points, tone }, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: see above
+              <g key={index}>
                 {points.map(({ x, y }) => (
                   <circle key={x} cx={percent(x)} cy={up(y)} r={reading?.x === x ? 6 : 3.5} className={`${FILL[tone]} stroke-bg`} strokeWidth="1.5" />
                 ))}
@@ -142,7 +145,7 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
             ))}
           {lines.map(({ name, points, tone, side = "above" }) => {
             const end = points.at(-1);
-            if (!end) return null;
+            if (!end || !name) return null;
             return (
               <text
                 key={name}

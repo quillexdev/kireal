@@ -6,7 +6,6 @@ import { useConfig } from "@/components/site/providers";
 import { AddressChip } from "@/components/ui/address";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { type StepLine, StepProgress } from "@/components/ui/steps";
-import { Ago } from "@/components/ui/time";
 import { type Asset, getJson, paths, type Token } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
 import { countText } from "@/lib/format";
@@ -117,14 +116,7 @@ function Newest({ address, quote, token }: { readonly address: string; readonly 
     );
   }
   return (
-    <ReportSheet report={report} token={token}>
-      <div aria-live="polite" className="mt-4 text-15 empty:hidden">
-        {stage && !fresh && (
-          <p className="text-muted">
-            Updating. Showing block {countText(Number(report.blockNumber))} from <Ago at={report.blockTime} />.
-          </p>
-        )}
-      </div>
+    <ReportSheet report={report} token={token} isUpdating={stage !== null && !fresh}>
       {problem && <div className="mt-6">{problem}</div>}
     </ReportSheet>
   );

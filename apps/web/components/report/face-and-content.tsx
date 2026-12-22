@@ -34,15 +34,15 @@ const GAP = 20;
 export function FaceAndContent({ hash, share, face, exit, label, progress = null, matched = false, draw = false }: FaceAndContentProps) {
   const id = useId();
   const unknown = share === null;
-  const { path, end } = streakFor(hash, share ?? 0);
+  const { path, solid, end } = streakFor(hash, share ?? 0);
   const words = ["Exit value", exit ?? ""] as const;
   const drawn = progress === null ? 1 : Math.max(0, Math.min(1, progress));
 
-  /** The label stands in the streak. Beside a small one it stands outside, and a line leads to it. */
+  /** The label stands in the streak. If it doesn't fit there, it stands next to it, and a line leads to it. */
   const place = (width: number, size: number) => {
     const needed = Math.max(words[0].length * 9, words[1].length * size * 0.56) + 2 * GAP;
-    const filled = (end / FIELD) * width;
-    return !unknown && filled < needed * 0.6 && width - filled > needed + 24 ? "outside" : "inside";
+    const fits = (solid / FIELD) * width >= needed;
+    return !unknown && !fits && (1 - end / FIELD) * width > needed + 24 ? "outside" : "inside";
   };
   const text = (size: number, x: number) => (
     <>

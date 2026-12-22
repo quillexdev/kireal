@@ -23,28 +23,37 @@ interface ReportSheetProps {
   readonly report: Report;
   /** The token as it is now. Without it, the page is about one report that never changes. */
   readonly token?: Token | null;
-  /** Stands between the answer and the picture, such as that a newer report is on its way. */
+  /** A newer report is on its way. */
+  readonly isUpdating?: boolean;
+  /** Stands between the answer and the picture. */
   readonly children?: ReactNode;
 }
 
 /** Everything about one report. The answer comes first, and the details follow. */
-export function ReportSheet({ report, token = null, children }: ReportSheetProps) {
+export function ReportSheet({ report, token = null, isUpdating = false, children }: ReportSheetProps) {
   const sizes = sizesOf(report);
   const [index, setIndex] = useState(sizes.length - 1);
+  const block = countText(Number(report.blockNumber));
   return (
-    <div>
-      <div className="sheet pb-12">
-        <Answer report={report} />
-        <p className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-1 text-15 text-muted">
-          <span>
-            Block {countText(Number(report.blockNumber))}, <Ago at={report.blockTime} />
-          </span>
-          <CheckTag {...checkOf(report)} />
-          {report.sources === 1 && <span>Read from one source</span>}
-        </p>
-        {children}
-        <Details key={report.hash} report={report} token={token} sizes={sizes} index={index} onPick={setIndex} />
-      </div>
+    <div className="sheet pb-12">
+      <Answer report={report} />
+      <p className="mt-6 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-15 text-muted">
+        <span aria-live="polite">
+          {isUpdating ? (
+            <>
+              Updating. Showing block {block} from <Ago at={report.blockTime} />.
+            </>
+          ) : (
+            <>
+              Block {block}, <Ago at={report.blockTime} />
+            </>
+          )}
+        </span>
+        <CheckTag {...checkOf(report)} />
+        {report.sources === 1 && <span>Read from one source</span>}
+      </p>
+      {children}
+      <Details key={report.hash} report={report} token={token} sizes={sizes} index={index} onPick={setIndex} />
     </div>
   );
 }
