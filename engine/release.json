@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0",
+  "level": "rust",
+  "sourceCommit": "67d8ec32609a9401bb93cf127419845102befc28",
+  "engine": {
+    "url": "https://github.com/quillexdev/kireal/releases/download/engine-v1.0.0/kireal_engine",
+    "sha256": "5ed9f8bc3d3ccf77f4d56f1e08094039c8f2930dfe15260eb936820a39ca073f"
+  },
+  "verdict": {
+    "url": "https://github.com/quillexdev/kireal/releases/download/engine-v1.0.0/verdict.json",
+    "sha256": "a7daf53a46eba1ca9bbbefb58be6d3d826c81cb4a3f9d33f62ae00b08730f257"
+  }
+}
