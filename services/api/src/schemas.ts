@@ -146,7 +146,9 @@ export const jobSchema = z
       .object({
         code: z.enum(API_CODES),
         message: z.string(),
-        v2Pair: address.nullable().openapi({ description: "With NO_POOLS: the token's Uniswap v2 pair, if it has one" }),
+        v2Pair: address
+          .nullable()
+          .openapi({ description: "With NO_POOLS: the token's Uniswap v2 pair, if it has one" }),
       })
       .nullable(),
   })

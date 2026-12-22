@@ -1,4 +1,4 @@
-import { type Database, locks, tokens } from "@kireal/db";
+import { type Database, locks, type tokens } from "@kireal/db";
 import { type Address, vested } from "@kireal/engine";
 import { type SQL, sql } from "drizzle-orm";
 import { unix } from "./report.ts";

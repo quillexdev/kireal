@@ -62,7 +62,10 @@ export function statusRoutes(app: OpenAPIHono<AppEnv>, { db, client, chain, head
   const status = memo({ ttlMs: 10_000 }, async (): Promise<Status> => {
     const newest = await head();
     const [beats, cursors, last24h, recompute] = await Promise.all([
-      db.select().from(heartbeats).where(inArray(heartbeats.service, [...NAMES])),
+      db
+        .select()
+        .from(heartbeats)
+        .where(inArray(heartbeats.service, [...NAMES])),
       db.select().from(chainCursors),
       lastDay(),
       recomputed(),

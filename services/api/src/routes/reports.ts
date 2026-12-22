@@ -139,8 +139,12 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
     c.header("Cache-Control", "no-store");
     const [stage] = await db.select().from(reportStages).where(eq(reportStages.jobId, id));
     const blockNumber = stage?.blockNumber === undefined || stage.blockNumber === null ? null : `${stage.blockNumber}`;
-    const say = (part: Pick<Job, "state"> & Partial<Job>) => c.json({ id, blockNumber, hash: null, error: null, ...part }, 200);
-    const failed = (code: Parameters<typeof describeApiError>[0], detail: Parameters<typeof describeApiError>[2] = {}) => {
+    const say = (part: Pick<Job, "state"> & Partial<Job>) =>
+      c.json({ id, blockNumber, hash: null, error: null, ...part }, 200);
+    const failed = (
+      code: Parameters<typeof describeApiError>[0],
+      detail: Parameters<typeof describeApiError>[2] = {},
+    ) => {
       const { message } = describeApiError(code, c.get("requestId"), detail).body.error;
       const v2Pair = typeof detail.v2Pair === "string" ? (detail.v2Pair as Hex) : null;
       return say({ state: "failed", error: { code, message, v2Pair } });
@@ -242,7 +246,10 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
   ] as const;
   for (const [route, column] of files) {
     app.openapi(route, async (c) => {
-      const [row] = await db.select({ gzip: column }).from(reports).where(eq(reports.hash, c.req.valid("param").hash));
+      const [row] = await db
+        .select({ gzip: column })
+        .from(reports)
+        .where(eq(reports.hash, c.req.valid("param").hash));
       if (!row) throw new KirealError("REPORT_NOT_FOUND");
       c.header("Cache-Control", immutable);
       c.header("Content-Type", "text/plain; charset=utf-8");

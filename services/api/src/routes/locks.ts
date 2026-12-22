@@ -19,7 +19,9 @@ const listRoute = createRoute({
   request: {
     query: z.object({
       token: addressInput.optional(),
-      beneficiary: addressInput.optional().openapi({ description: "Also finds locks that are offered to this address" }),
+      beneficiary: addressInput
+        .optional()
+        .openapi({ description: "Also finds locks that are offered to this address" }),
       creator: addressInput.optional(),
       ...paging,
     }),
