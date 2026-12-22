@@ -26,6 +26,7 @@ export const rehearsalReset: Command = async (context) => {
     "select table_name as name from information_schema.tables where table_schema = 'public' and table_name <> all($1)",
     [KEPT],
   );
+  if (rows.length === 0) throw new Error("The database has no tables yet. Deploy the API first");
   const tables = rows.map((r) => `"${r.name}"`).join(", ");
   // The indexer may be in the middle of a round about the old chain, so look again afterwards.
   for (let attempt = 1; ; attempt++) {

@@ -26,6 +26,10 @@ fs_permissions = [
   { access = "read", path = "./test/artifacts" },
 ]
 
+# The address may contain a provider's key, so it comes from the environment and never from an argument.
+[rpc_endpoints]
+target = "${DEPLOY_RPC_URL}"
+
 [profile.default.fuzz]
 runs = 10000
 

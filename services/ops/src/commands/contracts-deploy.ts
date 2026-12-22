@@ -22,10 +22,10 @@ export const contractsDeploy: Command = async ({ env, log, chain, contracts, cli
     const key = env.DEPLOYER_PRIVATE_KEY;
     const options = {
       cwd: env.CONTRACTS_DIR,
-      env: { DEPLOYER_PRIVATE_KEY: key, CHAIN_ID: String(chain.chainId), ETH_RPC_URL: env.RPC_URLS_A[0] as string },
+      env: { DEPLOYER_PRIVATE_KEY: key, CHAIN_ID: String(chain.chainId), DEPLOY_RPC_URL: env.RPC_URLS_A[0] as string },
       log,
     };
-    const script = ["script", "script/Deploy.s.sol:Deploy", "--offline", "--non-interactive"];
+    const script = ["script", "script/Deploy.s.sol:Deploy", "--rpc-url", "target", "--offline", "--non-interactive"];
     log.info({ treasury, nonce }, "simulating the deployment");
     await forge(script, options);
     log.info("sending the deployment");
