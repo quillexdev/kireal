@@ -46,7 +46,8 @@ async function download(url: string): Promise<Uint8Array> {
 async function recompute(argv: readonly string[], io: Output): Promise<number> {
   const { options, rest } = readOptions(argv, ["api"]);
   const [source] = rest;
-  if (source === undefined || rest.length !== 1) throw new UsageError("recompute needs a snapshot file or a report hash");
+  if (source === undefined || rest.length !== 1)
+    throw new UsageError("recompute needs a snapshot file or a report hash");
   if (!/^0x[0-9a-fA-F]{64}$/.test(source)) {
     const { hash } = computeReport(new Uint8Array(await readFile(source)));
     io.out(`${hash}\n`);

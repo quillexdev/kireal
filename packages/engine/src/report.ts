@@ -16,7 +16,10 @@ function deepestQuote(pool: HookedPool): bigint {
 }
 
 /** Computes a `kireal-result,1` file from a snapshot file. The hash of the result is the report's identity. */
-export function computeReport(bytes: Uint8Array, onProgress?: (progress: Progress) => void): { result: Uint8Array; hash: Hex } {
+export function computeReport(
+  bytes: Uint8Array,
+  onProgress?: (progress: Progress) => void,
+): { result: Uint8Array; hash: Hex } {
   const snapshot = parseSnapshot(bytes);
   const { pools, hooked } = snapshot;
   const sellable = sellableSupply(snapshot);

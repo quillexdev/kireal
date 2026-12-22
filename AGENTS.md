@@ -9,7 +9,7 @@ Kerjakan **satu pengerjaan besar tanpa henti**, dari folder berisi dokumen sampa
 ## 2. Bekerja tanpa berhenti
 
 1. **Jangan bertanya kepada pemilik.** Tidak ada pertanyaan, konfirmasi, pilihan, atau "apakah saya lanjut?". Semua yang dibutuhkan ada di dokumen ini atau bisa diputuskan dengan §3.
-2. **Jangan mengakhiri giliran** sebelum *Run Definition of Done* di `docs/15` lulus. Selesai satu langkah berarti langsung mulai langkah berikutnya. Laporan kemajuan ditulis ke berkas, bukan ke pemilik.
+2. **Jangan mengakhiri giliran** sebelum _Run Definition of Done_ di `docs/15` lulus. Selesai satu langkah berarti langsung mulai langkah berikutnya. Laporan kemajuan ditulis ke berkas, bukan ke pemilik.
 3. **Tulis `PROGRESS.md`** di akar repo setelah setiap sub-langkah: langkah aktif, yang sudah terbukti (dengan tautan), yang gagal dan percobaannya, langkah berikutnya, serta ID proses yang berjalan di cloud. Berkas ini harus cukup bagi sesi baru untuk melanjutkan tanpa membaca percakapan lama.
 4. **Hemat konteks.** Baca dokumen per langkah sesuai daftar di `docs/15`, bukan semuanya setiap kali. Simpan log panjang ke `.run/` (diabaikan git) dan baca bagian yang perlu.
 5. **Pekerjaan lama dijalankan paralel.** Bootstrap Rattle, fuzz panjang, dan pembacaan riwayat berjalan di Railway sambil Anda mengerjakan bagian lain.
@@ -26,6 +26,7 @@ Ikuti tangga ini. Jangan pernah berhenti di tengahnya.
 5. Bila sebuah butir tetap mustahil: tulis di `KNOWN_LIMITS.md` (apa, kenapa, akibatnya, cara menyelesaikannya), pastikan UI tidak menjanjikannya, dan lanjutkan **semua** pekerjaan lain.
 
 **Dilarang keras** untuk "menyelesaikan" hambatan:
+
 - melemahkan, melewati, atau menghapus uji agar hijau;
 - memalsukan hasil, laporan, atau centang;
 - memasang stub, `TODO`, atau tombol tanpa fungsi;
@@ -37,12 +38,12 @@ Butir yang tidak lulus ditulis tidak lulus. Laporan akhir yang jujur lebih bergu
 
 Pemilik menetapkan **tidak ada pengujian di komputer lokal dan tidak ada CI GitHub**. Semua pemeriksaan berjalan di Railway, setelah kode ada di sana.
 
-| Boleh di lokal | Dilarang di lokal |
-|---|---|
-| Menulis dan mengubah berkas | `dev`, `start`, `build`, `test`, `lint`, `typecheck` |
-| `pnpm install --lockfile-only` | `forge`, `anvil`, Docker, Playwright, database |
-| `git`, `gh`, `railway`, `vercel` | Menjalankan service atau migrasi |
-| `create-wallets.mjs` dan viem di `.run/wallets` (`docs/10` §6) | Memanggil chain dengan kunci apa pun |
+| Boleh di lokal                                                 | Dilarang di lokal                                    |
+| -------------------------------------------------------------- | ---------------------------------------------------- |
+| Menulis dan mengubah berkas                                    | `dev`, `start`, `build`, `test`, `lint`, `typecheck` |
+| `pnpm install --lockfile-only`                                 | `forge`, `anvil`, Docker, Playwright, database       |
+| `git`, `gh`, `railway`, `vercel`                               | Menjalankan service atau migrasi                     |
+| `create-wallets.mjs` dan viem di `.run/wallets` (`docs/10` §6) | Memanggil chain dengan kunci apa pun                 |
 
 - **Jangan membuat `.github/workflows`** atau CI lain.
 - Pemeriksaan cepat memakai service **`workbench`** di Railway: push commit, lalu jalankan perintah di sana (`docs/11` §3). Ini pengganti terminal lokal. Pakai sesering mungkin, minimal setelah setiap modul selesai.
@@ -51,18 +52,18 @@ Pemilik menetapkan **tidak ada pengujian di komputer lokal dan tidak ada CI GitH
 
 ## 5. Lingkungan
 
-| Nama | Chain | Railway | Web |
-|---|---|---|---|
-| `rehearsal` | `anvil` privat, chain ID `46630` | environment `rehearsal` | Vercel project `kireal-rehearsal` |
-| `staging` | Robinhood Chain Testnet `46630` | environment `staging` | Vercel project `kireal-staging` |
-| `production` | Robinhood Chain `4663` | environment `production` | Vercel project `kireal` |
+| Nama         | Chain                            | Railway                  | Web                               |
+| ------------ | -------------------------------- | ------------------------ | --------------------------------- |
+| `rehearsal`  | `anvil` privat, chain ID `46630` | environment `rehearsal`  | Vercel project `kireal-rehearsal` |
+| `staging`    | Robinhood Chain Testnet `46630`  | environment `staging`    | Vercel project `kireal-staging`   |
+| `production` | Robinhood Chain `4663`           | environment `production` | Vercel project `kireal`           |
 
 Kode sama persis di ketiganya. Perbedaan hanya lewat variabel.
 
 ## 6. Isi aplikasi
 
 - **Bahasa Inggris** di semua teks: UI, metadata, galat, dokumentasi publik, komentar, commit.
-- **Tidak ada data demo, dummy, sampel, atau angka karangan** di `staging` dan `production`: tidak di UI, database, maupun gambar. Setiap angka berasal dari chain, berkas laporan, atau pengukuran service. Kolom di Labs dibuka kosong. Tanpa data, tampilkan *empty state* dari `docs/08`. Data uji hanya ada di `rehearsal` dan suite uji.
+- **Tidak ada data demo, dummy, sampel, atau angka karangan** di `staging` dan `production`: tidak di UI, database, maupun gambar. Setiap angka berasal dari chain, berkas laporan, atau pengukuran service. Kolom di Labs dibuka kosong. Tanpa data, tampilkan _empty state_ dari `docs/08`. Data uji hanya ada di `rehearsal` dan suite uji.
 - **Tidak ada label "not audited", "unaudited", "beta", "demo", "experimental", atau "testnet"** di UI production.
 - **Jangan mengklaim atau menyiratkan hal yang tidak benar.** Dilarang menulis "audited", "secure", "safe", "risk-free", "guaranteed", "trustless", atau logo pihak lain. Bila seseorang bertanya langsung apakah ada audit, jawab jujur.
 - Jelaskan keamanan lewat **fakta yang bisa dicek**: apa yang bisa dan tidak bisa dilakukan kontrak, alamatnya, sumber terverifikasi, cara menghitung ulang. Halaman `/security` wajib ada.
@@ -90,6 +91,7 @@ Kode sama persis di ketiganya. Perbedaan hanya lewat variabel.
 ## 9. Wewenang
 
 **Diizinkan tanpa bertanya**
+
 - Membuat repo GitHub publik `kireal`, project Railway `kireal` dengan tiga environment, dan tiga project Vercel di akun yang sudah login. Bila namanya terpakai, tambahkan akhiran `-app`.
 - Memakai sumber daya Railway dalam batas `docs/11` §2.
 - Deploy kontrak ke `rehearsal`.
@@ -98,6 +100,7 @@ Kode sama persis di ketiganya. Perbedaan hanya lewat variabel.
 - Mengirim transaksi antar-dompet Kireal dalam batas `docs/10` §7.
 
 **Tidak pernah dilakukan** (jangan bertanya, cukup lewati dan catat)
+
 - Memindahkan dana ke alamat di luar dompet Kireal.
 - Deploy mainnet di luar autopilot, atau melewati gerbangnya.
 - Menghapus peringatan atau batas di `docs/13` §5.

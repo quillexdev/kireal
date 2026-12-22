@@ -32,7 +32,8 @@ export function route(pools: readonly PoolState[], amount: bigint): Route {
   let left = amount;
   let size = 0n;
   while (left > 0n) {
-    const next = slice < left ? slice : left;
+    let next = slice;
+    if (left < next) next = left;
     if (next !== size) {
       size = next;
       quotes.fill(null);

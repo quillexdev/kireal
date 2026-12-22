@@ -1,6 +1,14 @@
 import { fail, MAX_U128, mulDiv, Q96 } from "./int.ts";
 import { swapStep } from "./step.ts";
-import { MAX_SQRT_PRICE, MAX_TICK, MIN_SQRT_PRICE, MIN_TICK, nextBoundary, sqrtPriceAtTick, tickAtSqrtPrice } from "./ticks.ts";
+import {
+  MAX_SQRT_PRICE,
+  MAX_TICK,
+  MIN_SQRT_PRICE,
+  MIN_TICK,
+  nextBoundary,
+  sqrtPriceAtTick,
+  tickAtSqrtPrice,
+} from "./ticks.ts";
 import type { PoolState } from "./types.ts";
 
 /** Sells `amountIn` into one pool, or as much as the pool can absorb. `used` is what went in, with the fee. */

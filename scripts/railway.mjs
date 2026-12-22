@@ -32,11 +32,18 @@ function cli(args, input) {
   return new Promise((resolve) => {
     const child = spawn("railway", args, { shell: process.platform === "win32", stdio: ["pipe", "pipe", "pipe"] });
     const timer = setTimeout(() => child.kill(), 60_000);
-    let out = "", err = "";
+    let out = "",
+      err = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
-    child.on("error", (e) => { clearTimeout(timer); resolve({ code: 1, out, err: e.message }); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code: code ?? 1, out, err }); });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ code: 1, out, err: e.message });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, out, err });
+    });
     child.stdin.end(input);
   });
 }
@@ -56,18 +63,24 @@ async function gql(query, variables = {}) {
 /** Runs at most `size` tasks at a time. */
 async function pool(items, size, work) {
   const queue = [...items];
-  await Promise.all(Array.from({ length: size }, async () => { while (queue.length) await work(queue.shift()); }));
+  await Promise.all(
+    Array.from({ length: size }, async () => {
+      while (queue.length) await work(queue.shift());
+    }),
+  );
 }
 
 async function project() {
-  const d = (await gql(
-    `query($id: String!) { project(id: $id) {
+  const d = (
+    await gql(
+      `query($id: String!) { project(id: $id) {
       environments { edges { node { id name } } }
       services { edges { node { id name serviceInstances { edges { node { environmentId latestDeployment { status createdAt } } } } } } }
       volumes { edges { node { id volumeInstances { edges { node { environmentId serviceId mountPath sizeMB currentSizeMB } } } } } }
     } }`,
-    { id: PROJECT },
-  )).project;
+      { id: PROJECT },
+    )
+  ).project;
   const envs = Object.fromEntries(d.environments.edges.map(({ node }) => [node.name, node.id]));
   const services = Object.fromEntries(d.services.edges.map(({ node }) => [node.name, node]));
   const volumes = d.volumes.edges.flatMap(({ node }) => node.volumeInstances.edges.map((e) => e.node));
@@ -85,14 +98,18 @@ async function limits(envId, serviceId) {
 
 function postgresVariables() {
   const value = (v) => ({ value: v });
+  // Railway fills in references to other variables itself.
+  const of = (name) => `\${{${name}}}`;
   return {
-    DATABASE_URL: value("postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}"),
+    DATABASE_URL: value(
+      `postgresql://${of("PGUSER")}:${of("POSTGRES_PASSWORD")}@${of("RAILWAY_PRIVATE_DOMAIN")}:5432/${of("PGDATABASE")}`,
+    ),
     PGDATA: value(`${PGDATA}/pgdata`),
-    PGDATABASE: value("${{POSTGRES_DB}}"),
-    PGHOST: value("${{RAILWAY_PRIVATE_DOMAIN}}"),
-    PGPASSWORD: value("${{POSTGRES_PASSWORD}}"),
+    PGDATABASE: value(of("POSTGRES_DB")),
+    PGHOST: value(of("RAILWAY_PRIVATE_DOMAIN")),
+    PGPASSWORD: value(of("POSTGRES_PASSWORD")),
     PGPORT: value("5432"),
-    PGUSER: value("${{POSTGRES_USER}}"),
+    PGUSER: value(of("POSTGRES_USER")),
     POSTGRES_DB: value("railway"),
     POSTGRES_PASSWORD: value(randomBytes(24).toString("base64url")),
     POSTGRES_USER: value("postgres"),
@@ -118,16 +135,19 @@ async function setup(only) {
     spec.envs.filter((e) => targets.includes(e)).map((env) => ({ env, name, spec })),
   );
   // Changes to one environment are committed one after another. Different environments don't affect each other.
-  await Promise.all(targets.map(async (env) => {
-    for (const job of jobs.filter((j) => j.env === env)) await addInstance(state, job);
-  }));
+  await Promise.all(
+    targets.map(async (env) => {
+      for (const job of jobs.filter((j) => j.env === env)) await addInstance(state, job);
+    }),
+  );
   state = await project();
   await pool(jobs, 6, (job) => configure(state, job));
   console.log(`${jobs.length} services match docs/11.`);
 }
 
 async function addInstance(state, { env, name, spec }) {
-  const envId = state.envs[env], id = state.services[name].id;
+  const envId = state.envs[env],
+    id = state.services[name].id;
   if (!envId) throw new Error(`There is no ${env} environment`);
   if (instance(state.services[name], envId)) return;
   const config = { deploy: { multiRegionConfig: { [REGION]: { numReplicas: 1 } } } };
@@ -146,11 +166,18 @@ async function addInstance(state, { env, name, spec }) {
 }
 
 async function configure(state, { env, name, spec }) {
-  const envId = state.envs[env], id = state.services[name].id;
+  const envId = state.envs[env],
+    id = state.services[name].id;
   if (!spec.image) {
     await gql(`mutation($i: VariableUpsertInput!) { variableUpsert(input: $i) }`, {
-      i: { projectId: PROJECT, environmentId: envId, serviceId: id, name: "RAILWAY_DOCKERFILE_PATH",
-        value: `services/${name}/Dockerfile`, skipDeploys: true },
+      i: {
+        projectId: PROJECT,
+        environmentId: envId,
+        serviceId: id,
+        name: "RAILWAY_DOCKERFILE_PATH",
+        value: `services/${name}/Dockerfile`,
+        skipDeploys: true,
+      },
     });
   }
   const settings = {};
@@ -158,8 +185,11 @@ async function configure(state, { env, name, spec }) {
   if (spec.restart === "ON_FAILURE") settings.restartPolicyMaxRetries = 10;
   if (spec.health) Object.assign(settings, { healthcheckPath: spec.health, healthcheckTimeout: 300 });
   if (Object.keys(settings).length > 0) {
-    await gql(`mutation($s: String!, $e: String!, $i: ServiceInstanceUpdateInput!) {
-      serviceInstanceUpdate(serviceId: $s, environmentId: $e, input: $i) }`, { s: id, e: envId, i: settings });
+    await gql(
+      `mutation($s: String!, $e: String!, $i: ServiceInstanceUpdateInput!) {
+      serviceInstanceUpdate(serviceId: $s, environmentId: $e, input: $i) }`,
+      { s: id, e: envId, i: settings },
+    );
   }
   if (spec.volume && !state.volumes.some((v) => v.serviceId === id && v.environmentId === envId)) {
     await gql(`mutation($i: VolumeCreateInput!) { volumeCreate(input: $i) { id } }`, {
@@ -171,7 +201,10 @@ async function configure(state, { env, name, spec }) {
     i: { environmentId: envId, serviceId: id, vCPUs: spec.cpu, memoryGB: spec.memory },
   });
   if (spec.image && !instance(state.services[name], envId)?.latestDeployment) {
-    await gql(`mutation($s: String!, $e: String!) { serviceInstanceDeployV2(serviceId: $s, environmentId: $e) }`, { s: id, e: envId });
+    await gql(`mutation($s: String!, $e: String!) { serviceInstanceDeployV2(serviceId: $s, environmentId: $e) }`, {
+      s: id,
+      e: envId,
+    });
     console.log(`${env}/${name}: first deployment started`);
   }
 }

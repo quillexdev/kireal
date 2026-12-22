@@ -63,7 +63,18 @@ export function parseSnapshot(bytes: Uint8Array): Snapshot {
   const pools: PoolState[] = [];
   last = "";
   while (key() === "p") {
-    const [, kind = "", idText = "", direction = "", priceText = "", tickText = "", liquidityText = "", feeText = "", spacingText = "", countText = ""] = row(10);
+    const [
+      ,
+      kind = "",
+      idText = "",
+      direction = "",
+      priceText = "",
+      tickText = "",
+      liquidityText = "",
+      feeText = "",
+      spacingText = "",
+      countText = "",
+    ] = row(10);
     body++;
     if (kind !== "v3" && kind !== "v4") fail("BAD_LINE");
     const id = kind === "v3" ? readAddress(idText) : readWord(idText);

@@ -85,7 +85,8 @@ export function nextBoundary(ticks: readonly TickRow[], tick: number, spacing: n
     else high = middle;
   }
   const near = ticks[zeroForOne ? low - 1 : low];
-  if (near && Math.floor(near.tick / spacing / 256) === word) return { tick: near.tick, net: near.net, initialized: true };
+  if (near && Math.floor(near.tick / spacing / 256) === word)
+    return { tick: near.tick, net: near.net, initialized: true };
   const edge = zeroForOne ? word * 256 : word * 256 + 255;
   return { tick: edge * spacing, net: 0n, initialized: false };
 }

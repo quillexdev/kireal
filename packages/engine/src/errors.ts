@@ -52,7 +52,11 @@ export class KirealError extends Error {
   readonly code: ErrorCode;
   readonly detail: Readonly<Record<string, string | number | boolean | null>>;
 
-  constructor(code: ErrorCode, detail: Record<string, string | number | boolean | null> = {}, options?: { cause?: unknown }) {
+  constructor(
+    code: ErrorCode,
+    detail: Record<string, string | number | boolean | null> = {},
+    options?: { cause?: unknown },
+  ) {
     super(code, options);
     this.name = "KirealError";
     this.code = code;

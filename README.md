@@ -29,27 +29,27 @@ other exchanges and gas aren't included.
 
 ## Contracts
 
-| Contract | What it does | Holds funds | Owner |
-|---|---|:-:|---|
-| `KirealMath` | The engine's formulas, callable by anyone | No | None |
-| `KirealLocks` | Holds tokens and releases them on a schedule that nobody can change | Yes, ERC-20 tokens | None |
-| `KirealReports` | Records when a report hash first appeared on chain | No | None |
+| Contract        | What it does                                                        |    Holds funds     | Owner |
+| --------------- | ------------------------------------------------------------------- | :----------------: | ----- |
+| `KirealMath`    | The engine's formulas, callable by anyone                           |         No         | None  |
+| `KirealLocks`   | Holds tokens and releases them on a schedule that nobody can change | Yes, ERC-20 tokens | None  |
+| `KirealReports` | Records when a report hash first appeared on chain                  |         No         | None  |
 
 There is no upgrade, no pause and no emergency withdrawal.
 
 ## Repository
 
-| Path | Content |
-|---|---|
+| Path              | Content                                                                 |
+| ----------------- | ----------------------------------------------------------------------- |
 | `packages/engine` | Formulas, snapshot and result files. Runs in the browser and in Node.js |
-| `packages/chain` | Pool readers, snapshot builder and the comparison with Uniswap's quoter |
-| `packages/cli` | `kireal report`, `recompute`, `check` and `math` |
-| `packages/db` | Database schema and migrations |
-| `services` | API, indexer, reporter and operations |
-| `apps/web` | The site |
-| `contracts` | Solidity sources and tests |
-| `engine` | The second engine and the shared test vectors |
-| `docs` | The specification this project is built from, in Indonesian |
+| `packages/chain`  | Pool readers, snapshot builder and the comparison with Uniswap's quoter |
+| `packages/cli`    | `kireal report`, `recompute`, `check` and `math`                        |
+| `packages/db`     | Database schema and migrations                                          |
+| `services`        | API, indexer, reporter and operations                                   |
+| `apps/web`        | The site                                                                |
+| `contracts`       | Solidity sources and tests                                              |
+| `engine`          | The second engine and the shared test vectors                           |
+| `docs`            | The specification this project is built from, in Indonesian             |
 
 [`PROGRESS.md`](PROGRESS.md) records the state of the build, and [`KNOWN_LIMITS.md`](KNOWN_LIMITS.md) lists
 what doesn't work yet.

@@ -60,7 +60,9 @@ describe("math", () => {
     expect((await call("math", "mulDivUp", "1", "1", "3")).out).toBe("1\n");
     expect((await call("math", "sqrtPriceAtTick", "-1")).out).toBe("79224201403219477170569942574\n");
     expect((await call("math", "mulDiv", "0x10", "3", "2")).out).toBe("24\n");
-    expect((await call("math", "swapStep", "1", "2", "1", "1", "0")).out).toMatch(/^next \d+\namountIn \d+\namountOut \d+\nfee \d+\n$/);
+    expect((await call("math", "swapStep", "1", "2", "1", "1", "0")).out).toMatch(
+      /^next \d+\namountIn \d+\namountOut \d+\nfee \d+\n$/,
+    );
   });
   it("reports engine errors with their exit code", async () => {
     expect(await call("math", "mulDiv", "1", "1", "0")).toEqual({ code: 3, out: "", err: "DIV_ZERO\n" });

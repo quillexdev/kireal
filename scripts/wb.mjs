@@ -7,35 +7,60 @@
 // The full output goes to .run/wb/. The last lines and EXIT:<code> are printed.
 import { execFileSync, spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 import { gunzipSync } from "node:zlib";
 
 const argv = process.argv.slice(2);
-let at = "", lines = 60, fix = false;
+let at = "",
+  lines = 60,
+  fix = false;
 const pass = [];
 // It formats a copy, because the checkout is shared with other jobs.
-const FIX = 'set -e; D=$(mktemp -d /work/fix-XXXXXX); trap "rm -rf $D" EXIT; T=$PWD; git archive HEAD | tar -x -C $D; ln -s $T/node_modules $D/node_modules; cd $D; git init -q; git add -A; '
-  + '(pnpm exec biome check --write --colors=off --max-diagnostics=40 . || true); '
-  + 'if [ -f contracts/foundry.toml ]; then (cd contracts && forge fmt src test script 2>&1 || true); fi; if [ -f engine/rust/Cargo.toml ]; then (cd engine/rust && cargo fmt 2>&1 || true); fi; '
-  + 'git diff --stat | tail -1; echo "PATCH:$(git diff --binary | gzip -9 | base64 -w0)"';
+const FIX =
+  'set -e; D=$(mktemp -d /work/fix-XXXXXX); trap "rm -rf $D" EXIT; T=$PWD; git archive HEAD | tar -x -C $D; ln -s $T/node_modules $D/node_modules; cd $D; git init -q; git add -A; ' +
+  "(pnpm exec biome check --write --colors=off --max-diagnostics=40 . || true); " +
+  "if [ -f contracts/foundry.toml ]; then (cd contracts && forge fmt src test script 2>&1 || true); fi; if [ -f engine/rust/Cargo.toml ]; then (cd engine/rust && cargo fmt 2>&1 || true); fi; " +
+  'git diff --stat | tail -1; echo "PATCH:$(git diff --binary | gzip -9 | base64 -w0)"';
 while (argv.length) {
   const a = argv.shift();
   if (a === "--at") at = argv.shift();
   else if (a === "--lines") lines = Number(argv.shift());
-  else if (a === "fix") { fix = true; pass.push(FIX); }
-  else { pass.push(a); if (!a.startsWith("--")) { pass.push(...argv.splice(0)); } else if (a === "--timeout") pass.push(argv.shift()); }
+  else if (a === "fix") {
+    fix = true;
+    pass.push(FIX);
+  } else {
+    pass.push(a);
+    if (!a.startsWith("--")) {
+      pass.push(...argv.splice(0));
+    } else if (a === "--timeout") pass.push(argv.shift());
+  }
 }
 const query = ["status", "log", "list", "stop"].includes(pass[0]);
 if (!query) {
   const head = execFileSync("git", ["rev-parse", at || "HEAD"], { encoding: "utf8" }).trim();
   if (!at) {
     const pushed = execFileSync("git", ["branch", "-r", "--contains", head], { encoding: "utf8" }).trim();
-    if (!pushed) { console.error("HEAD isn't pushed yet."); process.exit(2); }
+    if (!pushed) {
+      console.error("HEAD isn't pushed yet.");
+      process.exit(2);
+    }
   }
   const i = pass.findIndex((x, n) => !x.startsWith("--") && pass[n - 1] !== "--timeout");
   pass.splice(i, 0, head);
 }
 const payload = Buffer.from(JSON.stringify(pass)).toString("base64url");
-const args = ["ssh", "--service", "workbench", "--environment", "rehearsal", "--", "node", "/opt/run.mjs", "--b64", payload];
+const args = [
+  "ssh",
+  "--service",
+  "workbench",
+  "--environment",
+  "rehearsal",
+  "--",
+  "node",
+  "/opt/run.mjs",
+  "--b64",
+  payload,
+];
 mkdirSync(".run/wb", { recursive: true });
 const file = `.run/wb/${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${process.pid}.log`;
 const log = createWriteStream(file);
@@ -44,7 +69,7 @@ child.stdout.pipe(log, { end: false });
 child.stderr.pipe(log, { end: false });
 child.on("close", () => {
   log.end(() => {
-    let text = readFileSync(file, "utf8").replace(/\r/g, "").replace(/\x1b\[[0-9;]*m/g, "").trimEnd();
+    let text = stripVTControlCharacters(readFileSync(file, "utf8").replace(/\r/g, "")).trimEnd();
     const patch = fix ? /^PATCH:(\S+)$/m.exec(text) : null;
     if (patch) {
       const difference = gunzipSync(Buffer.from(patch[1], "base64"));
@@ -55,7 +80,10 @@ child.on("close", () => {
     const code = /^EXIT:(\d+)$/.exec(all.at(-1) ?? "");
     if (all.length > lines) console.log(`... ${all.length - lines} earlier lines in ${file}`);
     console.log(all.slice(-lines).join("\n"));
-    if (!code) { console.log("No EXIT line: the connection was lost before the command ended."); process.exit(255); }
+    if (!code) {
+      console.log("No EXIT line: the connection was lost before the command ended.");
+      process.exit(255);
+    }
     process.exit(Number(code[1]) > 255 ? 1 : Number(code[1]));
   });
 });

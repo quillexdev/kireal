@@ -16,7 +16,9 @@ const result = await build({
   // pg loads this only when it is installed. Browser tools stay outside: they're installed in the ops image.
   external: ["pg-native", "playwright", "playwright-core", "@playwright/test", "@axe-core/playwright", "lighthouse"],
   // Some CommonJS dependencies call require() for Node's own modules.
-  banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' },
+  banner: {
+    js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
+  },
   metafile: true,
   logLevel: "warning",
 });

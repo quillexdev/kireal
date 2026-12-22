@@ -34,7 +34,8 @@ export function formatAmount(value: bigint, decimals: number, digits = 6): strin
   const whole = value / pow10(decimals);
   const length = whole === 0n ? 0 : whole.toString().length;
   if (length > 15) return `${significant(value, decimals + length - 1, digits)}e${length - 1}`;
-  for (const [power, suffix] of SCALES) if (length > power) return `${significant(value, decimals + power, digits)}${suffix}`;
+  for (const [power, suffix] of SCALES)
+    if (length > power) return `${significant(value, decimals + power, digits)}${suffix}`;
   return significant(value, decimals, digits);
 }
 function significant(value: bigint, decimals: number, digits: number): string {

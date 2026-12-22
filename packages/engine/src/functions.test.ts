@@ -1,8 +1,22 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  amount0Delta, amount1Delta, curveBuy, curveSell, fitsType, KirealError, MATH_CALLS, MAX_U256, mulDiv, mulDivUp, nextSqrtPriceFromInput,
-  sqrtPriceAtTick, swapStep, tickAtSqrtPrice, type Value, vested,
+  amount0Delta,
+  amount1Delta,
+  curveBuy,
+  curveSell,
+  fitsType,
+  KirealError,
+  MATH_CALLS,
+  MAX_U256,
+  mulDiv,
+  mulDivUp,
+  nextSqrtPriceFromInput,
+  sqrtPriceAtTick,
+  swapStep,
+  tickAtSqrtPrice,
+  type Value,
+  vested,
 } from "./index.ts";
 
 const M = MAX_U256;
@@ -31,8 +45,10 @@ const calls: Record<string, () => unknown> = {
   "tickAtSqrtPrice(4295128739)": () => tickAtSqrtPrice(4295128739n),
   "tickAtSqrtPrice(79228162514264337593543950336)": () => tickAtSqrtPrice(79228162514264337593543950336n),
   "tickAtSqrtPrice(79228162514264337593543950335)": () => tickAtSqrtPrice(79228162514264337593543950335n),
-  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970341)": () => tickAtSqrtPrice(1461446703485210103287273052203988822378723970341n),
-  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970342)": () => tickAtSqrtPrice(1461446703485210103287273052203988822378723970342n),
+  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970341)": () =>
+    tickAtSqrtPrice(1461446703485210103287273052203988822378723970341n),
+  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970342)": () =>
+    tickAtSqrtPrice(1461446703485210103287273052203988822378723970342n),
   "mulDiv(M,M-1,M)": () => mulDiv(M, M - 1n, M),
   "mulDivUp(1,1,3)": () => mulDivUp(1n, 1n, 3n),
   "mulDiv(M,2,1)": () => mulDiv(M, 2n, 1n),
@@ -62,7 +78,9 @@ const answer = (work: () => unknown): string => {
 };
 
 describe("single functions", () => {
-  const vectors = JSON.parse(readFileSync(new URL("../../../engine/vectors/functions.json", import.meta.url), "utf8")) as { call: string; expect: string }[];
+  const vectors = JSON.parse(
+    readFileSync(new URL("../../../engine/vectors/functions.json", import.meta.url), "utf8"),
+  ) as { call: string; expect: string }[];
   it("covers every canonical call", () => {
     expect(Object.keys(calls).sort()).toEqual(vectors.map((v) => v.call).sort());
   });
@@ -105,8 +123,17 @@ describe("single functions", () => {
 describe("the call table", () => {
   it("has the eleven formulas of KirealMath", () => {
     expect(MATH_CALLS.map((c) => c.name)).toEqual([
-      "mulDiv", "mulDivUp", "sqrtPriceAtTick", "tickAtSqrtPrice", "amount0Delta", "amount1Delta", "nextSqrtPriceFromInput", "swapStep",
-      "curveBuy", "curveSell", "vested",
+      "mulDiv",
+      "mulDivUp",
+      "sqrtPriceAtTick",
+      "tickAtSqrtPrice",
+      "amount0Delta",
+      "amount1Delta",
+      "nextSqrtPriceFromInput",
+      "swapStep",
+      "curveBuy",
+      "curveSell",
+      "vested",
     ]);
   });
   it("checks types and argument counts", () => {

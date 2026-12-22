@@ -40,8 +40,18 @@ export function compareFormulas(part: number): void {
 
       same("sqrtPriceAtTick", seed, sqrtPriceAtTick(tick), fromJsbi(TickMath.getSqrtRatioAtTick(tick)));
       same("tickAtSqrtPrice", seed, tickAtSqrtPrice(a), TickMath.getTickAtSqrtRatio(ja));
-      same("amount0Delta", seed, amount0Delta(a, b, liquidity, up), fromJsbi(SqrtPriceMath.getAmount0Delta(ja, jb, jl, up)));
-      same("amount1Delta", seed, amount1Delta(a, b, liquidity, up), fromJsbi(SqrtPriceMath.getAmount1Delta(ja, jb, jl, up)));
+      same(
+        "amount0Delta",
+        seed,
+        amount0Delta(a, b, liquidity, up),
+        fromJsbi(SqrtPriceMath.getAmount0Delta(ja, jb, jl, up)),
+      );
+      same(
+        "amount1Delta",
+        seed,
+        amount1Delta(a, b, liquidity, up),
+        fromJsbi(SqrtPriceMath.getAmount1Delta(ja, jb, jl, up)),
+      );
       for (const down of [true, false]) {
         const theirs = fromJsbi(SqrtPriceMath.getNextSqrtPriceFromInput(ja, jl, toJsbi(amount), down));
         let mine: bigint | string;

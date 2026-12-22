@@ -41,7 +41,12 @@ const parameters = (text: string): Parameter[] =>
     return { name, type };
   });
 
-function call(name: string, inputs: string, outputs: string, work: (n: (i: number) => bigint, b: (i: number) => boolean) => bigint[]): MathCall {
+function call(
+  name: string,
+  inputs: string,
+  outputs: string,
+  work: (n: (i: number) => bigint, b: (i: number) => boolean) => bigint[],
+): MathCall {
   const wanted = parameters(inputs);
   return {
     name,
@@ -103,7 +108,10 @@ export const MATH_CALLS: readonly MathCall[] = [
       return [t.x, t.y, t.fee, t.out];
     },
   ),
-  call("vested", "uint256 total, uint64 start, uint64 cliff, uint64 duration, uint64 timestamp", "uint256 amount", (n) => [
-    vested(n(0), n(1), n(2), n(3), n(4)),
-  ]),
+  call(
+    "vested",
+    "uint256 total, uint64 start, uint64 cliff, uint64 duration, uint64 timestamp",
+    "uint256 amount",
+    (n) => [vested(n(0), n(1), n(2), n(3), n(4))],
+  ),
 ];

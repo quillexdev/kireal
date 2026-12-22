@@ -42,7 +42,11 @@ describe("display", () => {
   });
   it("gives the price in both directions", () => {
     expect(spotPriceDecimal({ sqrtPrice: sqrtPriceAtTick(0), zeroForOne: true }, 18, 18)).toBe("1.000000000000000000");
-    expect(spotPriceDecimal({ sqrtPrice: sqrtPriceAtTick(0), zeroForOne: false }, 18, 6)).toBe("1000000000000.000000000000000000");
-    expect(spotPriceDecimal({ sqrtPrice: sqrtPriceAtTick(-115140), zeroForOne: true }, 18, 18)).toMatch(/^0\.00000999\d+$/);
+    expect(spotPriceDecimal({ sqrtPrice: sqrtPriceAtTick(0), zeroForOne: false }, 18, 6)).toBe(
+      "1000000000000.000000000000000000",
+    );
+    expect(spotPriceDecimal({ sqrtPrice: sqrtPriceAtTick(-115140), zeroForOne: true }, 18, 18)).toMatch(
+      /^0\.00000999\d+$/,
+    );
   });
 });

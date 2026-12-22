@@ -59,5 +59,7 @@ async function worker() {
 await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
 
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length} of ${results.length} passed.${failed.length ? ` Failed: ${failed.map((r) => r.name).join("; ")}` : ""}`);
+console.log(
+  `\n${results.length - failed.length} of ${results.length} passed.${failed.length ? ` Failed: ${failed.map((r) => r.name).join("; ")}` : ""}`,
+);
 process.exit(failed.length ? 1 : 0);

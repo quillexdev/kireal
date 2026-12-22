@@ -8,7 +8,9 @@ export function swapStep(price: bigint, target: bigint, liquidity: bigint, remai
   if (feePips < 0n || feePips >= PIPS) fail("BAD_NUMBER");
   const zeroForOne = price >= target;
   const lessFee = mulDiv(remaining, PIPS - feePips, PIPS);
-  const toTarget = zeroForOne ? amount0Delta(target, price, liquidity, true) : amount1Delta(price, target, liquidity, true);
+  const toTarget = zeroForOne
+    ? amount0Delta(target, price, liquidity, true)
+    : amount1Delta(price, target, liquidity, true);
   let next: bigint;
   let amountIn: bigint;
   let fee: bigint;
@@ -21,6 +23,8 @@ export function swapStep(price: bigint, target: bigint, liquidity: bigint, remai
     amountIn = lessFee;
     fee = remaining - lessFee;
   }
-  const amountOut = zeroForOne ? amount1Delta(next, price, liquidity, false) : amount0Delta(price, next, liquidity, false);
+  const amountOut = zeroForOne
+    ? amount1Delta(next, price, liquidity, false)
+    : amount0Delta(price, next, liquidity, false);
   return { next, amountIn, amountOut, fee };
 }
