@@ -19,6 +19,7 @@ const OFFICIAL = new Set([
   "PoolManager",
   "StateView",
   "V4Quoter",
+  "UniswapInterfaceMulticall",
   "PoolModifyLiquidityTest",
   "PoolSwapTest",
 ]);

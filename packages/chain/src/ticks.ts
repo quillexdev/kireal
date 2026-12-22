@@ -32,9 +32,19 @@ export function ticksIn(word: number, flags: bigint, { tick, spacing, zeroForOne
   return found;
 }
 
-/** Reads every tick that a sale could reach, for all pools at once. A pool with too many of them gets null. */
-export async function readTicks(reader: BlockReader, pools: readonly OpenPool[]): Promise<(PoolState | null)[]> {
-  const ahead = pools.map((pool) => ({ pool, words: wordsAhead(pool) }));
+/**
+ * Reads every tick that a sale could reach, for all pools at once. A pool with too many of them gets null. With `most`,
+ * it reads only that many words of each bitmap, the ones next to the price.
+ */
+export async function readTicks(
+  reader: BlockReader,
+  pools: readonly OpenPool[],
+  most = Number.POSITIVE_INFINITY,
+): Promise<(PoolState | null)[]> {
+  const ahead = pools.map((pool) => {
+    const words = wordsAhead(pool);
+    return { pool, words: pool.zeroForOne ? words.slice(-most) : words.slice(0, most) };
+  });
   const flags = (await reader.all(ahead.flatMap(({ pool, words }) => pool.bitmaps(words)))).flat();
   let next = 0;
   const marked = ahead.map(({ pool, words }) => {

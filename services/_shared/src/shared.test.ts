@@ -19,6 +19,7 @@ const production = {
   UNISWAP_V4_POOL_MANAGER: uniswap.poolManager,
   UNISWAP_V4_STATE_VIEW: uniswap.stateView,
   UNISWAP_V4_QUOTER: uniswap.v4Quoter,
+  UNISWAP_MULTICALL: uniswap.multicall,
   // Checksummed addresses are accepted too.
   WETH_ADDRESS: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
   USDG_ADDRESS: uniswap.usdg ?? "",

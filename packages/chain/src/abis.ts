@@ -51,6 +51,12 @@ export const v4QuoterAbi = parseAbi([
   "function quoteExactInputSingle(QuoteExactSingleParams params) returns (uint256 amountOut, uint256 gasEstimate)",
 ]);
 
+/** Uniswap's own multicall. It gives each question a gas limit, and says how much gas the answer took. */
+export const limitedCallAbi = parseAbi([
+  "struct Call { address target; uint256 gasLimit; bytes callData; }",
+  "struct Result { bool success; uint256 gasUsed; bytes returnData; }",
+  "function multicall(Call[] calls) returns (uint256 blockNumber, Result[] returnData)",
+]);
 export const multicallAbi = parseAbi([
   "struct Call3 { address target; bool allowFailure; bytes callData; }",
   "struct Result { bool success; bytes returnData; }",

@@ -35,12 +35,9 @@ const refusals = parseAbi([
   "error WrappedError(address target, bytes4 selector, bytes reason, bytes details)",
 ]);
 
-/**
- * Why a quoter refused, or null if nobody said why. The latter also happens when the gas runs out. The v4 quoter and
- * PoolManager wrap what a hook says, so this looks inside.
- */
-export function refusalReason(data: Hex, depth = 0): string | null {
-  if (data === "0x") return null;
+/** Why a quoter refused. The v4 quoter and PoolManager wrap what a hook says, so this looks inside. */
+export function refusalReason(data: Hex, depth = 0): string {
+  if (data === "0x") return "no reason given";
   // A hook can nest these for as long as it likes.
   if (depth > 3) return "nested";
   try {
@@ -48,11 +45,8 @@ export function refusalReason(data: Hex, depth = 0): string | null {
     if (refusal.errorName === "UnexpectedRevertBytes") return refusalReason(refusal.args[0], depth + 1);
     if (refusal.errorName === "WrappedError") return refusalReason(refusal.args[2], depth + 1);
     if (refusal.errorName === "NotEnoughLiquidity") return refusal.errorName;
-    // What QuoterV2 says when the pool gave no reason.
-    if (refusal.args[0] === "Unexpected error") return null;
-    return refusal.args[0].replace(/[^\x20-\x7e]/g, "").slice(0, 100) || "without text";
+    return refusal.args[0].replace(/[^\x20-\x7e]/g, "").slice(0, 100) || "no reason given";
   } catch {
     return data.slice(0, 10);
   }
 }
-export const saysWhy = (data: Hex): boolean => refusalReason(data) !== null;

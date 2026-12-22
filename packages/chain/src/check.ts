@@ -3,7 +3,7 @@ import type { PublicClient } from "viem";
 import { ETH, type UniswapContracts } from "./config.ts";
 import { type Answer, BlockReader, type Call, type RequestBudget } from "./multicall.ts";
 import type { V4Pool } from "./pools-v4.ts";
-import { askV3Quoter, askV4Quoter, refusalReason, saysWhy } from "./quoter.ts";
+import { askV3Quoter, askV4Quoter, refusalReason } from "./quoter.ts";
 
 export interface CheckedLeg {
   readonly bps: number;
@@ -49,12 +49,13 @@ export async function checkAgainstQuoter(
     questions.set(key, question(snapshot, pool, sold, options));
   }
   const reader = new BlockReader(c, snapshot.block, options.budget);
-  const answers = await reader.settle([...questions.values()], { isFinal: saysWhy }).catch((error) => {
+  const units = [...questions.values()].map((call) => [call]);
+  const answers = await reader.limited(options.contracts.multicall, units).catch((error) => {
     if (error instanceof KirealError) throw error;
     // A report is complete without its check, so trouble with the node only means that there is no answer.
     return null;
   });
-  const answered = new Map([...questions.keys()].map((key, i) => [key, answers?.[i]]));
+  const answered = new Map([...questions.keys()].map((key, i) => [key, answers?.[i]?.[0]]));
 
   const legs = sales.map(({ bps, pool, sold, out }): CheckedLeg => {
     const key = `${pool}:${sold}`;
@@ -74,11 +75,9 @@ function compare(
   if (!asked) return { result: "unavailable", quoted: null, reason: "too large for the quoter" };
   if (!answer) return { result: "unavailable", quoted: null, reason: "no answer from the node" };
   if (answer.ok) return { result: answer.value === out ? "match" : "differs", quoted: answer.value, reason: null };
-  // If Uniswap says why it refuses a sale that the engine priced, one of the two is wrong.
-  const reason = refusalReason(answer.reason);
-  return reason === null
-    ? { result: "unavailable", quoted: null, reason: "more gas than a call may use" }
-    : { result: "differs", quoted: null, reason };
+  if (answer.ranOut) return { result: "unavailable", quoted: null, reason: "more gas than a call may use" };
+  // If Uniswap refuses a sale that the engine priced, one of the two is wrong.
+  return { result: "differs", quoted: null, reason: refusalReason(answer.reason) };
 }
 
 function question(

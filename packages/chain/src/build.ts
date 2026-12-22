@@ -30,14 +30,16 @@ import { hookChangesSwaps } from "./hooks.ts";
 import { ask, BlockReader, type RequestBudget } from "./multicall.ts";
 import { findV3Pools, openV3Pools } from "./pools-v3.ts";
 import { openV4Pools, type V4Pool } from "./pools-v4.ts";
-import { askV4Quoter, saysWhy } from "./quoter.ts";
+import { askV4Quoter } from "./quoter.ts";
 import { type OpenPool, readTicks } from "./ticks.ts";
 import { readToken } from "./token.ts";
 
-/** Of a token's pools, at most this many are read in full. The others are only compared by what they show outside. */
+/** Of a token's pools, at most this many are read in full. If there are more, a first look at all of them decides. */
 const MAX_CANDIDATES = 100;
+/** How much of the tick bitmaps a first look reads, over all pools. */
+const FIRST_LOOK_WORDS = 40_000;
 /** Roughly what one quote takes. It's more in pools with many ticks or a busy hook. */
-const QUOTE_GAS = 1_000_000;
+const QUOTE_GAS = 300_000;
 /** How many of the pools that were left out are listed one by one. */
 const MAX_LISTED = 100;
 
@@ -168,6 +170,8 @@ export async function buildSnapshot(
     hooked: quoted,
   });
   const used = new Set([...pools, ...quoted].map(({ id }) => id));
+  // They come in the order in which the answers arrived, which would make two sources look different.
+  skipped.sort((a, b) => byText(a.reason, b.reason) || byId(a, b));
   const skippedCounts: Partial<Record<SkipReason, number>> = {};
   for (const { reason } of skipped) skippedCounts[reason] = (skippedCounts[reason] ?? 0) + 1;
   return {
@@ -176,7 +180,7 @@ export async function buildSnapshot(
       symbol: info.symbol,
       name: info.name,
       v4Pools: r.v4Pools.filter(({ id }) => used.has(id)).sort(byId),
-      skipped: skipped.sort((a, b) => byText(a.reason, b.reason) || byId(a, b)).slice(0, MAX_LISTED),
+      skipped: skipped.slice(0, MAX_LISTED),
       skippedCounts,
       v2,
     },
@@ -202,9 +206,22 @@ function largest<P extends { readonly id: Hex }>(
   return ranked.slice(0, count).map(({ pool }) => pool);
 }
 
-/** What a pool would pay for an endless sale if its present liquidity reached down to a price of zero. */
-function promise({ zeroForOne, sqrtPrice, liquidity }: OpenPool): bigint {
-  return zeroForOne ? (liquidity * sqrtPrice) >> 96n : (liquidity << 96n) / sqrtPrice;
+/**
+ * The pools that are worth reading in full. Anybody can open a pool for any token, so there can be thousands. A first
+ * look reads the ticks next to the price of each one, and takes the liquidity beyond them as it is there. A pool that
+ * only pretends to be deep, with much liquidity in a narrow range, doesn't get past it.
+ */
+async function candidates<P extends OpenPool>(
+  reader: BlockReader,
+  open: readonly P[],
+  sellable: bigint,
+  skip: Skip,
+): Promise<P[]> {
+  if (open.length <= MAX_CANDIDATES) return [...open];
+  const looks = await readTicks(reader, open, Math.ceil(FIRST_LOOK_WORDS / open.length));
+  // What a hook does to the fee is unknown here, so this leaves out every fee.
+  const worth = new Map(looks.map((pool, i) => [open[i]?.id, pool ? sell({ ...pool, fee: 0n }, sellable).out : 0n]));
+  return largest(open, ({ id }) => worth.get(id) ?? 0n, MAX_CANDIDATES, skip);
 }
 
 /** The pools that the engine computes. If there are too many, those that pay the most for the whole supply stay. */
@@ -214,7 +231,7 @@ async function deepestExact(
   sellable: bigint,
   skip: Skip,
 ): Promise<PoolState[]> {
-  const near = largest(open, promise, MAX_CANDIDATES, skip);
+  const near = await candidates(reader, open, sellable, skip);
   const read = await readTicks(reader, near);
   const pools = read.filter((pool, i): pool is PoolState => {
     const { id, liquidity } = near[i] as OpenPool;
@@ -234,17 +251,18 @@ async function deepestHooked(
   sellable: bigint,
   skip: Skip,
 ): Promise<HookedPool[]> {
-  const near = largest(open, promise, MAX_CANDIDATES, skip);
+  const near = await candidates(reader, open, sellable, skip);
   // The quoter doesn't take larger amounts.
   const sizes = SIZES.map((bps) => ({ bps, amount: mulDiv(sellable, BigInt(bps), BPS) })).filter(
     ({ amount }) => amount > 0n && amount <= MAX_U128,
   );
-  const answers = await reader.settle(
-    near.flatMap(({ key, zeroForOne }) =>
-      sizes.map(({ amount }) => askV4Quoter(contracts, { pool: key, zeroForOne, amount }, QUOTE_GAS)),
-    ),
-    { isFinal: saysWhy },
+  const questions = near.map(({ key, zeroForOne }) =>
+    sizes.map(({ amount }) => askV4Quoter(contracts, { pool: key, zeroForOne, amount }, QUOTE_GAS)),
   );
+  // With few pools every quote may use a whole request. With many, the quotes of a pool share one.
+  const alone = near.length <= MAX_POOLS;
+  const units = alone ? questions.flatMap((own) => own.map((question) => [question])) : questions;
+  const answers = (await reader.limited(contracts.multicall, units)).flat();
   const pools = near.map(({ id, zeroForOne, sqrtPrice }, i): HookedPool => {
     const own = answers.slice(i * sizes.length, (i + 1) * sizes.length);
     const quotes = sizes.flatMap(({ bps }, n) => (own[n]?.ok ? [[bps, own[n].value] as const] : []));

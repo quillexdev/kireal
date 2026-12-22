@@ -2,18 +2,21 @@
 //   node scripts/wb.mjs "<command>" ["<command>" ...]       on HEAD, all at the same time
 //   node scripts/wb.mjs @<script.sh> ...                    runs a script from this computer; "@file args" passes them
 //   node scripts/wb.mjs --at <ref> "<command>" ...
+//   node scripts/wb.mjs --dirty[=path,path] "<command>" ...  each command gets its own copy of HEAD, with the changes
+//                                                           of this computer that aren't committed yet
 //   node scripts/wb.mjs --detach "<command>" ...            prints JOB:<id>
 //   node scripts/wb.mjs status <job> | log <job> [lines] [n] | list | stop <job>
 //   node scripts/wb.mjs fix          formats HEAD there, writes the vectors again, and applies the difference here
 // The full output goes to .run/wb/. The last lines and EXIT:<code> are printed.
-import { execFileSync, spawn } from "node:child_process";
-import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const argv = process.argv.slice(2);
 let at = "",
   lines = 60,
+  dirty = null,
   fix = false;
 const pass = [];
 // It formats a copy, because the checkout is shared with other jobs.
@@ -27,6 +30,7 @@ while (argv.length) {
   const a = argv.shift();
   if (a === "--at") at = argv.shift();
   else if (a === "--lines") lines = Number(argv.shift());
+  else if (/^--dirty(=|$)/.test(a)) dirty = a.split("=")[1]?.split(",") ?? ["."];
   else if (a === "fix") {
     fix = true;
     pass.push(FIX);
@@ -50,30 +54,73 @@ if (!query) {
   const i = pass.findIndex((x, n) => !x.startsWith("--") && pass[n - 1] !== "--timeout");
   pass.splice(i, 0, head);
 }
+const ssh = ["ssh", "--service", "workbench", "--environment", "rehearsal", "--"];
+const shell = process.platform === "win32";
+/** Puts a script on the workbench. SSH takes a file of any size on its input, but only a short command. */
+function send(name, text) {
+  const place = `/work/sent/${Date.now()}-${process.pid}-${name}`;
+  const { status, stderr } = spawnSync("railway", [...ssh, "install", "-D", "/dev/stdin", place], { input: text, shell });
+  if (status === 0) return place;
+  console.error(String(stderr));
+  process.exit(255);
+}
 for (const [i, text] of pass.entries()) {
   if (!text?.startsWith("@")) continue;
   const [name, ...rest] = text.slice(1).split(" ");
-  // Compressed, because Windows only allows about 8,000 characters in a command.
-  const script = gzipSync(readFileSync(name, "utf8").replaceAll("\r\n", "\n"), { level: 9 }).toString("base64");
-  pass[i] = `F=$(mktemp); echo ${script} | base64 -d | gunzip > $F; bash $F ${rest.join(" ")}; C=$?; rm $F; exit $C`;
+  const place = send(name.split(/[\\/]/).at(-1), readFileSync(name, "utf8").replaceAll("\r\n", "\n"));
+  pass[i] = ["bash", place, ...rest].join(" ");
+}
+if (dirty) {
+  const list = (...options) =>
+    execFileSync("git", ["ls-files", "-z", ...options, "--", ...dirty], { encoding: "utf8" }).split("\0");
+  const names = new Set([...list("-m"), ...list("-o", "--exclude-standard")].filter(Boolean));
+  const files = [...names].map((name) => [
+    name,
+    existsSync(name) && statSync(name).isFile() ? readFileSync(name).toString("base64") : null,
+  ]);
+  // Runs the command on its input in a copy of the checkout. The workspace's own links are relative, so in the copy
+  // they lead to the copy's packages.
+  const place = send(
+    "copy.sh",
+    `COMMAND=$(cat)
+set -e
+D=$(mktemp -d /work/copy-XXXXXX)
+trap 'rm -rf $D' EXIT
+T=$PWD
+(git ls-files; ls -d packages/*/node_modules services/*/node_modules apps/*/node_modules) | tar -c -T - | tar -x -C $D
+ln -s $T/node_modules $D/node_modules
+cd $D
+cat > .unpack.mjs <<'SCRIPT'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { gunzipSync } from "node:zlib";
+for (const [path, content] of JSON.parse(gunzipSync(Buffer.from(readFileSync(0, "utf8"), "base64")))) {
+  rmSync(path, { force: true });
+  mkdirSync(dirname(path), { recursive: true });
+  if (content !== null) writeFileSync(path, Buffer.from(content, "base64"));
+}
+rmSync(".unpack.mjs");
+SCRIPT
+node .unpack.mjs <<'FILES'
+${gzipSync(JSON.stringify(files)).toString("base64")}
+FILES
+git init -q
+export pnpm_config_verify_deps_before_run=false
+set +e
+bash -c "$COMMAND"
+exit $?
+`,
+  );
+  console.log(`Sent ${files.length} changed files.`);
+  for (let i = pass.length - 1; i >= 0 && !/^[0-9a-f]{40}$/.test(pass[i]); i--)
+    pass[i] = `bash ${place} <<'COMMAND'\n${pass[i]}\nCOMMAND`;
 }
 const payload = Buffer.from(JSON.stringify(pass)).toString("base64url");
-const args = [
-  "ssh",
-  "--service",
-  "workbench",
-  "--environment",
-  "rehearsal",
-  "--",
-  "node",
-  "/opt/run.mjs",
-  "--b64",
-  payload,
-];
+const args = [...ssh, "node", "/opt/run.mjs", "--b64", payload];
 mkdirSync(".run/wb", { recursive: true });
 const file = `.run/wb/${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${process.pid}.log`;
 const log = createWriteStream(file);
-const child = spawn("railway", args, { shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] });
+const child = spawn("railway", args, { shell, stdio: ["ignore", "pipe", "pipe"] });
 child.stdout.pipe(log, { end: false });
 child.stderr.pipe(log, { end: false });
 child.on("close", () => {

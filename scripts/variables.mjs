@@ -18,6 +18,7 @@ const NETWORKS = {
     UNISWAP_V4_POOL_MANAGER: "0x8366a39cc670b4001a1121b8f6a443a643e40951",
     UNISWAP_V4_STATE_VIEW: "0xf3334192d15450cdd385c8b70e03f9a6bd9e673b",
     UNISWAP_V4_QUOTER: "0x8dc178efb8111bb0973dd9d722ebeff267c98f94",
+    UNISWAP_MULTICALL: "0x282a3c4d320cc7f0d5eaf56b8029e4b88338f0a3",
     WETH_ADDRESS: "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
     USDG_ADDRESS: "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
   },
@@ -63,6 +64,7 @@ function chainVariables(env) {
     UNISWAP_V4_POOL_MANAGER: uniswap.poolManager,
     UNISWAP_V4_STATE_VIEW: uniswap.stateView,
     UNISWAP_V4_QUOTER: uniswap.v4Quoter,
+    UNISWAP_MULTICALL: uniswap.multicall,
     WETH_ADDRESS: env === "staging" ? TESTNET_WETH : uniswap.weth,
     USDG_ADDRESS: uniswap.usdg,
   };

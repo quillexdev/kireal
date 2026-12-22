@@ -143,7 +143,16 @@ function publicAddresses(viem, wallets) {
   if (wallets.TEST_INFRA_PRIVATE_KEY) {
     const infra = of(wallets.TEST_INFRA_PRIVATE_KEY);
     // The order of docs/10 section 3. services/ops/src/lib/infra.ts deploys them.
-    const nonces = { weth: 0, v3Factory: 1, v3Quoter: 2, poolManager: 3, stateView: 4, v4Quoter: 5, usdg: 10 };
+    const nonces = {
+      weth: 0,
+      v3Factory: 1,
+      v3Quoter: 2,
+      poolManager: 3,
+      stateView: 4,
+      v4Quoter: 5,
+      usdg: 10,
+      multicall: 14,
+    };
     addresses.testInfra = infra;
     addresses.uniswap = Object.fromEntries(Object.entries(nonces).map(([name, n]) => [name, created(infra, n)]));
   }

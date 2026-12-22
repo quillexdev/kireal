@@ -38,16 +38,15 @@ describe("BlockReader", () => {
     expect(fake.requests.map((r) => r.calls)).toEqual([2, 1, 1, 1]);
   });
 
-  it("asks a refused question again alone, unless its reason is final", async () => {
+  it("asks a refused question again alone", async () => {
     const fake = chain();
     const reader = new BlockReader(fake.client, 1n);
     const refused = { ok: false, reason: "0xdeadbeef" };
     expect(await reader.settle([half(2), half(3)])).toEqual([{ ok: true, value: 1n }, refused]);
     expect(fake.requests.map((r) => r.calls)).toEqual([2, 1]);
-    expect(await reader.settle([half(2), half(3)], { isFinal: () => true })).toEqual([{ ok: true, value: 1n }, refused]);
     // A question that was already alone isn't repeated.
     expect(await reader.settle([half(3)])).toEqual([refused]);
-    expect(fake.requests.map((r) => r.calls)).toEqual([2, 1, 2, 1]);
+    expect(fake.requests.map((r) => r.calls)).toEqual([2, 1, 1]);
     await expect(reader.all([half(2), half(3)])).rejects.toThrow(/refused 0x\w+ at block 1: 0xdeadbeef/);
   });
 

@@ -18,6 +18,8 @@ export interface UniswapContracts {
   readonly poolManager: Address;
   readonly stateView: Address;
   readonly v4Quoter: Address;
+  /** Asks several questions in one call, like Multicall3, but with a gas limit for each one. */
+  readonly multicall: Address;
   readonly weth: Address;
   /** Null where USDG doesn't exist. Those chains only have ETH reports. */
   readonly usdg: Address | null;
@@ -47,6 +49,7 @@ export const MAINNET: ChainConfig = {
     poolManager: "0x8366a39cc670b4001a1121b8f6a443a643e40951",
     stateView: "0xf3334192d15450cdd385c8b70e03f9a6bd9e673b",
     v4Quoter: "0x8dc178efb8111bb0973dd9d722ebeff267c98f94",
+    multicall: "0x282a3c4d320cc7f0d5eaf56b8029e4b88338f0a3",
     weth: "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
     usdg: "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
   },

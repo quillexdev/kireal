@@ -30,6 +30,7 @@ export const chainVars = {
   UNISWAP_V4_POOL_MANAGER: address,
   UNISWAP_V4_STATE_VIEW: address,
   UNISWAP_V4_QUOTER: address,
+  UNISWAP_MULTICALL: address,
   WETH_ADDRESS: address,
   USDG_ADDRESS: address.optional(),
   MATH_ADDRESS: address,
@@ -72,6 +73,7 @@ export function readChain(env: Pick<ChainEnv, "APP_ENV" | "CHAIN_ID" | keyof typ
     poolManager: env.UNISWAP_V4_POOL_MANAGER,
     stateView: env.UNISWAP_V4_STATE_VIEW,
     v4Quoter: env.UNISWAP_V4_QUOTER,
+    multicall: env.UNISWAP_MULTICALL,
     weth: env.WETH_ADDRESS,
     usdg: env.USDG_ADDRESS ?? null,
   };
@@ -82,6 +84,7 @@ export function readChain(env: Pick<ChainEnv, "APP_ENV" | "CHAIN_ID" | keyof typ
     poolManager: "UNISWAP_V4_POOL_MANAGER",
     stateView: "UNISWAP_V4_STATE_VIEW",
     v4Quoter: "UNISWAP_V4_QUOTER",
+    multicall: "UNISWAP_MULTICALL",
     weth: "WETH_ADDRESS",
     usdg: "USDG_ADDRESS",
   } as const;

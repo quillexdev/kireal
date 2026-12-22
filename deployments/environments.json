@@ -12,7 +12,8 @@
       "poolManager": "0x68f181477d3b46c3bb2c11a54af43bde35e80bfa",
       "stateView": "0xc7fff832247222e00d7edca01a6cfd6ffcd9dc23",
       "v4Quoter": "0x2223b25076ac9884a3a4b0762ece5f9733ee90d5",
-      "usdg": "0x4c8b262cced6a682512f486105ed050b70d98252"
+      "usdg": "0x4c8b262cced6a682512f486105ed050b70d98252",
+      "multicall": "0x84e803bfce00f8fa5a15c9a5aef8fe63d317c107"
     },
     "testWallets": [
       "0xcce4134cff5bc88566f753f1d5b4638eaa64e4f8",
@@ -40,7 +41,8 @@
       "poolManager": "0xcd93f682d646d69a6c9d744170bede0ba1c35915",
       "stateView": "0xce4d2824262d8ea3ee76d966d3a9d06fe93d6b16",
       "v4Quoter": "0x96c5c481e5356e765fda79644a2ed6508692f111",
-      "usdg": "0x1a8980b8816e99366a0439db731fd86f925d3500"
+      "usdg": "0x1a8980b8816e99366a0439db731fd86f925d3500",
+      "multicall": "0x4f48e66cbd80d700c170b448c9e4efa79540ae0c"
     },
     "testWallets": [
       "0x2e82847ccbab906f9f3ad389f0d6ef5339744012",

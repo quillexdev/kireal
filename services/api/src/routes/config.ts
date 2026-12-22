@@ -17,6 +17,7 @@ const configSchema = z
       poolManager: address,
       stateView: address,
       v4Quoter: address,
+      multicall: address,
       weth: address,
       usdg: address.nullable(),
     }),

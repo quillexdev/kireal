@@ -35,7 +35,7 @@ const POOLS = 6n;
 const LIQUIDITY = 3n;
 const TICKS = 4n;
 const BITMAP = 5n;
-const SLOTS_PER_CALL = 4_000;
+const SLOTS_PER_CALL = 3_000;
 const SLOT_GAS = 3_500;
 
 const word = (value: bigint) => BigInt.asUintN(256, value).toString(16).padStart(64, "0");

@@ -35,8 +35,8 @@ export async function readToken(reader: BlockReader, token: Address): Promise<To
   ): Call<T> => ({ to: token, data: encodeFunctionData({ abi: erc20Abi, functionName }), decode, gas: USUAL_GAS });
   const [exists, [decimals, supply], [symbol, name]] = await Promise.all([
     reader.hasCode(token),
-    reader.settle([question("decimals", firstWord), question("totalSupply", firstWord)], { gas: TOKEN_GAS }),
-    reader.settle([question("symbol", readText), question("name", readText)], { gas: TOKEN_GAS }),
+    reader.settle([question("decimals", firstWord), question("totalSupply", firstWord)], TOKEN_GAS),
+    reader.settle([question("symbol", readText), question("name", readText)], TOKEN_GAS),
   ]);
   if (!exists) throw new KirealError("TOKEN_NOT_FOUND", { token });
   if (!decimals?.ok || !supply?.ok) throw new KirealError("NOT_ERC20", { token });
@@ -63,7 +63,7 @@ export async function readBalances(
     decode: firstWord,
     gas: USUAL_GAS,
   }));
-  const answers = await reader.settle(calls, { gas: TOKEN_GAS });
+  const answers = await reader.settle(calls, TOKEN_GAS);
   return answers.map((answer, i) => {
     if (answer.ok) return answer.value;
     // Some tokens refuse this question about the zero address. They don't let anybody send tokens there either.

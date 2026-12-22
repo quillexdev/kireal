@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { createRpc, MAINNET, type V4Pool, type V4PoolKey, v4PoolId } from "@kireal/chain";
+import { createRpc, findV4Pools, LogReader, MAINNET, type V4Pool, type V4PoolKey, v4PoolId } from "@kireal/chain";
 import { KirealError } from "@kireal/engine";
 import { engineA } from "@kireal/reporter/engine-a";
 import { engineB } from "@kireal/reporter/engine-b";
@@ -17,34 +17,32 @@ const vars = z.object({
   ENGINE_WORKER: z.string(),
 });
 
-/** One token of the file: what the index would say about it. */
+/** One token of the file. Without its v4 pools, they're looked up in the chain's events, which takes a while. */
 interface Case extends ReportRequest {
-  readonly pools: readonly V4PoolKey[];
+  readonly pools?: readonly V4PoolKey[];
 }
 
 /**
  * try-reports <file>: makes reports about mainnet tokens with the reporter's own code, but without a database. The file
- * lists the tokens with their v4 pools. It passes if no report differs from Uniswap's quoters.
+ * lists the tokens. It passes if no report differs from Uniswap's quoters.
  */
 export async function tryReports([file]: readonly string[]): Promise<boolean> {
   const env = vars.parse(process.env);
   const cases: Case[] = JSON.parse(await readFile(file ?? "", "utf8"));
   const log = createLog({ service: "try-reports", env: "mainnet", commit: "", level: "warn" });
+  const pools = new Map<Case, readonly V4Pool[]>();
   const options: PipelineOptions = {
     chain: MAINNET,
     a: createRpc(env.RPC_URLS_A),
     b: createRpc(env.RPC_URLS_B),
-    known: async (request) => ({
-      v4Pools: (request as Case).pools.map((pool): V4Pool => ({ ...pool, id: v4PoolId(pool) })),
-      locks: null,
-      percent: 100,
-    }),
+    known: async (request) => ({ v4Pools: pools.get(request) ?? [], locks: null, percent: 100 }),
     engines: { a: engineA(new URL(`file://${env.ENGINE_WORKER}`)), b: engineB(env.ENGINE_PROGRAM) },
     versions: { a: "", b: release.version, level: release.level as "rust" },
     log,
   };
   let passed = true;
   for (const request of cases) {
+    pools.set(request, request.pools?.map((pool) => ({ ...pool, id: v4PoolId(pool) })) ?? (await search(request)));
     const started = performance.now();
     try {
       const { check, data, meta, snapshot, snapshotFile } = await makeReport(options, request);
@@ -80,4 +78,13 @@ export async function tryReports([file]: readonly string[]): Promise<boolean> {
     }
   }
   return passed;
+
+  async function search({ token, quote }: Case): Promise<readonly V4Pool[]> {
+    const started = performance.now();
+    const reader = new LogReader(env.RPC_URLS_A, { startRange: 10_000_000n, maxRange: 10_000_000n });
+    const head = await options.a.getBlockNumber();
+    const found = await findV4Pools(reader, MAINNET, token, quote, head, AbortSignal.timeout(300_000));
+    console.log(`${found.length} v4 pools found in ${Math.round(performance.now() - started)} ms`);
+    return found;
+  }
 }

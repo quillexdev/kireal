@@ -26,6 +26,7 @@ const ORDER = [
   "feeToken",
   "noReturnToken",
   "deployer",
+  "multicall",
 ] as const;
 export type InfraName = (typeof ORDER)[number];
 
@@ -68,6 +69,7 @@ export function infraSteps(contractsDir: string, owner: Address, weth: Address):
     feeToken: () => build("FeeToken"),
     noReturnToken: () => build("NoReturnToken"),
     deployer: () => build("Create2Deployer"),
+    multicall: () => build("UniswapInterfaceMulticall"),
   };
   const created = ORDER.map((name, nonce) => ({ nonce, name, address: at(name), to: null, data: data[name]() }));
   const deployer = at("deployer");
