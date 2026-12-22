@@ -97,3 +97,6 @@ export function checkOf(report: Report): CheckView {
       return { tone: "muted", text: "Couldn't be checked. The node no longer has this block." };
   }
 }
+
+/** What the second engine is written in. */
+export const ENGINE_NAME = { rust: "Rust", "rattle-safe": "Rattle", "rattle-proved": "Rattle" } as const;

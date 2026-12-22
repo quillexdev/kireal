@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/site/page-link";
 import { CheckIcon, CrossIcon } from "@/components/ui/icons";
 import { ErrorState } from "@/components/ui/states";
 import { type StepLine, StepProgress } from "@/components/ui/steps";
@@ -58,9 +58,9 @@ function Outcome({
       <HashCompare published={report.hash} computed={state.computed} />
       <p className="mt-3 text-15">
         {isMatch ? (
-          <Link href={`/verify?report=${report.hash}`} className="link inline-flex min-h-11 items-center">
+          <PageLink href={`/verify?report=${report.hash}`} className="link inline-flex min-h-11 items-center">
             Check the inputs too
-          </Link>
+          </PageLink>
         ) : (
           <a
             href={`${site.repoUrl}/issues/new?title=${encodeURIComponent(`Report ${report.hash} doesn't match`)}`}

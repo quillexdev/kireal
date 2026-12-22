@@ -11,7 +11,7 @@ import { Facts } from "@/components/ui/section";
 import { getSnapshot, type Report } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { bytesText, countText, dayText, momentText, plural } from "@/lib/format";
-import { checkOf } from "@/lib/report";
+import { checkOf, ENGINE_NAME } from "@/lib/report";
 import { explorer, site } from "@/lib/site";
 import { CheckTag } from "./check-tag";
 import { RecomputePanel } from "./recompute";
@@ -22,8 +22,6 @@ const Anchor = dynamic(() => import("@/components/wallet/anchor").then((module) 
   ssr: false,
   loading: () => <p className="text-15 text-muted">Loading</p>,
 });
-
-const LEVEL = { rust: "Rust", "rattle-safe": "Rattle", "rattle-proved": "Rattle" } as const;
 
 function save(bytes: Uint8Array<ArrayBuffer>, name: string): void {
   const url = URL.createObjectURL(new Blob([bytes], { type: "text/plain" }));
@@ -70,7 +68,7 @@ export function About({ report, recompute, onRecompute }: AboutProps) {
           ],
           ["Time", momentText(blockTime)],
           ["Sources", sources === 2 ? "Read from two sources" : "Read from one source"],
-          ["Engines", `TypeScript ${engines.a} and ${LEVEL[engines.level]} ${engines.b}, with the same result`],
+          ["Engines", `TypeScript ${engines.a} and ${ENGINE_NAME[engines.level]} ${engines.b}, with the same result`],
           ["Chain check", <CheckTag key="check" {...checkOf(report)} />],
           ["Report hash", <AddressHash key="hash" value={hash} what="report hash" />],
           [

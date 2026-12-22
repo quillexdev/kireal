@@ -1,6 +1,6 @@
 import type { MDXComponents } from "mdx/types";
-import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { PageLink } from "@/components/site/page-link";
 import { CodeBlock } from "@/components/ui/code";
 
 /** The ID of a heading, so that other pages can point at it. */
@@ -37,9 +37,9 @@ const components: MDXComponents = {
   a: ({ href = "", children }: ComponentProps<"a">) =>
     href.startsWith("/") || href.startsWith("#") ? (
       // The links of a text are checked by a test, because MDX doesn't know the routes.
-      <Link href={href as "/"} className="link">
+      <PageLink href={href as "/"} className="link">
         {children}
-      </Link>
+      </PageLink>
     ) : (
       <a href={href} target="_blank" rel="noreferrer" className="link">
         {children}

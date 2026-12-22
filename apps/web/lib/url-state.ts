@@ -2,19 +2,49 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 
+/** Safari refuses more than 100 changes of the URL in 30 seconds, so it only changes when somebody stops typing. */
+const PAUSE_MS = 400;
+
 const listeners = new Set<() => void>();
+/** What will stand after # as soon as the pause is over. Null while the URL is up to date. */
+let waiting: string | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function write() {
+  clearTimeout(timer);
+  if (waiting === null) return;
+  const { pathname, search } = window.location;
+  // This doesn't add a step to the history, so Back leaves the page.
+  window.history.replaceState(window.history.state, "", waiting ? `#${waiting}` : pathname + search);
+  waiting = null;
+}
+/** Somebody followed a link or edited the URL, which counts more than what was typed before. */
+function forget() {
+  clearTimeout(timer);
+  waiting = null;
+  for (const notify of listeners) notify();
+}
+
 function subscribe(listener: () => void): () => void {
+  if (listeners.size === 0) {
+    window.addEventListener("hashchange", forget);
+    window.addEventListener("pagehide", write);
+  }
   listeners.add(listener);
-  window.addEventListener("hashchange", listener);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("hashchange", listener);
+    if (listeners.size > 0) return;
+    window.removeEventListener("hashchange", forget);
+    window.removeEventListener("pagehide", write);
+    // The next page has a URL of its own.
+    clearTimeout(timer);
+    waiting = null;
   };
 }
 
 /** Text that fits into a URL without escapes. */
 export const pack = (text: string) =>
-  btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+  btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
@@ -27,6 +57,10 @@ export function unpack(packed: string): string {
   }
 }
 
+/** The part of a URL after #. Empty values are left out. */
+export const hashOf = (values: Readonly<Record<string, string>>) =>
+  new URLSearchParams(Object.entries(values).filter(([, value]) => value !== "")).toString();
+
 /**
  * What somebody typed, kept in the part of the URL after #. A link carries all of it, and no server ever sees it. Null
  * while the server renders, because it can't know.
@@ -34,19 +68,14 @@ export function unpack(packed: string): string {
 export function useUrlState(): [URLSearchParams | null, (values: Readonly<Record<string, string>>) => void] {
   const hash = useSyncExternalStore(
     subscribe,
-    () => window.location.hash,
+    () => waiting ?? window.location.hash.slice(1),
     () => null,
   );
-  const values = useMemo(() => (hash === null ? null : new URLSearchParams(hash.slice(1))), [hash]);
+  const values = useMemo(() => (hash === null ? null : new URLSearchParams(hash)), [hash]);
   const set = (next: Readonly<Record<string, string>>) => {
-    const given = Object.entries(next).filter(([, value]) => value !== "");
-    const text = new URLSearchParams(given).toString();
-    // This doesn't add a step to the history, so Back leaves the page.
-    window.history.replaceState(
-      window.history.state,
-      "",
-      text ? `#${text}` : window.location.pathname + window.location.search,
-    );
+    waiting = hashOf(next);
+    clearTimeout(timer);
+    timer = setTimeout(write, PAUSE_MS);
     for (const notify of listeners) notify();
   };
   return [values, set];

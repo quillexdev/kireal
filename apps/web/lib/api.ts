@@ -17,6 +17,8 @@ export interface Config {
   readonly contractsReady: boolean;
   /** People may create locks and anchors. */
   readonly locksOpen: boolean;
+  /** When that began, in Unix seconds. Null while it isn't so, or if nobody wrote it down. */
+  readonly locksOpenSince: number | null;
   readonly siteOpen: boolean;
   readonly quotes: readonly { readonly asset: Asset; readonly address: Address; readonly decimals: number }[];
   readonly version: string;

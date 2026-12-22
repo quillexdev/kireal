@@ -1,11 +1,11 @@
 import type { Route } from "next";
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { AddressChip } from "@/components/ui/address";
 import { earlyConfig } from "@/lib/server";
 import { site } from "@/lib/site";
 import { THEME_COOKIE, themeFrom } from "@/lib/theme";
 import { Mark } from "./logo";
+import { PageLink } from "./page-link";
 import { ThemeChoice } from "./theme-choice";
 
 const PAGES = [
@@ -31,17 +31,17 @@ export async function Footer() {
           <Mark className="size-6" />
           <nav aria-label="More" className="contents">
             {PAGES.map(([text, href]) => (
-              <Link key={href} href={href} className={LINK}>
+              <PageLink key={href} href={href} className={LINK}>
                 {text}
-              </Link>
+              </PageLink>
             ))}
             <a href={site.repoUrl} target="_blank" rel="noreferrer" className={LINK}>
               GitHub
             </a>
             {LEGAL.map(([text, href]) => (
-              <Link key={href} href={href} className={LINK}>
+              <PageLink key={href} href={href} className={LINK}>
                 {text}
-              </Link>
+              </PageLink>
             ))}
           </nav>
           <div className="w-full sm:ml-auto sm:w-auto">

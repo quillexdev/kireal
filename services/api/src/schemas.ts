@@ -98,6 +98,18 @@ export const reportSchema = z
     ),
     chainCheck,
     sources: z.union([z.literal(1), z.literal(2)]),
+    v4Pools: z
+      .array(
+        z.object({
+          id: hash,
+          currency0: address,
+          currency1: address,
+          fee: z.int(),
+          tickSpacing: z.int(),
+          hooks: address,
+        }),
+      )
+      .openapi({ description: "What identifies this report's v4 pools, for anyone who wants to read them again" }),
     skippedPools: z
       .array(z.object({ id: z.string(), reason: z.enum(SKIP_REASONS) }))
       .openapi({ description: "Pools that weren't used, at most 100 of them" }),

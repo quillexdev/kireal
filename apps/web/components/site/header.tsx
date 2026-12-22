@@ -2,9 +2,9 @@
 
 import type { Route } from "next";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Mark } from "./logo";
+import { PageLink } from "./page-link";
 import { TokenSearch } from "./token-search";
 
 const WalletButton = dynamic(() => import("@/components/wallet/button").then((module) => module.WalletButton), {
@@ -30,20 +30,20 @@ export function Header() {
         Skip to content
       </a>
       <div className="sheet flex flex-wrap items-center gap-x-6 py-2 md:flex-nowrap md:gap-x-8 md:py-3">
-        <Link href="/" className="flex min-h-11 items-center gap-2.5 font-semibold text-22 tracking-tight">
+        <PageLink href="/" className="flex min-h-11 items-center gap-2.5 font-semibold text-22 tracking-tight">
           <Mark />
           Kireal
-        </Link>
+        </PageLink>
         <nav aria-label="Main" className="-mr-2 ml-auto flex md:mr-0 md:ml-0">
           {PLACES.map(({ text, href, within }) => (
-            <Link
+            <PageLink
               key={text}
               href={href}
               aria-current={isWithin(within) ? "page" : undefined}
               className="flex min-h-11 items-center px-2 text-15 text-muted decoration-2 decoration-ink underline-offset-8 hover:text-ink aria-[current]:text-ink aria-[current]:underline sm:px-3"
             >
               {text}
-            </Link>
+            </PageLink>
           ))}
         </nav>
         {(path !== "/" || isWithin("/locks")) && (

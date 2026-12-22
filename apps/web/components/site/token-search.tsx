@@ -1,12 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { SearchIcon } from "@/components/ui/icons";
 import { getJson, type Page, paths, type TokenRef } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { shortHex } from "@/lib/format";
+import { VERIFY } from "./page-link";
 
 const PROMPT = "Paste a token address or search by symbol";
 const isAddress = (text: string) => /^0x[0-9a-f]{40}$/i.test(text);
@@ -23,6 +24,7 @@ function useSettled(value: string, ms: number): string {
 /** Finds a token by address, symbol or name. The large one is the main thing on the first page. */
 export function TokenSearch({ large = false }: { readonly large?: boolean }) {
   const router = useRouter();
+  const path = usePathname();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -45,7 +47,10 @@ export function TokenSearch({ large = false }: { readonly large?: boolean }) {
     setActive(-1);
     setText("");
     field.current?.blur();
-    router.push(`/t/${address.toLowerCase()}`);
+    const target = `/t/${address.toLowerCase()}` as const;
+    // See PageLink.
+    if (path === VERIFY) window.location.assign(target);
+    else router.push(target);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();

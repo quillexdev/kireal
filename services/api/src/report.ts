@@ -130,6 +130,7 @@ export async function describeReport(row: Row): Promise<Described> {
     }),
     chainCheck: row.chainCheck,
     sources: meta.sources,
+    v4Pools: meta.v4Pools as Report["v4Pools"],
     skippedPools: meta.skipped,
     skippedCount: Object.values(meta.skippedCounts).reduce((sum, n) => sum + (n ?? 0), 0),
     v2: meta.v2 && { pair: meta.v2.pair as Address, reserve: meta.v2.reserve },

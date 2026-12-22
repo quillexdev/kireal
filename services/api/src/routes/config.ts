@@ -23,6 +23,10 @@ const configSchema = z
     }),
     contractsReady: z.boolean().openapi({ description: "Kireal's three contracts exist at the addresses above." }),
     locksOpen: z.boolean().openapi({ description: "The website offers new locks and anchors." }),
+    locksOpenSince: z
+      .int()
+      .nullable()
+      .openapi({ description: "When that began, in Unix seconds. Null while it isn't so, or on a test network." }),
     siteOpen: z.boolean(),
     quotes: z.array(z.object({ asset: z.enum(["ETH", "USDG"]), address, decimals: z.int() })),
     sizes: z.array(z.int()).openapi({ description: "Sale sizes in basis points of the sellable supply." }),
@@ -47,7 +51,7 @@ export function configRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
       : { asset, address: chain.uniswap.usdg as string, decimals: 6 },
   );
   app.openapi(route, async (c) => {
-    const { siteOpen, locksOpen } = await settings();
+    const { siteOpen, locksOpen, locksOpenSince } = await settings();
     c.header("Cache-Control", "public, max-age=5");
     return c.json(
       {
@@ -57,6 +61,7 @@ export function configRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
         uniswap: { ...chain.uniswap },
         contractsReady: watch.ready,
         locksOpen: watch.ready && locksOpen,
+        locksOpenSince: watch.ready && locksOpen ? locksOpenSince : null,
         siteOpen,
         quotes,
         sizes: [...SIZES],

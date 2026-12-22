@@ -7,6 +7,8 @@ export interface Settings {
   readonly siteOpen: boolean;
   /** Whether people may create locks and anchors. It takes effect once the contracts exist. */
   readonly locksOpen: boolean;
+  /** Unix seconds. Null if `ops` hasn't written that down, which it only does in production. */
+  readonly locksOpenSince: number | null;
   /** Locks that Kireal made to test itself. Public lists leave them out. */
   readonly hiddenLocks: readonly bigint[];
 }
@@ -22,9 +24,11 @@ export function settingsReader(db: Database, env: string, ttlMs = 5_000): Settin
     const stored = new Map(rows.map((row) => [row.key, row.value]));
     const open = (key: string) => (stored.has(key) ? stored.get(key) === true : env !== "production");
     const hidden = stored.get("hidden_locks");
+    const openedAt = rows.find(({ key, value }) => key === "locks_open" && value === true)?.updatedAt;
     return {
       siteOpen: open("site_open"),
       locksOpen: open("locks_open"),
+      locksOpenSince: openedAt ? Math.floor(openedAt.getTime() / 1000) : null,
       hiddenLocks: Array.isArray(hidden) ? hidden.map(BigInt) : [],
     };
   });
