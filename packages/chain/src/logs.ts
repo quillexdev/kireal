@@ -36,7 +36,7 @@ interface Endpoint {
   raised: boolean;
   /** Answers since the ceiling last moved. */
   answers: number;
-  /** How many answers it takes before the ceiling is raised. A refusal doubles it. */
+  /** How many answers it takes before the ceiling is raised. It doubles when that was in vain. */
   patience: number;
   failures: number;
   restUntil: number;
@@ -127,11 +127,11 @@ export class LogReader {
         const asked = last - from + 1n;
         if (isEndpointTrouble(error) || asked === 1n) this.rest(endpoint);
         else {
+          if (endpoint.raised) endpoint.patience = Math.min(endpoint.patience * 2, PATIENCE.most);
           endpoint.range = asked / 2n;
           endpoint.ceiling = endpoint.range;
           endpoint.raised = false;
           endpoint.answers = 0;
-          endpoint.patience = Math.min(endpoint.patience * 2, PATIENCE.most);
         }
       }
     }
