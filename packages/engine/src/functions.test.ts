@@ -84,7 +84,7 @@ describe("single functions", () => {
     expect(answer(() => curveBuy({ ...start, x: 0n }, 1n))).toBe("BAD_CURVE");
     expect(answer(() => curveBuy({ ...start, feeBps: 10_001n }, 1n))).toBe("BAD_CURVE");
     expect(answer(() => curveBuy({ ...start, y: 0n }, 1n))).toBe("BAD_CURVE");
-    expect(answer(() => curveBuy(start, M))).toBe("OVERFLOW");
+    expect(answer(() => curveBuy({ ...start, feeBps: 0n }, M))).toBe("OVERFLOW");
     expect(answer(() => curveSell({ ...start, x0: 0n }, 1n))).toBe("BAD_CURVE");
     expect(answer(() => curveSell({ ...start, x0: E18 }, M))).toBe("OVERFLOW");
   });

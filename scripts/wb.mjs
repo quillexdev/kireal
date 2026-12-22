@@ -3,13 +3,21 @@
 //   node scripts/wb.mjs --at <ref> "<command>" ...
 //   node scripts/wb.mjs --detach "<command>" ...            prints JOB:<id>
 //   node scripts/wb.mjs status <job> | log <job> [lines] [n] | list | stop <job>
+//   node scripts/wb.mjs fix                                  formats HEAD there and applies the difference here
 // The full output goes to .run/wb/. The last lines and EXIT:<code> are printed.
 import { execFileSync, spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 
 const argv = process.argv.slice(2);
 let at = "", lines = 60;
 const pass = [];
+const fix = argv[0] === "fix";
+// It formats a copy, because the checkout is shared with other jobs.
+if (fix) argv.splice(0, 1, 'set -e; D=$(mktemp -d /work/fix-XXXXXX); trap "rm -rf $D" EXIT; T=$PWD; git archive HEAD | tar -x -C $D; ln -s $T/node_modules $D/node_modules; cd $D; git init -q; git add -A; '
+  + '(pnpm exec biome check --write --colors=off --max-diagnostics=40 . || true); '
+  + 'if [ -f contracts/foundry.toml ]; then (cd contracts && forge fmt src test script 2>&1 || true); fi; if [ -f engine/rust/Cargo.toml ]; then (cd engine/rust && cargo fmt 2>&1 || true); fi; '
+  + 'git diff --stat | tail -1; echo "PATCH:$(git diff --binary | gzip -9 | base64 -w0)"');
 while (argv.length) {
   const a = argv.shift();
   if (a === "--at") at = argv.shift();
@@ -36,7 +44,13 @@ child.stdout.pipe(log, { end: false });
 child.stderr.pipe(log, { end: false });
 child.on("close", () => {
   log.end(() => {
-    const text = readFileSync(file, "utf8").replace(/\r/g, "").trimEnd();
+    let text = readFileSync(file, "utf8").replace(/\r/g, "").replace(/\x1b\[[0-9;]*m/g, "").trimEnd();
+    const patch = fix ? /^PATCH:(\S+)$/m.exec(text) : null;
+    if (patch) {
+      const difference = gunzipSync(Buffer.from(patch[1], "base64"));
+      if (difference.length > 0) execFileSync("git", ["apply", "--whitespace=nowarn", "-"], { input: difference });
+      text = text.replace(patch[0], difference.length > 0 ? "Applied the difference here." : "Nothing to change.");
+    }
     const all = text.split("\n");
     const code = /^EXIT:(\d+)$/.exec(all.at(-1) ?? "");
     if (all.length > lines) console.log(`... ${all.length - lines} earlier lines in ${file}`);
