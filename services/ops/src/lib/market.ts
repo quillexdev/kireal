@@ -18,7 +18,8 @@ import { type Request, sendAll } from "./send.ts";
 import { testTokenAbi } from "./test-tokens.ts";
 import type { Wallet } from "./wallets.ts";
 
-const POOL_KEY = "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }";
+const POOL_KEY =
+  "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }";
 const deployerAbi = parseAbi(["function deploy(bytes32 salt, bytes code) returns (address at)"]);
 const wethAbi = parseAbi(["function deposit() payable"]);
 export const v3AdminAbi = parseAbi([

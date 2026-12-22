@@ -252,34 +252,41 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
       return describe(report);
     }),
 
-    test("R5", "four pools with different prices pay what real swaps pay, and more than any one of them", async (market) => {
-      const token = market.token({ supply: SUPPLY });
-      const plan = { token, positions: WIDE };
-      const pools = [
-        market.v3({ ...plan, ...MIDDLE, quoteToken: weth }),
-        market.v3({ ...plan, ...LOW, quoteToken: weth, dearer: 400 }),
-        market.v4({ ...plan, ...MIDDLE, quoteToken: ETH, dearer: -700 }),
-        market.v4({ ...plan, ...LOWEST, quoteToken: weth, dearer: 1_500 }),
-      ];
-      await market.build();
-      const report = await verified(token, "ETH", pools);
-      const block = BigInt(report.blockNumber);
-      let shared = 0;
-      for (const { bps, amount, engine } of report.sizes) {
-        for (const leg of engine.legs) {
-          const pool = pools.find(({ id }) => id === report.pools[leg.pool]?.id) as PoolRef;
-          const swapped = await trySwap(market, pool, BigInt(leg.sold), block);
-          equal(swapped, { sold: BigInt(leg.sold), out: BigInt(leg.out) }, `a real swap at ${bps} bps in ${pool.id}`);
+    test(
+      "R5",
+      "four pools with different prices pay what real swaps pay, and more than any one of them",
+      async (market) => {
+        const token = market.token({ supply: SUPPLY });
+        const plan = { token, positions: WIDE };
+        const pools = [
+          market.v3({ ...plan, ...MIDDLE, quoteToken: weth }),
+          market.v3({ ...plan, ...LOW, quoteToken: weth, dearer: 400 }),
+          market.v4({ ...plan, ...MIDDLE, quoteToken: ETH, dearer: -700 }),
+          market.v4({ ...plan, ...LOWEST, quoteToken: weth, dearer: 1_500 }),
+        ];
+        await market.build();
+        const report = await verified(token, "ETH", pools);
+        const block = BigInt(report.blockNumber);
+        let shared = 0;
+        for (const { bps, amount, engine } of report.sizes) {
+          for (const leg of engine.legs) {
+            const pool = pools.find(({ id }) => id === report.pools[leg.pool]?.id) as PoolRef;
+            const swapped = await trySwap(market, pool, BigInt(leg.sold), block);
+            equal(swapped, { sold: BigInt(leg.sold), out: BigInt(leg.out) }, `a real swap at ${bps} bps in ${pool.id}`);
+          }
+          if (engine.legs.length > 1) shared++;
+          for (const pool of pools) {
+            const alone = await trySwap(market, pool, BigInt(amount), block);
+            ensure(
+              BigInt(engine.out) >= alone.out,
+              `At ${bps} bps, ${pool.id} alone pays ${alone.out}, the route ${engine.out}`,
+            );
+          }
         }
-        if (engine.legs.length > 1) shared++;
-        for (const pool of pools) {
-          const alone = await trySwap(market, pool, BigInt(amount), block);
-          ensure(BigInt(engine.out) >= alone.out, `At ${bps} bps, ${pool.id} alone pays ${alone.out}, the route ${engine.out}`);
-        }
-      }
-      ensure(shared >= 4, `Only ${shared} sales were shared between pools`);
-      return `${shared} of 8 sales are shared. ${describe(report)}`;
-    }),
+        ensure(shared >= 4, `Only ${shared} sales were shared between pools`);
+        return `${shared} of 8 sales are shared. ${describe(report)}`;
+      },
+    ),
 
     test("R6", "real swaps along the route pay exactly what the report says", async (market) => {
       const token = market.token({ supply: SUPPLY });
@@ -364,7 +371,8 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
         for (const { bps, amount, quotes, best, engine } of report.sizes) {
           const paid = await quote(pool, BigInt(amount), block);
           equal(quotes, paid === null ? [] : [{ pool: 0, out: String(paid) }], `the quote at ${bps} bps`);
-          const wanted = paid !== null && paid > BigInt(engine.out) ? "hook" : engine.legs.length > 0 ? "engine" : "none";
+          const wanted =
+            paid !== null && paid > BigInt(engine.out) ? "hook" : engine.legs.length > 0 ? "engine" : "none";
           equal(best.source, wanted, `where the best price at ${bps} bps comes from`);
           if (paid !== null) equal((await trySwap(market, pool, BigInt(amount), block)).out, paid, "a real swap");
         }
@@ -395,7 +403,12 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
       const token = market.token({ supply: SUPPLY });
       const pools = [
         market.v3({ token, quoteToken: weth, ...MIDDLE, positions: WIDE }),
-        market.v4({ token, quoteToken: usdg, ...MIDDLE, positions: [{ from: -6_000, to: -600, tokens: SUPPLY / 20n }] }),
+        market.v4({
+          token,
+          quoteToken: usdg,
+          ...MIDDLE,
+          positions: [{ from: -6_000, to: -600, tokens: SUPPLY / 20n }],
+        }),
       ];
       market.transfer(token, DEAD, SUPPLY / 10n);
       await market.build();
@@ -453,7 +466,11 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
       const [inEther, inDollars] = [await verified(token, "ETH", [ether]), await verified(token, "USDG", dollars)];
       equal(idsOf(inEther.pools), [ether.id], "pools of the ETH report");
       equal(idsOf(inDollars.pools), idsOf(dollars), "pools of the USDG report");
-      equal([inEther.quote, inDollars.quote].map(({ decimals }) => decimals), [18, 6], "decimals");
+      equal(
+        [inEther.quote, inDollars.quote].map(({ decimals }) => decimals),
+        [18, 6],
+        "decimals",
+      );
       equal(inEther.sellable, inDollars.sellable, "sellable in both");
       return `${describe(inEther)}; ${describe(inDollars)}`;
     }),
@@ -477,48 +494,53 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
       return describe(report);
     }),
 
-    test("R14", "what isn't a token, has odd decimals, no pool or nothing to sell gets the right answer", async (market) => {
-      const { wallet } = market;
-      const odd = market.token({ supply: SUPPLY, decimals: 40 });
-      const lonely = market.token({ supply: SUPPLY });
-      const stuck = market.token({ supply: SUPPLY });
-      market.v3({ token: stuck, quoteToken: weth, ...MIDDLE, positions: WIDE });
-      await market.build();
-      const left = await balanceOf(client, stuck, wallet.account.address);
-      await approve(client, wallet, stuck, contracts.locks, left);
-      const now = await clock.now();
-      const beneficiary = wallet.account.address.toLowerCase() as Address;
-      const waiting = { start: now, cliff: now + 86_400n, duration: 86_400n, transferable: false };
-      await createLocks(client, wallet, contracts.locks, stuck, [{ ...waiting, amount: left, beneficiary }]);
-      const refusal = async (token: string) => {
-        const error = await api.report(token as Address, "ETH").catch((error: unknown) => error);
-        if (!(error instanceof Refused)) throw new Error(`${token} got ${error instanceof Error ? error : "a report"}`);
-        return error.code;
-      };
-      const answers = {
-        nothing: await refusal(RANDOM_ACCOUNT),
-        contract: await refusal(poolManager),
-        odd: await refusal(odd),
-        lonely: await refusal(lonely),
-        stuck: await refusal(stuck),
-        nonsense: await refusal("0x1234"),
-        weth: await refusal(weth),
-      };
-      equal(
-        answers as Record<string, string>,
-        {
-          nothing: "TOKEN_NOT_FOUND",
-          contract: "NOT_ERC20",
-          odd: "BAD_DECIMALS",
-          lonely: "NO_POOLS",
-          stuck: "NOTHING_SELLABLE",
-          nonsense: "BAD_REQUEST",
-          weth: "NO_POOLS",
-        },
-        "answers",
-      );
-      return Object.values(answers).join(", ");
-    }),
+    test(
+      "R14",
+      "what isn't a token, has odd decimals, no pool or nothing to sell gets the right answer",
+      async (market) => {
+        const { wallet } = market;
+        const odd = market.token({ supply: SUPPLY, decimals: 40 });
+        const lonely = market.token({ supply: SUPPLY });
+        const stuck = market.token({ supply: SUPPLY });
+        market.v3({ token: stuck, quoteToken: weth, ...MIDDLE, positions: WIDE });
+        await market.build();
+        const left = await balanceOf(client, stuck, wallet.account.address);
+        await approve(client, wallet, stuck, contracts.locks, left);
+        const now = await clock.now();
+        const beneficiary = wallet.account.address.toLowerCase() as Address;
+        const waiting = { start: now, cliff: now + 86_400n, duration: 86_400n, transferable: false };
+        await createLocks(client, wallet, contracts.locks, stuck, [{ ...waiting, amount: left, beneficiary }]);
+        const refusal = async (token: string) => {
+          const error = await api.report(token as Address, "ETH").catch((error: unknown) => error);
+          if (!(error instanceof Refused))
+            throw new Error(`${token} got ${error instanceof Error ? error : "a report"}`);
+          return error.code;
+        };
+        const answers = {
+          nothing: await refusal(RANDOM_ACCOUNT),
+          contract: await refusal(poolManager),
+          odd: await refusal(odd),
+          lonely: await refusal(lonely),
+          stuck: await refusal(stuck),
+          nonsense: await refusal("0x1234"),
+          weth: await refusal(weth),
+        };
+        equal(
+          answers as Record<string, string>,
+          {
+            nothing: "TOKEN_NOT_FOUND",
+            contract: "NOT_ERC20",
+            odd: "BAD_DECIMALS",
+            lonely: "NO_POOLS",
+            stuck: "NOTHING_SELLABLE",
+            nonsense: "BAD_REQUEST",
+            weth: "NO_POOLS",
+          },
+          "answers",
+        );
+        return Object.values(answers).join(", ");
+      },
+    ),
 
     test("R15", "pools whose last swap ended exactly on an active tick", async (market) => {
       const ahead = { from: 600, to: 1_200, quote: E / 4n };
