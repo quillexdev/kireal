@@ -13,13 +13,20 @@ interface IToken {
     function mint(address to, uint256 amount) external;
 }
 
-/// @dev An account that answers every token callback with an attack on the locks.
+/// @dev An account that answers token callbacks with an attack on the locks. The handler arms it while a call to the locks
+///      is running, because every attack has to fail then.
 contract Attacker is ITokenHooks {
     KirealLocks private immutable _locks;
+    bool private _armed;
+    uint256 public attacks;
 
     constructor(KirealLocks locks_, CallbackToken token) {
         _locks = locks_;
         token.setCalls(true);
+    }
+
+    function arm(bool armed) external {
+        _armed = armed;
     }
 
     function beforeSend(address, address, uint256) external {
@@ -31,10 +38,12 @@ contract Attacker is ITokenHooks {
     }
 
     function _attack() private {
+        if (!_armed) return;
         uint256 newest = _locks.lockCount();
         for (uint256 id = newest; id > 0 && id + 3 > newest; --id) {
             (bool ok, bytes memory answer) = address(_locks).call(abi.encodeCall(_locks.release, (id)));
             require(!ok && bytes4(answer) == ReentrancyGuard.ReentrancyGuardReentrantCall.selector, "reentered");
+            ++attacks;
         }
     }
 }
@@ -42,6 +51,7 @@ contract Attacker is ITokenHooks {
 /// @dev Performs random but meaningful actions and keeps its own books, which the invariants compare with the contract.
 contract LocksHandler is Test {
     KirealLocks public immutable locks;
+    Attacker public immutable attacker;
     IToken[] public tokens;
     address[] public actors;
 
@@ -61,7 +71,14 @@ contract LocksHandler is Test {
         for (uint256 i; i < 4; ++i) {
             actors.push(makeAddr(string.concat("actor", vm.toString(i))));
         }
-        actors.push(address(new Attacker(locks_, callback)));
+        attacker = new Attacker(locks_, callback);
+        actors.push(address(attacker));
+    }
+
+    modifier underAttack() {
+        attacker.arm(true);
+        _;
+        attacker.arm(false);
     }
 
     function tokenCount() external view returns (uint256) {
@@ -95,6 +112,7 @@ contract LocksHandler is Test {
         vm.startPrank(creator);
         token.approve(address(locks), sum);
         uint256 before = token.balanceOf(address(locks));
+        attacker.arm(true);
         try locks.create(address(token), list) {
             assertEq(token.balanceOf(address(locks)), before + sum);
             deposited[address(token)] += sum;
@@ -106,10 +124,11 @@ contract LocksHandler is Test {
             assertEq(token.balanceOf(address(locks)), before);
             ++calls["create refused"];
         }
+        attacker.arm(false);
         vm.stopPrank();
     }
 
-    function release(uint256 idSeed, uint256 actorSeed) external {
+    function release(uint256 idSeed, uint256 actorSeed) external underAttack {
         if (locks.lockCount() == 0) return;
         uint256 id = bound(idSeed, 1, locks.lockCount());
         KirealLocks.Lock memory l = locks.getLock(id);
@@ -128,7 +147,7 @@ contract LocksHandler is Test {
         }
     }
 
-    function releaseMany(uint256 idSeed, uint256 count) external {
+    function releaseMany(uint256 idSeed, uint256 count) external underAttack {
         if (locks.lockCount() == 0) return;
         uint256[] memory ids = new uint256[](bound(count, 1, 8));
         for (uint256 i; i < ids.length; ++i) {
@@ -218,7 +237,9 @@ contract KirealLocksInvariantTest is Test {
         targetSelector(FuzzSelector(address(handler), selectors));
     }
 
-    /// @dev I1, I2, I3 and the part of I6 that every call shares, for all tokens and locks.
+    /// @dev I1, I2, I3 and the part of I6 that every call shares, for all tokens and locks. The handler checks I4 and the
+    ///      rest of I6, so none of its calls may fail.
+    /// forge-config: default.invariant.fail-on-revert = true
     function invariant_theBooksBalance() public view {
         uint256 count = locks.lockCount();
         uint256[] memory owed = new uint256[](handler.tokenCount());

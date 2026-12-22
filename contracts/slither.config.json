@@ -1,0 +1,4 @@
+{
+  "filter_paths": "deps/|lib/|test/|script/",
+  "foundry_out_directory": "out"
+}
