@@ -125,13 +125,7 @@ export function FaceAndContent({
 
       <g clipPath={`url(#${id}-drawn)`}>
         <rect width="100%" height="100%" fill="none" />
-        <svg
-          aria-hidden="true"
-          viewBox={`0 0 ${FIELD} ${FIELD}`}
-          preserveAspectRatio="none"
-          width="100%"
-          height="100%"
-        >
+        <svg aria-hidden="true" viewBox={`0 0 ${FIELD} ${FIELD}`} preserveAspectRatio="none" width="100%" height="100%">
           <path d={path} className="fill-streak" />
         </svg>
         <g clipPath={`url(#${id}-streak)`}>

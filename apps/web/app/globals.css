@@ -216,23 +216,15 @@
     height: 0.75rem;
     background:
       linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - var(--thumb)) 1.5px no-repeat,
-      repeating-linear-gradient(
-          to right,
-          var(--line-strong) 0 1.5px,
-          transparent 1.5px calc((100% - 1.5px) / 7)
-        )
-        center / calc(100% - var(--thumb) + 1.5px) 100% no-repeat;
+      repeating-linear-gradient(to right, var(--line-strong) 0 1.5px, transparent 1.5px calc((100% - 1.5px) / 7)) center
+      / calc(100% - var(--thumb) + 1.5px) 100% no-repeat;
   }
   &::-moz-range-track {
     height: 0.75rem;
     background:
       linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - var(--thumb)) 1.5px no-repeat,
-      repeating-linear-gradient(
-          to right,
-          var(--line-strong) 0 1.5px,
-          transparent 1.5px calc((100% - 1.5px) / 7)
-        )
-        center / calc(100% - var(--thumb) + 1.5px) 100% no-repeat;
+      repeating-linear-gradient(to right, var(--line-strong) 0 1.5px, transparent 1.5px calc((100% - 1.5px) / 7)) center
+      / calc(100% - var(--thumb) + 1.5px) 100% no-repeat;
   }
   &::-webkit-slider-thumb {
     appearance: none;
