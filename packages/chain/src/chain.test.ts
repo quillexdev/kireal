@@ -6,16 +6,16 @@ import { hasQuoteAsset, v4PoolId } from "./pools-v4.ts";
 
 describe("v4 pools", () => {
   it("have the ID that PoolManager gives them", () => {
-    // The first pool on Robinhood Chain: ETH and USDG, block 9,070 onwards. See services/indexer for the live check.
+    // The first v4 pool on Robinhood Chain, from the event in block 9,505.
     const key = {
-      currency0: ETH,
-      currency1: MAINNET.uniswap.usdg as Address,
-      fee: 500,
-      tickSpacing: 10,
+      currency0: MAINNET.uniswap.weth,
+      currency1: "0x42bcdf8d4116545d04dd5b76f48b614450f18b1b",
+      fee: 3000,
+      tickSpacing: 60,
       hooks: ETH,
-    };
-    expect(v4PoolId(key)).toMatch(/^0x[0-9a-f]{64}$/);
-    expect(v4PoolId({ ...key, fee: 3000 })).not.toBe(v4PoolId(key));
+    } as const;
+    expect(v4PoolId(key)).toBe("0xdb2c20421239d46bb30a7a73029b7f9b7f166489bfb972057d33cbd7249413a5");
+    expect(v4PoolId({ ...key, tickSpacing: -60 })).not.toBe(v4PoolId(key));
   });
 
   it("matter only if they can sell something for ETH, WETH or USDG", () => {

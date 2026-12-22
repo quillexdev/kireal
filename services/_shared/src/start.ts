@@ -28,9 +28,11 @@ export async function start<T extends z.ZodRawShape>(
   const log = createLog({ service, env: APP_ENV, commit: APP_COMMIT, level: LOG_LEVEL });
   const life = createLife(log);
   log.info("starting");
-  await run({ env, log, life }).catch((error) => {
-    if (!life.signal.aborted) return life.stop("the service failed", error);
-  });
+  try {
+    await run({ env, log, life });
+  } catch (error) {
+    if (!life.signal.aborted) await life.stop("the service failed", error);
+  }
 }
 
 /** An RPC of another network would give answers that look right, so this is checked before anything else. */

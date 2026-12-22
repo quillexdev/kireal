@@ -56,13 +56,13 @@ class FakeChain {
     this.mine(1);
   }
 
-  mine(count: number, carried: readonly Event[] = []) {
+  mine(count: number, carried: readonly (readonly Event[])[] = []) {
     const waiting = [...carried];
     for (let i = 0; i < count; i++) {
       const number = BigInt(this.blocks.length);
       const events: Event[] = [];
       if (number >= this.deployed) {
-        while (waiting.length > 0 && this.random(2)) events.push(waiting.shift() as Event);
+        while (waiting.length > 0 && this.random(2)) events.push(...(waiting.shift() as Event[]));
         for (let n = this.random(3); n > 0; n--) events.push(...this.act());
       }
       const hash = keccak256(toHex(`block ${number} ${this.count++}`));
@@ -72,9 +72,13 @@ class FakeChain {
   /** Replaces the newest blocks. Their transactions may come back in other blocks, in the same order. */
   replace(depth: number) {
     const removed = this.blocks.splice(this.blocks.length - Math.min(depth, this.blocks.length - 1 - this.safe));
-    const events = removed.flatMap((b) => b.events);
+    const transactions = new Map<Hex, Event[]>();
+    for (const event of removed.flatMap((b) => b.events)) {
+      const { transactionHash } = event;
+      transactions.set(transactionHash, [...(transactions.get(transactionHash) ?? []), event]);
+    }
     // Later transactions can depend on earlier ones, so only the last ones get lost.
-    this.mine(removed.length + this.random(3), events.slice(0, this.random(events.length + 1)));
+    this.mine(removed.length + this.random(3), [...transactions.values()].slice(0, this.random(transactions.size + 1)));
   }
 
   private state() {
