@@ -27,10 +27,18 @@ export const feeText = (pips: number) => `${pips / 10_000}%`;
 
 export const shortHex = (hex: string) => (hex.length > 13 ? `${hex.slice(0, 6)}…${hex.slice(-4)}` : hex);
 
-/** A price that comes as an exact decimal string, with at most six significant digits. */
+/**
+ * A price that comes as an exact decimal string with 18 places. Tokens often cost a tiny part of an ETH, so small prices
+ * are written out with four significant digits.
+ */
 export function priceText(decimal: string): string {
   const [whole = "0", fraction = ""] = decimal.split(".");
-  return formatAmount(BigInt(whole + fraction.padEnd(18, "0").slice(0, 18)), 18);
+  const places = fraction.padEnd(18, "0").slice(0, 18);
+  const value = BigInt(whole + places);
+  if (value >= 10n ** 12n) return formatAmount(value, 18);
+  if (value === 0n) return `<0.${"0".repeat(17)}1`;
+  const zeros = places.length - String(value).length;
+  return `0.${places.slice(0, zeros + 4).replace(/0+$/, "")}`;
 }
 
 const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options });

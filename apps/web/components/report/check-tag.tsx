@@ -12,8 +12,8 @@ const LOOKS = {
 export function CheckTag({ tone, text }: CheckView) {
   const { Icon, color } = LOOKS[tone];
   return (
-    <span className={`inline-flex items-start gap-1.5 ${color}`}>
-      <Icon className="mt-px size-5 shrink-0" />
+    <span className={`inline-flex items-baseline gap-1.5 ${color}`}>
+      <Icon className="size-5 shrink-0 translate-y-1" />
       <span>{text}</span>
     </span>
   );

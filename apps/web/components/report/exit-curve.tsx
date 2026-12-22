@@ -24,15 +24,18 @@ export function ExitCurve({ report, index, onPick }: ExitCurveProps) {
   const at = ({ bps }: Pick<SizeView, "bps">) => Math.sqrt(bps / 10_000);
   const quoted = sizes.filter((size): size is SizeView & { exit: bigint } => size.exit !== null);
   const whole = sizes.at(-1) as SizeView;
-  const isAbove = (quoted.at(-1)?.exit ?? 0n) > whole.face;
+  const last = quoted.at(-1);
+  // The names stand where nothing else is: between the two lines, or above a line that is close to the axis.
+  const isAbove = (last?.exit ?? 0n) > whole.face;
+  const isLow = share(last?.exit ?? 0n, top) < 0.2;
   // The face value is a curve on this scale, so it needs more points than there are sizes.
   const face = Array.from({ length: 41 }, (_, i) => ({ x: i / 40, y: share(whole.face, top) * (i / 40) ** 2 }));
   const lines: Line[] = [
     { name: `Face value ${amountText(whole.face, quote)}`, tone: "ink", side: isAbove ? "below" : "above", points: face },
     {
-      name: quoted.at(-1) ? `Exit value ${amountText((quoted.at(-1) as SizeView & { exit: bigint }).exit, quote)}` : "Exit value",
+      name: last ? `Exit value ${amountText(last.exit, quote)}` : "Exit value",
       tone: "streak",
-      side: isAbove ? "above" : "below",
+      side: isAbove || isLow ? "above" : "below",
       dots: true,
       points: quoted.map((size) => ({ x: at(size), y: share(size.exit, top) })),
     },

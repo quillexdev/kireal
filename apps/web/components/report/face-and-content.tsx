@@ -124,7 +124,8 @@ export function FaceAndContent({ hash, share, face, exit, label, progress = null
         </text>
       )}
       <text x="100%" y="0" textAnchor="end" dominantBaseline="middle" transform={`translate(${-GAP} 0)`} className="fill-ink stroke-bg font-medium text-15 [paint-order:stroke] [stroke-linejoin:round] [stroke-width:12] sm:text-17">
-        Face value{face ? ` ${face}` : ""}
+        {/* One piece of text, or the halo of its second half would cover the end of the first. */}
+        {face ? `Face value ${face}` : "Face value"}
       </text>
     </svg>
   );

@@ -1,5 +1,6 @@
 import { AddressChip } from "@/components/ui/address";
 import { Amount } from "@/components/ui/amount";
+import { CopyButton } from "@/components/ui/copy";
 import { Notice } from "@/components/ui/states";
 import { DataTable } from "@/components/ui/table";
 import type { Report } from "@/lib/api";
@@ -14,8 +15,11 @@ const PoolName = ({ kind, id }: { readonly kind: "v3" | "v4"; readonly id: strin
     {kind === "v3" ? (
       <AddressChip value={id} what="pool" />
     ) : (
-      <span className="font-mono text-[0.92em]" title={id}>
-        {shortHex(id)}
+      <span className="inline-flex items-center">
+        <span className="font-mono text-[0.92em]" title={id}>
+          {shortHex(id)}
+        </span>
+        <CopyButton text={id} what="pool ID" />
       </span>
     )}
   </span>

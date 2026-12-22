@@ -33,12 +33,14 @@ export function ReportPage({ hash, initial }: { readonly hash: string; readonly 
         <p className="text-15 text-muted">
           <AddressChip value={token.address} what="token address" place="token" />
         </p>
-        <p className="mt-4 border-line-strong border-l-2 py-1 pl-4 text-15">
-          This is a snapshot from block {countText(Number(blockNumber))}, {momentText(blockTime)}.{" "}
-          <Link href={`/t/${token.address}`} className="link inline-block py-2">
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 border-line-strong border-l-2 pl-4 text-15">
+          <p className="py-1.5">
+            This is a snapshot from block {countText(Number(blockNumber))}, {momentText(blockTime)}.
+          </p>
+          <Link href={`/t/${token.address}`} className="link inline-flex min-h-11 items-center">
             See the latest
           </Link>
-        </p>
+        </div>
       </div>
       <div className="mt-8 sm:mt-10">
         <ReportSheet report={report} />
