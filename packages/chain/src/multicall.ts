@@ -75,15 +75,27 @@ export function mapped<T, U>(call: Call<T>, convert: (value: T) => U): Call<U> {
 /** What one report may use, over all of its sources (docs/02 section 7). */
 export class RequestBudget {
   used = 0;
+  private closed = false;
 
   constructor(
     readonly limit = 400,
     /** When the report has to be finished, in the time of `Date.now()`. */
     readonly deadline = Number.POSITIVE_INFINITY,
+    private readonly whole: RequestBudget | null = null,
   ) {}
 
+  /** For work that may have to end earlier. What it uses counts here too. */
+  part(): RequestBudget {
+    return new RequestBudget(this.limit, this.deadline, this);
+  }
+  /** Allows no more requests. */
+  close(): void {
+    this.closed = true;
+  }
+
   spend(): void {
-    if (Date.now() > this.deadline) throw new KirealError("REPORT_TIMEOUT");
+    if (this.closed || Date.now() > this.deadline) throw new KirealError("REPORT_TIMEOUT");
+    this.whole?.spend();
     this.used++;
     if (this.used > this.limit) throw new KirealError("TOO_MANY_CALLS", { limit: this.limit });
   }
@@ -113,13 +125,14 @@ export class BlockReader {
     });
   }
 
-  /** For contracts that always answer. If one doesn't, something is wrong with it or with the source. */
+  /** For contracts that always answer. If one doesn't, something is wrong with the source. */
   async all<T>(calls: readonly Call<T>[]): Promise<T[]> {
     const answers = await this.settle(calls);
     return answers.map((answer, i) => {
       if (answer.ok) return answer.value;
       const { to, data } = calls[i] as Call<T>;
-      throw new Error(`${to} refused ${data.slice(0, 10)} at block ${this.block}: ${answer.reason.slice(0, 200)}`);
+      const detail = { contract: to, refused: data.slice(0, 10), reason: answer.reason.slice(0, 200) };
+      throw new KirealError("UPSTREAM_UNAVAILABLE", { ...detail, block: String(this.block) });
     });
   }
 

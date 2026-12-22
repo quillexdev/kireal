@@ -31,8 +31,8 @@ const OPTIONS = {
   heartbeatSeconds: HEARTBEAT_SECONDS,
   expireInSeconds: 120,
   retryLimit: 2,
-  // A request that nobody picked up within ten minutes isn't wanted any more.
-  retentionSeconds: 600,
+  // Requests wait for a reporter that is down. After a day, nobody waits for them any more.
+  retentionSeconds: 86_400,
   deleteAfterSeconds: 86_400,
 } as const;
 

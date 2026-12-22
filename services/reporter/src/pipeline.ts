@@ -72,12 +72,14 @@ export class EnginesDisagree extends KirealError {
     a: string,
     b: string,
   ) {
-    super("ENGINES_DISAGREE", { a, b });
+    // A broken engine can write anything, and Postgres doesn't store every character.
+    const clean = (text: string) => text.replaceAll("\0", "").toWellFormed();
+    super("ENGINES_DISAGREE", { a: clean(a), b: clean(b) });
   }
 }
 
 const ATTEMPT_MS = 30_000;
-/** How long the second source may take to see a block that the first one has (docs/06 section 4). */
+/** How much longer than the first source the second one may take (docs/06 section 4). */
 const CATCH_UP_MS = 5_000;
 /** Blocks that the main source searches for new pools in one request. */
 const MAX_GAP = 100_000n;
@@ -90,7 +92,17 @@ export async function makeReport(
   request: ReportRequest,
   onStage: (stage: Stage, block: bigint | null) => void = () => {},
 ): Promise<FinishedReport> {
-  const once = () => within(options.attemptMs ?? ATTEMPT_MS, (budget) => attempt(options, request, budget, onStage));
+  const once = async () => {
+    let over = false;
+    const report = (stage: Stage, block: bigint | null) => {
+      if (!over) onStage(stage, block);
+    };
+    try {
+      return await within(options.attemptMs ?? ATTEMPT_MS, (budget) => attempt(options, request, budget, report));
+    } finally {
+      over = true;
+    }
+  };
   try {
     return await once();
   } catch (error) {
@@ -146,9 +158,10 @@ async function attempt(
   onStage("reading", block.number);
   const { locks, ...found } = await known(request, block.number);
   const { v4Pools, percent } = await withNewest(found);
-  const build = (client: PublicClient) =>
+  const build = (client: PublicClient, budget: RequestBudget) =>
     buildSnapshot(client, { ...request, block: block.number, config: chain, v4Pools, locks, budget });
-  const [first, second] = await Promise.all([outcome(build(a)), b ? confirm(b, block, build, budget) : null]);
+  const reading = outcome(build(a, budget));
+  const [first, second] = await Promise.all([reading, b ? confirmInTime(b, block, build, budget, reading) : null]);
   if (b && second === null) log.warn({ ...request, block: block.number }, "the second source has no answer");
   if (second !== null && !sameOutcome(first, second)) {
     throw new KirealError("SOURCES_DISAGREE", { block: String(block.number), a: brief(first), b: brief(second) });
@@ -167,8 +180,8 @@ async function attempt(
   const ask = (client: PublicClient) =>
     checkAgainstQuoter(client, snapshot, data, { contracts: chain.uniswap, v4Pools: meta.v4Pools, budget });
   let check = await ask(a);
-  // Nodes drop old state after a while. The other source may still have this block.
-  if (b && check.status === "unavailable") check = await ask(b);
+  // Nodes drop old state after a while. The other source had this block a moment ago.
+  if (b && second !== null && check.status === "unavailable") check = await ask(b);
   const checked = performance.now();
 
   return {
@@ -226,11 +239,35 @@ async function outcome(work: Promise<Built>): Promise<Built | KirealError> {
   }
 }
 
+type Build = (client: PublicClient, budget: RequestBudget) => Promise<Built>;
+
+/** What the second source says. Null if it has no answer a few seconds after the first one had its own. */
+async function confirmInTime(
+  client: PublicClient,
+  block: BlockRef,
+  build: Build,
+  whole: RequestBudget,
+  first: Promise<unknown>,
+): Promise<Built | KirealError | null> {
+  const budget = whole.part();
+  const tooLate = first.then(
+    () =>
+      new Promise<null>((resolve) => {
+        const end = () => {
+          budget.close();
+          resolve(null);
+        };
+        setTimeout(end, CATCH_UP_MS).unref();
+      }),
+  );
+  return Promise.race([confirm(client, block, build, budget), tooLate]);
+}
+
 /** Reads the same block from the second source. Null means that it doesn't have the block, or doesn't answer. */
 async function confirm(
   client: PublicClient,
   block: BlockRef,
-  build: (client: PublicClient) => Promise<Built>,
+  build: Build,
   budget: RequestBudget,
 ): Promise<Built | KirealError | null> {
   try {
@@ -238,7 +275,7 @@ async function confirm(
     if (seen === null) return null;
     // One of the two is on a branch that the network has given up.
     if (seen.hash !== block.hash) throw new KirealError("SOURCES_DISAGREE", { block: String(block.number) });
-    return await outcome(build(client));
+    return await outcome(build(client, budget));
   } catch (error) {
     if (isNodeTrouble(error) || error instanceof BlockNotFoundError) return null;
     throw error;

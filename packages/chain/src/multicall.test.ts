@@ -49,7 +49,10 @@ describe("BlockReader", () => {
     // A question that was already alone isn't repeated.
     expect(await reader.settle([half(3)])).toEqual([refused]);
     expect(fake.requests.map((r) => r.calls)).toEqual([2, 1, 1]);
-    await expect(reader.all([half(2), half(3)])).rejects.toThrow(/refused 0x\w+ at block 1: 0xdeadbeef/);
+    await expect(reader.all([half(2), half(3)])).rejects.toMatchObject({
+      code: "UPSTREAM_UNAVAILABLE",
+      detail: { contract: half(3).to, refused: half(3).data.slice(0, 10), reason: "0xdeadbeef", block: "1" },
+    });
   });
 
   it("asks one by one when a request runs out of gas as a whole", async () => {

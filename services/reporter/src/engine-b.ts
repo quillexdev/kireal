@@ -29,14 +29,15 @@ export function runEngineB(
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let size = 0;
-    let tooLate = false;
-    const timer = setTimeout(() => {
-      tooLate = true;
+    let problem: Error | null = null;
+    const end = (reason: Error) => {
+      problem ??= reason;
       child.kill("SIGKILL");
-    }, timeoutMs);
+    };
+    const timer = setTimeout(() => end(new EngineTimeout("B", timeoutMs)), timeoutMs);
     const collect = (into: Buffer[]) => (part: Buffer) => {
       size += part.length;
-      if (size > MAX_OUTPUT) child.kill("SIGKILL");
+      if (size > MAX_OUTPUT) end(new Error(`Engine B wrote more than ${MAX_OUTPUT} bytes`));
       else into.push(part);
     };
     child.stdout.on("data", collect(out));
@@ -47,9 +48,8 @@ export function runEngineB(
     });
     child.once("close", (exit, signal) => {
       clearTimeout(timer);
-      if (tooLate) reject(new EngineTimeout("B", timeoutMs));
-      else
-        resolve({ exit, signal, out: new Uint8Array(Buffer.concat(out)), err: Buffer.concat(err).toString().trim() });
+      if (problem) return reject(problem);
+      resolve({ exit, signal, out: new Uint8Array(Buffer.concat(out)), err: Buffer.concat(err).toString().trim() });
     });
     // An engine that has already refused the file doesn't read the rest of it.
     child.stdin.on("error", () => {});

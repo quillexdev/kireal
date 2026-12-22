@@ -46,12 +46,16 @@ export class Alarms {
 
   raise(name: AlarmName, detail: Readonly<Record<string, unknown>>): void {
     const level = LEVELS[name];
-    this.log.error({ alarm: name, level: level, ...detail }, "alarm");
+    this.log.error({ alarm: name, severity: level, ...detail }, "alarm");
     const now = new Date().toISOString();
     const before = this.raised[name];
     this.raised[name] = { level, times: (before?.times ?? 0) + 1, first: before?.first ?? now, last: now };
     if (!this.webhook || Date.now() - (this.sent.get(name) ?? 0) < QUIET_MS) return;
     this.sent.set(name, Date.now());
+    const failed = (reason: Record<string, unknown>) => {
+      this.sent.delete(name);
+      this.log.warn(reason, "couldn't send an alarm");
+    };
     const facts = Object.entries(detail).map(([key, value]) => `${key}: ${String(value)}`);
     const text = `[${level}] ${name} in ${this.where}. ${facts.join(", ")}`.slice(0, 1_500);
     fetch(this.webhook, {
@@ -62,9 +66,9 @@ export class Alarms {
       signal: AbortSignal.timeout(5_000),
     }).then(
       (response) => {
-        if (!response.ok) this.log.warn({ status: response.status }, "the webhook refused an alarm");
+        if (!response.ok) failed({ status: response.status });
       },
-      (err) => this.log.warn({ err }, "couldn't send an alarm"),
+      (err) => failed({ err }),
     );
   }
 }
