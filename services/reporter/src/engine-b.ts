@@ -48,7 +48,8 @@ export function runEngineB(
     child.once("close", (exit, signal) => {
       clearTimeout(timer);
       if (tooLate) reject(new EngineTimeout("B", timeoutMs));
-      else resolve({ exit, signal, out: new Uint8Array(Buffer.concat(out)), err: Buffer.concat(err).toString().trim() });
+      else
+        resolve({ exit, signal, out: new Uint8Array(Buffer.concat(out)), err: Buffer.concat(err).toString().trim() });
     });
     // An engine that has already refused the file doesn't read the rest of it.
     child.stdin.on("error", () => {});

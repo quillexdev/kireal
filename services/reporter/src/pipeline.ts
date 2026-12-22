@@ -102,7 +102,11 @@ function explain(error: unknown): KirealError {
   if (error instanceof KirealError) {
     if (isApiCode(error.code)) return error;
     // Only a token with an absurd supply gets this far: the snapshot itself is well formed.
-    return new KirealError(error.code === "OVERFLOW" ? "BAD_SUPPLY" : "INTERNAL", { engine: error.code }, { cause: error });
+    return new KirealError(
+      error.code === "OVERFLOW" ? "BAD_SUPPLY" : "INTERNAL",
+      { engine: error.code },
+      { cause: error },
+    );
   }
   if (error instanceof EngineTimeout) return new KirealError("REPORT_TIMEOUT", {}, { cause: error });
   return new KirealError(isNodeTrouble(error) ? "UPSTREAM_UNAVAILABLE" : "INTERNAL", {}, { cause: error });
@@ -254,7 +258,8 @@ async function compute(engines: PipelineOptions["engines"], snapshot: Uint8Array
     if (answer instanceof Error) return answer.message.slice(0, 200);
     return "result" in answer ? keccak256(answer.result) : answer.code;
   };
-  if (a instanceof Error || b instanceof Error || say(a) !== say(b)) throw new EnginesDisagree(snapshot, say(a), say(b));
+  if (a instanceof Error || b instanceof Error || say(a) !== say(b))
+    throw new EnginesDisagree(snapshot, say(a), say(b));
   if ("result" in a) return a.result;
   throw new KirealError(a.code as KirealError["code"]);
 }

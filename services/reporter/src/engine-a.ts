@@ -32,6 +32,8 @@ export function engineA(script: URL, timeoutMs = 20_000): Engine {
       worker.once("message", (answer: EngineAnswer) => settle(() => resolve(answer)));
       worker.once("error", (error) => settle(() => reject(error)));
       // After an answer this changes nothing.
-      worker.once("exit", (code) => settle(() => reject(new Error(`Engine A ended with code ${code}, without a word`))));
+      worker.once("exit", (code) =>
+        settle(() => reject(new Error(`Engine A ended with code ${code}, without a word`))),
+      );
     });
 }

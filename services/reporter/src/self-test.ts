@@ -25,7 +25,9 @@ function runCall(line: string): string {
   const call = MATH_CALLS.find((c) => c.name === name);
   if (!call) throw new Error(`${name} isn't a formula`);
   try {
-    return call.run(words.map((word) => (word === "true" || word === "false" ? word === "true" : BigInt(word)))).join(" ");
+    return call
+      .run(words.map((word) => (word === "true" || word === "false" ? word === "true" : BigInt(word))))
+      .join(" ");
   } catch (error) {
     if (error instanceof KirealError) return error.code;
     throw error;

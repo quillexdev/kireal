@@ -77,7 +77,13 @@ export async function storeStage(db: Database, jobId: string, stage: Stage, bloc
 }
 
 /** Failures that Kireal or its sources are responsible for. The others are facts about a token. */
-export const OWN_FAILURES: readonly string[] = ["ENGINES_DISAGREE", "SOURCES_DISAGREE", "REPORT_TIMEOUT", "UPSTREAM_UNAVAILABLE", "INTERNAL"];
+export const OWN_FAILURES: readonly string[] = [
+  "ENGINES_DISAGREE",
+  "SOURCES_DISAGREE",
+  "REPORT_TIMEOUT",
+  "UPSTREAM_UNAVAILABLE",
+  "INTERNAL",
+];
 
 export interface HourlyRates {
   readonly attempts: number;

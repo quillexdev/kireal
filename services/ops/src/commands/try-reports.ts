@@ -70,7 +70,9 @@ export async function tryReports(args: readonly string[]): Promise<boolean> {
       if (known === null || !["NO_POOLS", "NOTHING_SELLABLE"].includes(known.code)) passed = false;
       const cause = known?.cause instanceof Error ? known.cause.message.slice(0, 600) : undefined;
       const ms = Math.round(performance.now() - started);
-      console.log(JSON.stringify({ quote: request.quote, code: known?.code ?? String(error), ...known?.detail, cause, ms }));
+      console.log(
+        JSON.stringify({ quote: request.quote, code: known?.code ?? String(error), ...known?.detail, cause, ms }),
+      );
     }
   }
   return passed;
