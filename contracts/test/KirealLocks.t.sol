@@ -551,9 +551,8 @@ contract Reentrant is ITokenHooks {
         uint256[] memory ids = new uint256[](1);
         ids[0] = 1;
         KirealLocks.Schedule[] memory list = new KirealLocks.Schedule[](1);
-        list[0] = KirealLocks.Schedule(
-            address(this), 1, uint64(block.timestamp), uint64(block.timestamp), 1 hours, true
-        );
+        list[0] =
+            KirealLocks.Schedule(address(this), 1, uint64(block.timestamp), uint64(block.timestamp), 1 hours, true);
         bytes[3] memory calls = [
             abi.encodeCall(_locks.release, (1)),
             abi.encodeCall(_locks.releaseMany, (ids)),
