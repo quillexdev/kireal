@@ -64,53 +64,11 @@ describe("canonical vectors", () => {
 
 describe("errors", () => {
   const S1 = text(file("S1.snapshot"));
-  const S2 = text(file("S2.snapshot"));
-  const S4 = text(file("S4.snapshot"));
   const run = (t: string) => code(() => computeReport(new TextEncoder().encode(t)));
-  const x = (amount: string) =>
-    S1.replace("\np,", `\nx,0x000000000000000000000000000000000000dead,burn,${amount}\np,`).replace("end,2", "end,3");
+  const refused = JSON.parse(text(file("errors.json"))) as { name: string; code: string; snapshot: string }[];
 
-  it.each([
-    ["no final line feed", S1.slice(0, -1), "BAD_ENCODING"],
-    ["an empty file", "", "BAD_ENCODING"],
-    ["a carriage return", S1.replaceAll("\n", "\r\n"), "BAD_ENCODING"],
-    ["a leading zero in the supply", S1.replace("supply,", "supply,0"), "BAD_NUMBER"],
-    ["a supply of 2^256", S1.replace(/supply,\d+/, `supply,${1n << 256n}`), "BAD_NUMBER"],
-    ["a wrong count at the end", S1.replace("end,2", "end,3"), "BAD_END"],
-    ["a line after the end", `${S1}end,2\n`, "BAD_END"],
-    ["more excluded than the supply", x("1000000000000000000000001"), "SUPPLY_MISMATCH"],
-    ["everything excluded", x("1000000000000000000000000"), "NOTHING_SELLABLE"],
-    ["no pools", `${S1.split("\n").slice(0, 6).join("\n")}\nend,0\n`, "BAD_POOLS"],
-    [
-      "more liquidity removed than there is",
-      S1.replace("i,-887200,1000000000000000000000", "i,-115200,1000000000000000000001"),
-      "BAD_LIQUIDITY",
-    ],
-    ["a tick on the wrong side of the price", S1.replace("i,-887200", "i,-115000"), "BAD_ORDER"],
-    [
-      "quotes out of order",
-      S4.replace("q,10,9700000000000000\nq,50,48000000000000000", "q,50,48000000000000000\nq,10,9700000000000000"),
-      "BAD_ORDER",
-    ],
-    ["a quote for an unknown size", S4.replace("q,10,", "q,11,"), "BAD_ORDER"],
-    ["another version", S1.replace("snapshot,1", "snapshot,2"), "BAD_VERSION"],
-    ["another file type", S1.replace("kireal-snapshot", "kireal-result"), "BAD_HEADER"],
-    ["an unknown row", S1.replace("i,-887200", "z,-887200"), "BAD_LINE"],
-    [
-      "a checksummed address",
-      S1.replace("0x1111111111111111111111111111111111111111", "0x111111111111111111111111111111111111111A"),
-      "BAD_ADDRESS",
-    ],
-    [
-      "excluded rows out of order",
-      S2.replace("0x8888888888888888888888888888888888888888,lock", "0x0000000000000000000000000000000000000001,lock"),
-      "BAD_ORDER",
-    ],
-    ["a price at the lower limit", S1.replace("250478961935618224900932327", "4295128739"), "BAD_PRICE"],
-    ["a fee of 100%", S1.replace(",10000,200,1", ",1000000,200,1"), "BAD_LINE"],
-    ["a tick spacing of zero", S1.replace(",10000,200,1", ",10000,0,1"), "BAD_LINE"],
-  ])("%s", (_, input, expected) => {
-    expect(run(input)).toBe(expected);
+  it.each(refused.map((r) => [r.name, r.code, r.snapshot] as const))("%s gives %s", (_, expected, snapshot) => {
+    expect(run(snapshot)).toBe(expected);
   });
 
   it("refuses an amount that a signed 256-bit integer can't hold", () => {

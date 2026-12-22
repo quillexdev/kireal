@@ -1,0 +1,28 @@
+[package]
+name = "kireal_engine"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+description = "Kireal's second engine. It computes the same reports as packages/engine, byte for byte."
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "kireal_engine"
+path = "src/main.rs"
+
+# Nothing here may depend on another crate.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+# An overflow that the code didn't expect stops the program instead of giving a wrong number.
+overflow-checks = true
+
+[profile.test]
+opt-level = 2

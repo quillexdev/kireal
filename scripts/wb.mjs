@@ -3,7 +3,7 @@
 //   node scripts/wb.mjs --at <ref> "<command>" ...
 //   node scripts/wb.mjs --detach "<command>" ...            prints JOB:<id>
 //   node scripts/wb.mjs status <job> | log <job> [lines] [n] | list | stop <job>
-//   node scripts/wb.mjs fix                                  formats HEAD there and applies the difference here
+//   node scripts/wb.mjs fix          formats HEAD there, writes the vectors again, and applies the difference here
 // The full output goes to .run/wb/. The last lines and EXIT:<code> are printed.
 import { execFileSync, spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
@@ -20,6 +20,7 @@ const FIX =
   'set -e; D=$(mktemp -d /work/fix-XXXXXX); trap "rm -rf $D" EXIT; T=$PWD; git archive HEAD | tar -x -C $D; ln -s $T/node_modules $D/node_modules; cd $D; git init -q; git add -A; ' +
   "(pnpm exec biome check --write --colors=off --max-diagnostics=40 . || true); " +
   "if [ -f contracts/foundry.toml ]; then (cd contracts && forge fmt src test script 2>&1 || true); fi; if [ -f engine/rust/Cargo.toml ]; then (cd engine/rust && cargo fmt 2>&1 || true); fi; " +
+  "node engine/vectors/extract.mjs; git add -N .; " +
   'git diff --stat | tail -1; echo "PATCH:$(git diff --binary | gzip -9 | base64 -w0)"';
 while (argv.length) {
   const a = argv.shift();

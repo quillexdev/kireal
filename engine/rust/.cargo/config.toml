@@ -1,0 +1,4 @@
+# A static binary that runs in every image, with the same bytes wherever it is built.
+[build]
+target = "x86_64-unknown-linux-musl"
+rustflags = ["-C", "target-feature=+crt-static"]
