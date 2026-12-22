@@ -22,7 +22,7 @@ const config: NextConfig = {
   typedRoutes: true,
   outputFileTracingRoot: root,
   turbopack: { root },
-  transpilePackages: ["@kireal/engine", "@kireal/chain"],
+  transpilePackages: ["@kireal/engine", "@kireal/chain", "@kireal/service-shared"],
   headers: async () => [{ source: "/:path*", headers }],
 };
 

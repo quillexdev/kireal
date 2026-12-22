@@ -108,7 +108,7 @@ export function About({ report, recompute, onRecompute }: AboutProps) {
         </p>
       )}
       <RecomputePanel report={report} state={recompute} onRetry={onRecompute} />
-      {anchoring && config && <Anchor report={report} config={config} />}
+      {anchoring && <Anchor report={report} />}
     </div>
   );
 }

@@ -16,7 +16,6 @@ const url = (name: string, value: string | undefined): string => needed(name, va
 export type SiteEnv = "rehearsal" | "staging" | "production";
 const env = needed("NEXT_PUBLIC_APP_ENV", process.env.NEXT_PUBLIC_APP_ENV) as SiteEnv;
 if (!["rehearsal", "staging", "production"].includes(env)) throw new Error("NEXT_PUBLIC_APP_ENV isn't valid");
-const walletConnectId = process.env.NEXT_PUBLIC_WC_PROJECT_ID || null;
 
 export const site = {
   env,
@@ -32,11 +31,6 @@ export const site = {
     locks: address("NEXT_PUBLIC_LOCKS_ADDRESS", process.env.NEXT_PUBLIC_LOCKS_ADDRESS),
     reports: address("NEXT_PUBLIC_REPORTS_ADDRESS", process.env.NEXT_PUBLIC_REPORTS_ADDRESS),
   },
-  walletConnectId,
-  /** What WalletConnect talks to, if it's switched on. */
-  walletRelays: walletConnectId
-    ? ["wss://relay.walletconnect.com", "wss://relay.walletconnect.org", "https://*.walletconnect.com", "https://*.walletconnect.org"]
-    : [],
 } as const;
 
 export const isProduction = env === "production";

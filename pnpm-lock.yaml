@@ -209,6 +209,9 @@ importers:
       '@kireal/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@kireal/service-shared':
+        specifier: workspace:*
+        version: link:../../services/_shared
       '@mdx-js/loader':
         specifier: 3.1.1
         version: 3.1.1(supports-color@8.1.1)

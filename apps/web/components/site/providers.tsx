@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { createContext, type ReactNode, use, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
 import { type Config, getJson, paths } from "@/lib/api";
 import { canRetry } from "@/lib/errors";
 import { site } from "@/lib/site";
@@ -22,7 +22,14 @@ export function isSameChain(config: Config): boolean {
   );
 }
 
-function ConfigProvider({ initial, children }: { readonly initial: Config | null; readonly children: ReactNode }) {
+interface ProvidersProps {
+  readonly config: Config | null;
+  /** Opens the locks for Kireal's own tests on mainnet, before everybody else may use them. */
+  readonly preview: boolean;
+  readonly children: ReactNode;
+}
+
+function ConfigProvider({ config: initial, preview, children }: ProvidersProps) {
   const router = useRouter();
   const { data = null } = useQuery({
     queryKey: ["config"],
@@ -38,10 +45,11 @@ function ConfigProvider({ initial, children }: { readonly initial: Config | null
     if (open !== null && shown.current !== null && shown.current !== open) router.refresh();
     shown.current = open;
   }, [open, router]);
-  return <ConfigContext value={data}>{children}</ConfigContext>;
+  const config = useMemo(() => (data && preview ? { ...data, locksOpen: data.contractsReady } : data), [data, preview]);
+  return <ConfigContext value={config}>{children}</ConfigContext>;
 }
 
-export function Providers({ config, children }: { readonly config: Config | null; readonly children: ReactNode }) {
+export function Providers({ config, preview, children }: ProvidersProps) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -56,7 +64,9 @@ export function Providers({ config, children }: { readonly config: Config | null
   );
   return (
     <QueryClientProvider client={client}>
-      <ConfigProvider initial={config}>{children}</ConfigProvider>
+      <ConfigProvider config={config} preview={preview}>
+        {children}
+      </ConfigProvider>
     </QueryClientProvider>
   );
 }

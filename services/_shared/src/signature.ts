@@ -24,3 +24,14 @@ export function isSigned(
   if (Math.abs(now / 1000 - Number(at)) > VALID_SECONDS) return false;
   return timingSafeEqual(Buffer.from(given), Buffer.from(mac(secret, method, path, at)));
 }
+
+export const PREVIEW_COOKIE = "preview";
+/** Opens the locks of a website that are still closed for everybody else. Valid until `until`, in Unix seconds. */
+export const previewToken = (secret: string, until: number) =>
+  `${until}.${mac(secret, "PREVIEW", "/locks", String(until))}`;
+
+export function isPreviewToken(secret: string, token: string | undefined, now = Date.now()): boolean {
+  const [, until, given] = /^(\d{1,12})\.([0-9a-f]{64})$/.exec(token ?? "") ?? [];
+  if (until === undefined || given === undefined || now / 1000 > Number(until)) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(mac(secret, "PREVIEW", "/locks", until)));
+}

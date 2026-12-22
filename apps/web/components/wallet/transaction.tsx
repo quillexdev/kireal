@@ -1,0 +1,108 @@
+"use client";
+
+import { useState } from "react";
+import type { Abi, Address, Hex, TransactionReceipt } from "viem";
+import { useConfig } from "wagmi";
+import { getConnection, getPublicClient, waitForTransactionReceipt, writeContract } from "wagmi/actions";
+import { OutsideIcon } from "@/components/ui/icons";
+import { type StepLine, StepProgress } from "@/components/ui/steps";
+import { formatAmount } from "@/lib/format";
+import { explorer } from "@/lib/site";
+import { chain } from "@/lib/wagmi";
+import { gasError, walletErrorText } from "@/lib/wallet-errors";
+
+export interface Call {
+  readonly address: Address;
+  readonly abi: Abi;
+  readonly functionName: string;
+  readonly args: readonly unknown[];
+}
+export type TransactionState =
+  | { readonly at: "idle" | "simulating" | "confirming" }
+  | { readonly at: "sending" | "confirmed"; readonly hash: Hex }
+  | { readonly at: "failed"; readonly text: string; readonly hash: Hex | null };
+
+/** A refusal that already has its words. */
+class Refused extends Error {}
+
+/** Sends one transaction at a time. Every one is simulated first, so a wallet never asks about one that would fail. */
+export function useTransaction() {
+  const config = useConfig();
+  const [state, setState] = useState<TransactionState>({ at: "idle" });
+
+  /** Gives the receipt, or null if it didn't work. The state says why. */
+  const send = async (call: Call, firstLine = 1): Promise<TransactionReceipt | null> => {
+    let hash: Hex | null = null;
+    try {
+      setState({ at: "simulating" });
+      const { address: account } = getConnection(config);
+      const client = getPublicClient(config, { chainId: chain.id });
+      if (!account) throw new Refused("Connect a wallet to continue.");
+      const { request } = await client.simulateContract({ ...call, account });
+      const [gas, price, balance] = await Promise.all([
+        client.estimateContractGas({ ...call, account }),
+        client.getGasPrice(),
+        client.getBalance({ address: account }),
+      ]);
+      const cost = (gas * price * 12n) / 10n;
+      if (balance < cost) throw new Refused(gasError(formatAmount(cost, 18)));
+      setState({ at: "confirming" });
+      hash = await writeContract(config, { ...request, chainId: chain.id } as Parameters<typeof writeContract>[1]);
+      setState({ at: "sending", hash });
+      const receipt = await waitForTransactionReceipt(config, {
+        hash,
+        chainId: chain.id,
+        // Speeding a transaction up in the wallet gives it a new hash.
+        onReplaced: ({ transaction }) => {
+          hash = transaction.hash;
+          setState({ at: "sending", hash });
+        },
+      });
+      if (receipt.status !== "success") throw new Refused("The transaction failed. Nothing changed.");
+      setState({ at: "confirmed", hash: receipt.transactionHash });
+      return receipt;
+    } catch (error) {
+      setState({ at: "failed", text: error instanceof Refused ? error.message : walletErrorText(error, firstLine), hash });
+      return null;
+    }
+  };
+  const isBusy = state.at === "simulating" || state.at === "confirming" || state.at === "sending";
+  return { state, send, isBusy, reset: () => setState({ at: "idle" }) };
+}
+
+export function TransactionLink({ hash }: { readonly hash: Hex }) {
+  const href = explorer("tx", hash);
+  if (!href) return null;
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1">
+      See the transaction
+      <OutsideIcon className="size-4" />
+    </a>
+  );
+}
+
+const ORDER = ["simulating", "confirming", "sending"] as const;
+const WORDS = { simulating: "Checking the transaction", confirming: "Confirm in your wallet", sending: "Sending" };
+
+/** Where a transaction is, from the check before it to the block that has it. */
+export function TransactionProgress({ state }: { readonly state: TransactionState }) {
+  if (state.at === "idle") return null;
+  if (state.at === "failed") {
+    return (
+      <p role="alert" className="measure text-15 text-danger">
+        {state.text} {state.hash && <TransactionLink hash={state.hash} />}
+      </p>
+    );
+  }
+  const now = state.at === "confirmed" ? ORDER.length : ORDER.indexOf(state.at);
+  const steps = ORDER.map(
+    (at, i): StepLine => ({ text: WORDS[at], state: i < now ? "done" : i === now ? "running" : "waiting" }),
+  );
+  if (state.at === "confirmed") steps.push({ text: "Confirmed", state: "done" });
+  return (
+    <div className="flex flex-col gap-3 text-15">
+      <StepProgress steps={steps} label="Your transaction" />
+      {"hash" in state && <TransactionLink hash={state.hash} />}
+    </div>
+  );
+}
