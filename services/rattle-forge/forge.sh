@@ -21,7 +21,7 @@ cgroup_memory() {
   local v=max
   if [ -r /sys/fs/cgroup/memory.max ]; then v=$(cat /sys/fs/cgroup/memory.max)
   elif [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then v=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes); fi
-  local total; total=$(awk '/MemTotal/ {print $2 * 1024}' /proc/meminfo)
+  local total; total=$(awk '/MemTotal/ {printf "%d", $2 * 1024}' /proc/meminfo)
   if [ "$v" = max ] || [ "$v" -gt "$total" ]; then echo "$total"; else echo "$v"; fi
 }
 cgroup_cpus() {
