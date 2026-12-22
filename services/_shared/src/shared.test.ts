@@ -46,7 +46,12 @@ describe("environment", () => {
   });
 
   it("names wrong variables without repeating their values", () => {
-    const bad = { ...production, DATABASE_URL: "mysql://user:hunter2@host", MATH_ADDRESS: "0x12", APP_COMMIT: undefined };
+    const bad = {
+      ...production,
+      DATABASE_URL: "mysql://user:hunter2@host",
+      MATH_ADDRESS: "0x12",
+      APP_COMMIT: undefined,
+    };
     expect(problems(() => readEnv(shape, bad))).toEqual(["APP_COMMIT", "DATABASE_URL", "MATH_ADDRESS"]);
     expect(() => readEnv(shape, bad)).not.toThrow(/hunter2|0x12/);
   });
@@ -80,7 +85,11 @@ describe("logs", () => {
 
   it("describe an error and its causes", () => {
     const error = new Error("outer", { cause: Object.assign(new TypeError("inner"), { code: "E1" }) });
-    expect(describeError(error)).toMatchObject({ type: "Error", message: "outer", cause: { type: "TypeError", code: "E1" } });
+    expect(describeError(error)).toMatchObject({
+      type: "Error",
+      message: "outer",
+      cause: { type: "TypeError", code: "E1" },
+    });
     expect(describeError("text")).toEqual({ message: "text" });
   });
 

@@ -1,7 +1,7 @@
+import { getContractAddress } from "viem";
 import type { Command } from "../context.ts";
 import { checkKirealContracts } from "../lib/check-kireal.ts";
 import { forge } from "../lib/forge.ts";
-import { getContractAddress } from "viem";
 
 /**
  * Deploys KirealMath, KirealLocks and KirealReports as the first three transactions of the Treasury (docs/11 sections
@@ -12,8 +12,11 @@ export const contractsDeploy: Command = async ({ env, log, chain, contracts, cli
   if (env.APP_ENV === "production") throw new Error("The mainnet gate hasn't passed for this commit");
 
   const expected = [contracts.math, contracts.locks, contracts.reports];
-  const computed = expected.map((_, nonce) => getContractAddress({ from: treasury, nonce: BigInt(nonce) }).toLowerCase());
-  if (computed.join() !== expected.join()) throw new Error("The addresses in the variables don't belong to this Treasury");
+  const computed = expected.map((_, nonce) =>
+    getContractAddress({ from: treasury, nonce: BigInt(nonce) }).toLowerCase(),
+  );
+  if (computed.join() !== expected.join())
+    throw new Error("The addresses in the variables don't belong to this Treasury");
   const nonce = await client.getTransactionCount({ address: treasury });
   const codes = await Promise.all(expected.map((address) => client.getCode({ address })));
   const existing = codes.filter((code) => code !== undefined && code !== "0x").length;

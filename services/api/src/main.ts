@@ -49,8 +49,5 @@ await start("api", vars, async ({ env, log, life }) => {
   await watch.check();
   started = true;
   log.info({ port: env.PORT }, "listening");
-  await Promise.all([
-    watch.watch(signal),
-    beat(db, "api", () => ({ contractsReady: watch.ready }), log, signal),
-  ]);
+  await Promise.all([watch.watch(signal), beat(db, "api", () => ({ contractsReady: watch.ready }), log, signal)]);
 });

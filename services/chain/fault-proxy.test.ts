@@ -16,7 +16,9 @@ beforeAll(async () => {
     let body = "";
     for await (const part of request) body += part;
     const { id, method } = JSON.parse(body);
-    response.end(JSON.stringify({ jsonrpc: "2.0", id, result: method === "eth_blockNumber" ? "0x10" : `0xaabb ${method}` }));
+    response.end(
+      JSON.stringify({ jsonrpc: "2.0", id, result: method === "eth_blockNumber" ? "0x10" : `0xaabb ${method}` }),
+    );
   });
   const upstream = await listen(node);
   open = await listen(publicServer({ upstream }));
@@ -37,15 +39,27 @@ describe("public RPC of the rehearsal chain", () => {
       expect(isPublicMethod(method), method).toBe(true);
     }
     for (const method of [
-      "anvil_setBalance", "evm_mine", "hardhat_setCode", "debug_traceTransaction", "eth_sendTransaction", "eth_accounts",
-      "eth_sign", "eth_signTypedData_v4", "personal_sign", "undefined", "",
+      "anvil_setBalance",
+      "evm_mine",
+      "hardhat_setCode",
+      "debug_traceTransaction",
+      "eth_sendTransaction",
+      "eth_accounts",
+      "eth_sign",
+      "eth_signTypedData_v4",
+      "personal_sign",
+      "undefined",
+      "",
     ]) {
       expect(isPublicMethod(method), method).toBe(false);
     }
     expect(await call(open, "eth_call")).toMatchObject({ result: "0xaabb eth_call" });
     expect(await call(open, "anvil_setBalance")).toMatchObject({ error: { code: -32601 } });
     // One bad call in a batch refuses the whole batch.
-    const batch = [{ id: 1, method: "eth_call" }, { id: 2, method: "anvil_reset" }];
+    const batch = [
+      { id: 1, method: "eth_call" },
+      { id: 2, method: "anvil_reset" },
+    ];
     expect(await (await post(open, batch)).json()).toMatchObject({ error: { code: -32601 } });
   });
 
@@ -68,7 +82,11 @@ describe("fault proxy", () => {
   });
 
   it("changes answers, limits ranges, answers late and goes down", async () => {
-    await setFault("b", { rewrite: [{ method: "eth_call", find: "aabb", replace: "aabc" }], maxLogRange: 10, delayMs: 50 });
+    await setFault("b", {
+      rewrite: [{ method: "eth_call", find: "aabb", replace: "aabc" }],
+      maxLogRange: 10,
+      delayMs: 50,
+    });
     const started = performance.now();
     expect(await call(`${faulty}/b`, "eth_call")).toMatchObject({ result: "0xaabc eth_call" });
     expect(performance.now() - started).toBeGreaterThan(45);

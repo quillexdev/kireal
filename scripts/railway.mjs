@@ -253,8 +253,11 @@ async function giveDomain(state, { env, name, envId, id }, wanted) {
 }
 
 async function currentVariables(envId, serviceId) {
-  const d = await gql(`query($p: String!, $e: String!, $s: String!) {
-    variables(projectId: $p, environmentId: $e, serviceId: $s, unrendered: true) }`, { p: PROJECT, e: envId, s: serviceId });
+  const d = await gql(
+    `query($p: String!, $e: String!, $s: String!) {
+    variables(projectId: $p, environmentId: $e, serviceId: $s, unrendered: true) }`,
+    { p: PROJECT, e: envId, s: serviceId },
+  );
   return d.variables;
 }
 /** Applies scripts/variables.mjs. Wallets and other variables that aren't listed there stay as they are. */
@@ -266,7 +269,8 @@ async function setVariables(env, names) {
     const wanted = variablesOf(env, name, commit);
     const current = await currentVariables(envs[env], id);
     for (const key of Object.keys(wanted).filter((k) => wanted[k] === null)) {
-      wanted[key] = current[key] ?? (await findSecret(envs, services, env, key)) ?? randomBytes(32).toString("base64url");
+      wanted[key] =
+        current[key] ?? (await findSecret(envs, services, env, key)) ?? randomBytes(32).toString("base64url");
     }
     const changed = Object.fromEntries(Object.entries(wanted).filter(([key, value]) => current[key] !== value));
     if (Object.keys(changed).length > 0) {
@@ -303,7 +307,8 @@ async function wait(env, names) {
     if (states.every((s) => s && s.status in ENDED)) {
       process.exitCode = states.every((s) => ENDED[s.status]) ? 0 : 1;
       for (const [i, name] of names.entries()) {
-        if (!ENDED[states[i].status]) console.log(`railway logs --service ${name} --environment ${env} --build ${states[i].id}`);
+        if (!ENDED[states[i].status])
+          console.log(`railway logs --service ${name} --environment ${env} --build ${states[i].id}`);
       }
       return;
     }
@@ -334,6 +339,8 @@ else if (command === "limits") {
   const { envs, services } = await project();
   console.log(JSON.stringify(await limits(envs.production, services.Postgres.id)));
 } else {
-  console.error("Usage: railway.mjs <limits | setup [env...] | variables <env> <service...> | wait <env> <service...> | status>");
+  console.error(
+    "Usage: railway.mjs <limits | setup [env...] | variables <env> <service...> | wait <env> <service...> | status>",
+  );
   process.exit(1);
 }

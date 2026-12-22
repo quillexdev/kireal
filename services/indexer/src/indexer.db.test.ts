@@ -155,13 +155,15 @@ class FakeChain {
     getCode: async ({ blockNumber }: { blockNumber: bigint }) => (blockNumber >= this.deployed ? "0x60" : undefined),
     getLogs: async (query: { address: Address; fromBlock: bigint; toBlock: bigint }) => {
       const visible = this.blocks.length - this.lag;
-      return this.blocks.slice(Number(query.fromBlock), Math.min(Number(query.toBlock) + 1, visible)).flatMap((block) =>
-        block.events.flatMap((event, logIndex) =>
-          event.address === query.address
-            ? { ...event, logIndex, blockNumber: block.number, blockHash: block.hash }
-            : [],
-        ),
-      );
+      return this.blocks
+        .slice(Number(query.fromBlock), Math.min(Number(query.toBlock) + 1, visible))
+        .flatMap((block) =>
+          block.events.flatMap((event, logIndex) =>
+            event.address === query.address
+              ? { ...event, logIndex, blockNumber: block.number, blockHash: block.hash }
+              : [],
+          ),
+        );
     },
   } as unknown as PublicClient;
 }
@@ -258,9 +260,14 @@ describe("indexer", () => {
       // The changing part of each lock, computed independently.
       const expected = expectedLocks(chain.blocks);
       expect(expected.length).toBeGreaterThan(5);
-      expect(actual.locks.map(({ id, beneficiary, pendingBeneficiary, released }) => ({
-        id, beneficiary, pendingBeneficiary, released,
-      }))).toEqual(expected);
+      expect(
+        actual.locks.map(({ id, beneficiary, pendingBeneficiary, released }) => ({
+          id,
+          beneficiary,
+          pendingBeneficiary,
+          released,
+        })),
+      ).toEqual(expected);
       const events = chain.blocks.flatMap((b) => b.events);
       const of = (address: Address) => events.filter((e) => e.address === address).length;
       const usable = events.filter((e) => e.args.currency0 === ETH || e.args.currency1 === weth);
@@ -323,7 +330,15 @@ describe("indexer", () => {
 
   it("refuses a pool whose ID doesn't belong to its key", async () => {
     const chain = new FakeChain(randomFrom(6));
-    const wrong = { currency0: ETH, currency1: account(1), fee: 1, tickSpacing: 1, hooks: ETH, sqrtPriceX96: 1n, tick: 0 };
+    const wrong = {
+      currency0: ETH,
+      currency1: account(1),
+      fee: 1,
+      tickSpacing: 1,
+      hooks: ETH,
+      sqrtPriceX96: 1n,
+      tick: 0,
+    };
     const event = { address: poolManager, eventName: "Initialize", transactionHash: "0x01" as Hex };
     const block = chain.blocks.at(-1) as Block;
     chain.blocks.push({ ...block, number: 1n, events: [{ ...event, args: { id: `0x${"0".repeat(64)}`, ...wrong } }] });

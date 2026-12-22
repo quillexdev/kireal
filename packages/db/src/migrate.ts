@@ -57,7 +57,9 @@ export async function migrate(pool: pg.Pool): Promise<number[]> {
 export async function schemaVersion(pool: pg.Pool): Promise<number> {
   const table = await pool.query<{ name: string | null }>("select to_regclass('schema_migrations') as name");
   if (table.rows[0]?.name == null) return 0;
-  const { rows } = await pool.query<{ version: number | null }>("select max(version) as version from schema_migrations");
+  const { rows } = await pool.query<{ version: number | null }>(
+    "select max(version) as version from schema_migrations",
+  );
   return rows[0]?.version ?? 0;
 }
 

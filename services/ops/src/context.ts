@@ -84,7 +84,10 @@ async function recorded(
     await finish(result);
     return result;
   } catch (error) {
-    await finish({ passed: false, summary: { error: error instanceof Error ? error.message.slice(0, 500) : "unknown" } });
+    await finish({
+      passed: false,
+      summary: { error: error instanceof Error ? error.message.slice(0, 500) : "unknown" },
+    });
     throw error;
   }
 }

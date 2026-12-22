@@ -61,6 +61,8 @@ export function readWallets(env: WalletEnv, config: ChainConfig): Wallets {
     tests:
       mnemonic === undefined
         ? []
-        : Array.from({ length: TEST_WALLETS }, (_, addressIndex) => walletOf(mnemonicToAccount(mnemonic, { addressIndex }))),
+        : Array.from({ length: TEST_WALLETS }, (_, addressIndex) =>
+            walletOf(mnemonicToAccount(mnemonic, { addressIndex })),
+          ),
   };
 }

@@ -1,6 +1,6 @@
 import type { Address } from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
-import { parseEventLogs, type PublicClient, type TransactionReceipt } from "viem";
+import { type PublicClient, parseEventLogs, type TransactionReceipt } from "viem";
 import { write } from "./calls.ts";
 import type { Wallet } from "./wallets.ts";
 

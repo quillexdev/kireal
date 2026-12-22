@@ -39,7 +39,10 @@ describe("API", () => {
       siteOpen: false,
       locksOpen: false,
       contractsReady: false,
-      quotes: [{ asset: "ETH", decimals: 18 }, { asset: "USDG", decimals: 6 }],
+      quotes: [
+        { asset: "ETH", decimals: 18 },
+        { asset: "USDG", decimals: 6 },
+      ],
       sizes: [10, 50, 100, 500, 1000, 2500, 5000, 10000],
     });
     expect(await config("staging")).toMatchObject({ siteOpen: true, locksOpen: false });
@@ -55,7 +58,10 @@ describe("API", () => {
     expect((await app.request("/readyz")).status).toBe(200);
     healthy = false;
     const response = await app.request("/readyz");
-    expect([response.status, await response.json()]).toEqual([503, { ok: false, checks: { database: true, rpc: false } }]);
+    expect([response.status, await response.json()]).toEqual([
+      503,
+      { ok: false, checks: { database: true, rpc: false } },
+    ]);
     healthy = true;
   });
 

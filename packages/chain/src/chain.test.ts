@@ -22,7 +22,12 @@ describe("v4 pools", () => {
     const { weth, usdg } = MAINNET.uniswap;
     const [a, b] = [`0x${"aa".repeat(20)}`, `0x${"bb".repeat(20)}`] as Address[] as [Address, Address];
     const usable = (currency0: Address, currency1: Address) => hasQuoteAsset({ currency0, currency1 }, MAINNET.uniswap);
-    expect([usable(ETH, a), usable(weth, a), usable(a, usdg as Address), usable(a, b)]).toEqual([true, true, true, false]);
+    expect([usable(ETH, a), usable(weth, a), usable(a, usdg as Address), usable(a, b)]).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
     // Where USDG doesn't exist, nothing may match by accident.
     expect(hasQuoteAsset({ currency0: a, currency1: b }, { ...MAINNET.uniswap, usdg: null })).toBe(false);
   });

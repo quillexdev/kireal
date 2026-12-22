@@ -9,8 +9,9 @@ export type Log = Logger;
 export function scrub(line: string): string {
   return line
     .replaceAll(/\b(postgres(?:ql)?):\/\/[^\s"'\\<>)]+/g, "$1://[removed]")
-    .replaceAll(/\b(https?|wss?):\/\/(?:[^\s"'\\<>)/?#]*@)?([^\s"'\\<>)/?#@]+)([/?#][^\s"'\\<>)]*)?/g, (_, scheme, host, rest) =>
-      rest && rest !== "/" ? `${scheme}://${host}/[removed]` : `${scheme}://${host}`,
+    .replaceAll(
+      /\b(https?|wss?):\/\/(?:[^\s"'\\<>)/?#]*@)?([^\s"'\\<>)/?#@]+)([/?#][^\s"'\\<>)]*)?/g,
+      (_, scheme, host, rest) => (rest && rest !== "/" ? `${scheme}://${host}/[removed]` : `${scheme}://${host}`),
     );
 }
 

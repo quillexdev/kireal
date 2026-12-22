@@ -53,7 +53,11 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
       ensure(Date.now() < deadline, `The indexer didn't reach block ${blockNumber} within a minute`);
       await sleep(500, life.signal);
     }
-    return database.db.select().from(lockTable).where(inArray(lockTable.id, [...ids])).orderBy(asc(lockTable.id));
+    return database.db
+      .select()
+      .from(lockTable)
+      .where(inArray(lockTable.id, [...ids]))
+      .orderBy(asc(lockTable.id));
   };
   const now = await clock.now();
   const schedule = (values: Partial<Schedule>): Schedule => ({
@@ -167,7 +171,10 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
     const gas = 300_000n;
     const early = await clock
       .at(cliff - 1n, () => releaseLock(client, stranger, locks, waiting, gas))
-      .then(() => "paid", (error: Error) => error.message);
+      .then(
+        () => "paid",
+        (error: Error) => error.message,
+      );
     ensure(/failed on the chain/.test(early), `One second before the cliff: ${early}`);
     const atCliff = await clock.at(cliff, () => release(waiting, schedules[2], 0n, gas));
     const end = schedules[2].start + schedules[2].duration;
@@ -183,7 +190,13 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
   await t.test("L3", "somebody else releases, and the beneficiary gets the tokens", async () => {
     const amount = parseEther("5");
     await prepare(plain, amount);
-    const s = schedule({ beneficiary: addressOf(bob), amount, start: now - 2n * HOUR, cliff: now - HOUR, duration: HOUR });
+    const s = schedule({
+      beneficiary: addressOf(bob),
+      amount,
+      start: now - 2n * HOUR,
+      cliff: now - HOUR,
+      duration: HOUR,
+    });
     const { ids } = await createLocks(client, creator, locks, plain, [s]);
     const [before, own] = await Promise.all([bob, stranger].map((w) => balanceOf(client, plain, addressOf(w))));
     const { beneficiary } = await releaseLock(client, stranger, locks, ids[0] as bigint);
@@ -208,7 +221,11 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
       ({ address: locks, abi: locksAbi, functionName: "acceptBeneficiary", args: [id] }) as const;
 
     equal(await refusalOf(client, alice, offer(fixed, addressOf(bob))), "NotTransferable", "offering a fixed lock");
-    equal(await refusalOf(client, creator, offer(movable, addressOf(bob))), "NotBeneficiary", "an offer by the creator");
+    equal(
+      await refusalOf(client, creator, offer(movable, addressOf(bob))),
+      "NotBeneficiary",
+      "an offer by the creator",
+    );
     equal(await refusalOf(client, bob, accept(movable)), "NotBeneficiary", "accepting without an offer");
     const offered = await write(client, alice, offer(movable, addressOf(bob)));
     equal((await pendingOf(movable)).toLowerCase(), addressOf(bob), "who the lock is offered to");
@@ -244,7 +261,8 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
     const block = await client.getBlockNumber();
     const call = { address: reports, abi: reportsAbi, functionName: "anchor", args: [hash, plain, block] } as const;
     await write(client, alice, call);
-    const read = () => client.readContract({ address: reports, abi: reportsAbi, functionName: "firstAnchor", args: [hash] });
+    const read = () =>
+      client.readContract({ address: reports, abi: reportsAbi, functionName: "firstAnchor", args: [hash] });
     const first = await read();
     equal(first[0].toLowerCase(), addressOf(alice), "the first wallet");
     await write(client, bob, call);

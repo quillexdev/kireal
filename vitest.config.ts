@@ -23,7 +23,12 @@ export default defineConfig({
     projects: [
       {
         plugins: [sqlAsText],
-        test: { ...limits, name: "unit", include: where(".test.ts"), exclude: ["**/node_modules/**", ...where(".db.test.ts")] },
+        test: {
+          ...limits,
+          name: "unit",
+          include: where(".test.ts"),
+          exclude: ["**/node_modules/**", ...where(".db.test.ts")],
+        },
       },
       {
         plugins: [sqlAsText],

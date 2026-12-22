@@ -34,6 +34,10 @@ const command = COMMANDS[name];
 if (open) process.exitCode = (await open(args)) ? 0 : 1;
 else if (command) await runWithContext(name, command, args);
 else {
-  console.error(`Unknown command "${name}". Commands: ${Object.keys({ ...PUBLIC, ...COMMANDS }).sort().join(", ")}`);
+  console.error(
+    `Unknown command "${name}". Commands: ${Object.keys({ ...PUBLIC, ...COMMANDS })
+      .sort()
+      .join(", ")}`,
+  );
   process.exitCode = 64;
 }

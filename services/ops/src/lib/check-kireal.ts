@@ -37,7 +37,11 @@ export async function checkKirealContracts(
     const code = await client.getCode({ address });
     const { deployed } = readArtifact(contractsDir, name);
     const same = code !== undefined && code === deployed;
-    checks.push({ id: `${name} has the tested code`, passed: same, detail: `${address}, ${((code?.length ?? 2) - 2) / 2} bytes` });
+    checks.push({
+      id: `${name} has the tested code`,
+      passed: same,
+      detail: `${address}, ${((code?.length ?? 2) - 2) / 2} bytes`,
+    });
     if (!same) continue;
     const version = await client.readContract({ address, abi: abi as Abi, functionName: "VERSION" });
     compare(`${name}.VERSION()`, version, 1n);
@@ -59,7 +63,9 @@ export async function checkKirealContracts(
       if (!call) throw new Error(`KirealMath has no function ${name}`);
       const args = values.map((v) => (v === "true" || v === "false" ? v === "true" : BigInt(v)));
       // viem takes small integers as numbers.
-      const typed = args.map((v, i) => (call.inputs[i]?.type === "int24" || call.inputs[i]?.type === "uint24" ? Number(v) : v));
+      const typed = args.map((v, i) =>
+        call.inputs[i]?.type === "int24" || call.inputs[i]?.type === "uint24" ? Number(v) : v,
+      );
       // An expected answer is a list of numbers. Anything else is the code of a refusal.
       const wanted = expect.replaceAll(/\w+:/g, "");
       const refusal = !/^-?\d/.test(wanted);
@@ -74,7 +80,12 @@ export async function checkKirealContracts(
         return { run, right: !refusal && text === wanted };
       } catch (error) {
         // Refused by the contract, and not by the network.
-        const cause = error instanceof BaseError ? error.walk((e) => e instanceof ContractFunctionRevertedError || e instanceof ContractFunctionZeroDataError) : null;
+        const cause =
+          error instanceof BaseError
+            ? error.walk(
+                (e) => e instanceof ContractFunctionRevertedError || e instanceof ContractFunctionZeroDataError,
+              )
+            : null;
         if (!cause) throw error;
         return { run, right: refusal };
       }

@@ -10,31 +10,31 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 
 ## Steps
 
-| Step | State | Evidence |
-|---|---|---|
-| S0 Foundation | Passed | `reports/run-1/S0.md` |
-| S1 Workbench and chain facts | Passed | `reports/run-1/S1.md` |
-| S2 Engine | Passed | `reports/run-1/S2.md` |
-| S3 Contracts | Passed | `reports/run-1/S3.md` |
-| S4 Second engine | Passed | `reports/run-1/S4.md`, release `engine-v1.0.0` |
-| S5 Data and indexer | Passed | `reports/run-1/S5.md` |
-| S6 to S13 | Not started | |
+| Step                         | State       | Evidence                                       |
+| ---------------------------- | ----------- | ---------------------------------------------- |
+| S0 Foundation                | Passed      | `reports/run-1/S0.md`                          |
+| S1 Workbench and chain facts | Passed      | `reports/run-1/S1.md`                          |
+| S2 Engine                    | Passed      | `reports/run-1/S2.md`                          |
+| S3 Contracts                 | Passed      | `reports/run-1/S3.md`                          |
+| S4 Second engine             | Passed      | `reports/run-1/S4.md`, release `engine-v1.0.0` |
+| S5 Data and indexer          | Passed      | `reports/run-1/S5.md`                          |
+| S6 to S13                    | Not started |                                                |
 
 ## Environment facts
 
-| Item | Value |
-|---|---|
-| GitHub | `quillexdev/kireal`, public. Commits use the GitHub noreply address |
-| Railway | Project `46142c2d-4c88-4e1d-ad3e-34aa581cfbe8`, region iad. Plan **Hobby**: 8 GB of memory per replica, 5 GB per volume, 10 volumes per project. The folder is linked to `production`, so always pass `--environment` |
-| Railway environments | production `9494a88f-15b7-4201-b30a-a4bc17346544`, rehearsal `ae91486c-2837-4fda-aecd-e0eebb42aaa1`, staging `03446bb1-8313-4ae3-8ac3-26cf1afefafa` |
-| Railway services | Postgres `cc75d14c-3250-44c5-b482-5e643de65fb0`, api `976e08e3-786a-43b3-a9f2-ac658dec195a`, indexer `aecb95c6-0539-488b-9e1d-22bb74e7605f`, reporter `7b502775-29e8-4ce3-934e-f2f49154e1d0`, ops `df5b4c25-e7a1-459f-9637-dd5e59db0cf2`, workbench `5b6b7d82-a3de-4ab2-9faf-6d7cf2293df8`, rattle-forge `3177fe51-fc67-4a76-b962-72dfa5941a04`, chain `bf906ccc-bffc-4f90-b2eb-439967987038` |
-| Deployed | production: `api` (closed), `indexer`, `ops`. rehearsal: the same and `chain`. staging: only Postgres |
-| Addresses | <https://kireal-api.up.railway.app>, <https://kireal-api-staging.up.railway.app>, <https://kireal-api-rehearsal.up.railway.app>, <https://kireal-chain-rehearsal.up.railway.app> |
-| Vercel | Team `quillexdev`, plan Pro, root `apps/web`, Node 24: kireal `prj_9FFzEk12tR6EhikpFkdlTlaCj6AN`, kireal-staging `prj_lQZkGJg1XSwHzmx4scGKpw1XztA1`, kireal-rehearsal `prj_Ht3mC8xM1Bk3l9XdfEA9Lb9hG8m8`. Production's address is `kireal-app.vercel.app` |
-| RPC 4663 | A `https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org`, B `https://robinhood-rpc.publicnode.com,https://robinhood.daybreak-rpc.network,https://robinhood.api.pocket.network` |
-| RPC 46630 | A `https://rpc.testnet.chain.robinhood.com,https://robinhood-testnet.drpc.org`, B `https://robinhood-sepolia-rpc.publicnode.com` |
-| `owner.env` | Not present, so there are no private RPC URLs, WalletConnect ID, domain, webhook or Rattle host |
-| This computer | Windows. No builds, tests or services run here |
+| Item                 | Value                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub               | `quillexdev/kireal`, public. Commits use the GitHub noreply address                                                                                                                                                                                                                                                                                                                           |
+| Railway              | Project `46142c2d-4c88-4e1d-ad3e-34aa581cfbe8`, region iad. Plan **Hobby**: 8 GB of memory per replica, 5 GB per volume, 10 volumes per project. The folder is linked to `production`, so always pass `--environment`                                                                                                                                                                         |
+| Railway environments | production `9494a88f-15b7-4201-b30a-a4bc17346544`, rehearsal `ae91486c-2837-4fda-aecd-e0eebb42aaa1`, staging `03446bb1-8313-4ae3-8ac3-26cf1afefafa`                                                                                                                                                                                                                                           |
+| Railway services     | Postgres `cc75d14c-3250-44c5-b482-5e643de65fb0`, api `976e08e3-786a-43b3-a9f2-ac658dec195a`, indexer `aecb95c6-0539-488b-9e1d-22bb74e7605f`, reporter `7b502775-29e8-4ce3-934e-f2f49154e1d0`, ops `df5b4c25-e7a1-459f-9637-dd5e59db0cf2`, workbench `5b6b7d82-a3de-4ab2-9faf-6d7cf2293df8`, rattle-forge `3177fe51-fc67-4a76-b962-72dfa5941a04`, chain `bf906ccc-bffc-4f90-b2eb-439967987038` |
+| Deployed             | production: `api` (closed), `indexer`, `ops`. rehearsal: the same and `chain`. staging: only Postgres                                                                                                                                                                                                                                                                                         |
+| Addresses            | <https://kireal-api.up.railway.app>, <https://kireal-api-staging.up.railway.app>, <https://kireal-api-rehearsal.up.railway.app>, <https://kireal-chain-rehearsal.up.railway.app>                                                                                                                                                                                                              |
+| Vercel               | Team `quillexdev`, plan Pro, root `apps/web`, Node 24: kireal `prj_9FFzEk12tR6EhikpFkdlTlaCj6AN`, kireal-staging `prj_lQZkGJg1XSwHzmx4scGKpw1XztA1`, kireal-rehearsal `prj_Ht3mC8xM1Bk3l9XdfEA9Lb9hG8m8`. Production's address is `kireal-app.vercel.app`                                                                                                                                     |
+| RPC 4663             | A `https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org`, B `https://robinhood-rpc.publicnode.com,https://robinhood.daybreak-rpc.network,https://robinhood.api.pocket.network`                                                                                                                                                                                                  |
+| RPC 46630            | A `https://rpc.testnet.chain.robinhood.com,https://robinhood-testnet.drpc.org`, B `https://robinhood-sepolia-rpc.publicnode.com`                                                                                                                                                                                                                                                              |
+| `owner.env`          | Not present, so there are no private RPC URLs, WalletConnect ID, domain, webhook or Rattle host                                                                                                                                                                                                                                                                                               |
+| This computer        | Windows. No builds, tests or services run here                                                                                                                                                                                                                                                                                                                                                |
 
 ## How to run things
 

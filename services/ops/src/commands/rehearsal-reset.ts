@@ -33,7 +33,9 @@ export const rehearsalReset: Command = async (context) => {
     await database.pool.query(`truncate ${tables} restart identity`);
     await sleep(4_000, life.signal);
     const head = await anvil.client.getBlockNumber();
-    const old = await database.pool.query("select stream from chain_cursors where next_block > $1", [String(head + 1n)]);
+    const old = await database.pool.query("select stream from chain_cursors where next_block > $1", [
+      String(head + 1n),
+    ]);
     if (old.rowCount === 0) break;
     if (attempt === 5) throw new Error("The indexer still writes about the old chain");
   }
@@ -42,6 +44,9 @@ export const rehearsalReset: Command = async (context) => {
     anvil.client.getTransactionCount({ address }),
     anvil.client.getBalance({ address }),
   ]);
-  log.info({ tables: rows.length, treasury: address, nonce, balance: String(balance) }, "the rehearsal starts from nothing");
+  log.info(
+    { tables: rows.length, treasury: address, nonce, balance: String(balance) },
+    "the rehearsal starts from nothing",
+  );
   return { passed: nonce === 0 && balance === 0n, summary: { treasury: address, nonce, balance } };
 };

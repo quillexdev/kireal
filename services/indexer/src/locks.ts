@@ -46,7 +46,10 @@ async function replaceLocks(
     and(gte(column, from), to === null ? undefined : lte(column, to));
   const timeOf = (hash: Hex) => times.get(hash) as Date;
 
-  const removed = await tx.delete(lockEvents).where(within(lockEvents.blockNumber)).returning({ id: lockEvents.lockId });
+  const removed = await tx
+    .delete(lockEvents)
+    .where(within(lockEvents.blockNumber))
+    .returning({ id: lockEvents.lockId });
   const created = logs.flatMap((log) => {
     if (log.eventName !== "LockCreated") return [];
     const a = log.args;
