@@ -107,7 +107,13 @@ export function useAccountAddress(): `0x${string}` | null {
 }
 
 /** Shows its content only when a transaction could be sent, and otherwise what is missing for that. */
-export function WalletGate({ children, prompt }: { readonly children: (account: `0x${string}`) => ReactNode; readonly prompt?: ReactNode }) {
+export function WalletGate({
+  children,
+  prompt,
+}: {
+  readonly children: (account: `0x${string}`) => ReactNode;
+  readonly prompt?: ReactNode;
+}) {
   const config = useConfig();
   const account = useAccountAddress();
   const { chainId, status } = useConnection();

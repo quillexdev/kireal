@@ -18,7 +18,9 @@ export function Wallets({ onDone }: { readonly onDone: () => void }) {
     return (
       <div>
         <p className="font-medium">No wallet found.</p>
-        <p className="mt-1 text-15 text-muted">Install a wallet extension, or open this page in your wallet's browser.</p>
+        <p className="mt-1 text-15 text-muted">
+          Install a wallet extension, or open this page in your wallet's browser.
+        </p>
       </div>
     );
   }
@@ -41,7 +43,9 @@ export function Wallets({ onDone }: { readonly onDone: () => void }) {
                 ) : (
                   <span aria-hidden="true" className="size-7 border border-line-strong" />
                 )}
-                <span className="min-w-0 flex-1 truncate">{wallet.id === "injected" ? "Browser wallet" : wallet.name}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {wallet.id === "injected" ? "Browser wallet" : wallet.name}
+                </span>
                 {isChosen && <span className="text-15 text-muted">Confirm in your wallet</span>}
               </button>
             </li>

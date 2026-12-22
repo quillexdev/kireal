@@ -40,12 +40,20 @@ export function Toasts() {
   return (
     <div role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-20 flex flex-col items-end gap-2">
       {shown.map(({ id, text, link }) => (
-        <div key={id} className="pointer-events-auto flex w-full max-w-md items-center gap-3 border border-ink bg-surface pl-4 text-15 shadow-raised">
+        <div
+          key={id}
+          className="pointer-events-auto flex w-full max-w-md items-center gap-3 border border-ink bg-surface pl-4 text-15 shadow-raised"
+        >
           <CheckIcon className="shrink-0 text-ok" />
           <p className="min-w-0 flex-1 py-3">
             {text} {link}
           </p>
-          <button type="button" aria-label="Close" onClick={() => close(id)} className="flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink">
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => close(id)}
+            className="flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
+          >
             <CrossIcon />
           </button>
         </div>

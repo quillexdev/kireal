@@ -16,7 +16,11 @@ const STAGES = ["reading", "computing", "checking"] as const;
 
 function stepsOf({ at, block }: Stage): StepLine[] {
   const now = STAGES.indexOf(at);
-  const texts = [block ? `Reading pools at block ${countText(Number(block))}` : "Reading pools", "Computing", "Checking with Uniswap"];
+  const texts = [
+    block ? `Reading pools at block ${countText(Number(block))}` : "Reading pools",
+    "Computing",
+    "Checking with Uniswap",
+  ];
   return texts.map((text, i) => ({ text, state: i < now ? "done" : i === now ? "running" : "waiting" }));
 }
 
@@ -67,9 +71,18 @@ export function TokenPage({ address, initial }: { readonly address: string; read
   );
 }
 
-const hasUniswap = (contracts: Readonly<Record<string, string | null>>) => Boolean(contracts.v3Factory ?? contracts.poolManager);
+const hasUniswap = (contracts: Readonly<Record<string, string | null>>) =>
+  Boolean(contracts.v3Factory ?? contracts.poolManager);
 
-function QuoteTabs({ quotes, chosen, onChoose }: { readonly quotes: readonly Asset[]; readonly chosen: Asset; readonly onChoose: (quote: Asset) => void }) {
+function QuoteTabs({
+  quotes,
+  chosen,
+  onChoose,
+}: {
+  readonly quotes: readonly Asset[];
+  readonly chosen: Asset;
+  readonly onChoose: (quote: Asset) => void;
+}) {
   return (
     <fieldset className="flex border border-line-strong">
       <legend className="sr-only">Sold for</legend>
@@ -78,7 +91,13 @@ function QuoteTabs({ quotes, chosen, onChoose }: { readonly quotes: readonly Ass
           key={quote}
           className="flex min-h-11 min-w-20 cursor-pointer items-center justify-center px-4 text-15 hover:bg-surface has-checked:bg-ink has-checked:text-bg has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-streak"
         >
-          <input type="radio" name="quote" className="sr-only" checked={quote === chosen} onChange={() => onChoose(quote)} />
+          <input
+            type="radio"
+            name="quote"
+            className="sr-only"
+            checked={quote === chosen}
+            onChange={() => onChoose(quote)}
+          />
           {quote}
         </label>
       ))}
@@ -86,14 +105,23 @@ function QuoteTabs({ quotes, chosen, onChoose }: { readonly quotes: readonly Ass
   );
 }
 
-function Newest({ address, quote, token }: { readonly address: string; readonly quote: Asset; readonly token: Token | null }) {
+function Newest({
+  address,
+  quote,
+  token,
+}: {
+  readonly address: string;
+  readonly quote: Asset;
+  readonly token: Token | null;
+}) {
   const { report: fresh, error, stage, again } = useFreshReport(address, quote);
   const report = fresh ?? token?.reports[quote] ?? null;
   const problem = error && (
     <ErrorState error={error} onRetry={again}>
       {error instanceof ApiError && error.v2Pair && (
         <>
-          It has a Uniswap v2 pair, <AddressChip value={error.v2Pair} what="v2 pair" />. Reports cover v3 and v4 pools only.
+          It has a Uniswap v2 pair, <AddressChip value={error.v2Pair} what="v2 pair" />. Reports cover v3 and v4 pools
+          only.
         </>
       )}
     </ErrorState>

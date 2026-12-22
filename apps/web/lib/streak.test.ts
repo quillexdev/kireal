@@ -35,7 +35,10 @@ function areaOf(path: string): { area: number; right: number; left: number } {
   return { area, right, left };
 }
 
-const HASHES = Array.from({ length: 40 }, (_, i) => `0x${(BigInt(i + 1) * 0x9e3779b97f4a7c15f39cc0605cedc834n).toString(16).padStart(64, "0")}`);
+const HASHES = Array.from(
+  { length: 40 },
+  (_, i) => `0x${(BigInt(i + 1) * 0x9e3779b97f4a7c15f39cc0605cedc834n).toString(16).padStart(64, "0")}`,
+);
 
 describe("a streak", () => {
   it("covers exactly the share that it stands for", () => {

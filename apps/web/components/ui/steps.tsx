@@ -16,7 +16,10 @@ export function StepProgress({ steps, label }: { readonly steps: readonly StepLi
       <ol aria-label={label} className="flex flex-col gap-2 text-15">
         {steps.map(({ text, state }) => (
           <li key={text} className={`flex items-center gap-3 ${state === "waiting" ? "text-muted" : ""}`}>
-            <span aria-hidden="true" className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden">
+            <span
+              aria-hidden="true"
+              className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden"
+            >
               {state === "done" && <CheckIcon className="text-ok" />}
               {state === "failed" && <CrossIcon className="text-danger" />}
               {state === "waiting" && <span className="h-px w-3 bg-line-strong" />}

@@ -33,7 +33,12 @@ export function Dialog({ open, title, onClose, children }: DialogProps) {
           <h2 id={id} className="text-22">
             {title}
           </h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="-m-3 flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="-m-3 flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
+          >
             <CrossIcon />
           </button>
         </div>

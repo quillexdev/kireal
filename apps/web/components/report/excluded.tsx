@@ -14,7 +14,8 @@ export function Excluded({ report }: { readonly report: Report }) {
     pool: "In the pools",
     lock: lockedUntil === null ? "Locked" : `Locked until ${dayText(lockedUntil)}`,
   };
-  if (excluded.length === 0) return <p className="measure text-15 text-muted">Every token counts. None is burned, locked or in the pools.</p>;
+  if (excluded.length === 0)
+    return <p className="measure text-15 text-muted">Every token counts. None is burned, locked or in the pools.</p>;
   return (
     <DataTable
       caption="Tokens that aren't counted"

@@ -12,7 +12,8 @@ const row = (change: Partial<Row> = {}): Row => ({
   transferable: "yes",
   ...change,
 });
-const check = (change: Partial<Row>, lockAt: number | null = NOW, decimals = 18) => checkRow(row(change), { decimals, lockAt });
+const check = (change: Partial<Row>, lockAt: number | null = NOW, decimals = 18) =>
+  checkRow(row(change), { decimals, lockAt });
 
 describe("readRows", () => {
   it("reads a file with titles, quotes and empty lines", () => {
@@ -22,8 +23,14 @@ describe("readRows", () => {
     ]);
   });
   it("reads what a spreadsheet puts on the clipboard", () => {
-    expect(readRows(`${WHO}\t5\t2027-01-31\t2027-02-28\t2028-01-31\tyes\n${WHO}\t6\t2027-01-31\t\t2028-01-31`)).toHaveLength(2);
-    expect(readRows("Team;5;2027-01-31;;2028-01-31;no")[0]).toMatchObject({ who: "Team", amount: "5", end: "2028-01-31" });
+    expect(
+      readRows(`${WHO}\t5\t2027-01-31\t2027-02-28\t2028-01-31\tyes\n${WHO}\t6\t2027-01-31\t\t2028-01-31`),
+    ).toHaveLength(2);
+    expect(readRows("Team;5;2027-01-31;;2028-01-31;no")[0]).toMatchObject({
+      who: "Team",
+      amount: "5",
+      end: "2028-01-31",
+    });
   });
   it("gives back what writeRows wrote", () => {
     const rows = [row({ who: 'Team "A", early', amount: "1.5" }), row()];
@@ -39,7 +46,15 @@ describe("times", () => {
     expect(readTime("1800000000")).toBe(1_800_000_000);
   });
   it("must exist in a calendar", () => {
-    for (const wrong of ["2027-02-29", "2027-13-01", "2027-01-31 24:00", "2027-01-31 10:60", "31/01/2027", "soon", ""]) {
+    for (const wrong of [
+      "2027-02-29",
+      "2027-13-01",
+      "2027-01-31 24:00",
+      "2027-01-31 10:60",
+      "31/01/2027",
+      "soon",
+      "",
+    ]) {
       expect(readTime(wrong), wrong).toBeNull();
     }
     expect(readTime("2028-02-29")).not.toBeNull();

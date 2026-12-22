@@ -110,7 +110,13 @@ export function ScheduleTable({ rows, onChange, problems, who, withTransferable 
           Add a line
         </Button>
         <Button onClick={() => file.current?.click()}>Load a CSV file</Button>
-        <input ref={file} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden onChange={(event) => void load(event)} />
+        <input
+          ref={file}
+          type="file"
+          accept=".csv,.tsv,.txt,text/csv,text/plain"
+          hidden
+          onChange={(event) => void load(event)}
+        />
         {rows.some((row) => !isBlank(row)) && (
           <Button variant="quiet" onClick={() => onChange([EMPTY_ROW])}>
             Clear
@@ -169,7 +175,13 @@ const Line = memo(function Line({ index, row, fields, who, columns, problem, onC
               {field === "transferable" ? (
                 <select
                   {...shared}
-                  value={/^(|n|no|false|0)$/i.test(row.transferable.trim()) ? "no" : /^(y|yes|true|1)$/i.test(row.transferable.trim()) ? "yes" : row.transferable}
+                  value={
+                    /^(|n|no|false|0)$/i.test(row.transferable.trim())
+                      ? "no"
+                      : /^(y|yes|true|1)$/i.test(row.transferable.trim())
+                        ? "yes"
+                        : row.transferable
+                  }
                   onChange={(event) => onChange(index, field, event.target.value)}
                   className={`${CELL} ${border}`}
                 >

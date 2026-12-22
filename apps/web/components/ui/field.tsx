@@ -18,7 +18,9 @@ export function Field({ label, unit, hint, error, mono = false, className = "", 
       <label htmlFor={id} className="mb-1.5 block font-medium text-15">
         {label}
       </label>
-      <div className={`flex min-h-11 items-stretch rounded-control border bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-streak ${error ? "border-danger" : "border-line-strong"}`}>
+      <div
+        className={`flex min-h-11 items-stretch rounded-control border bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-streak ${error ? "border-danger" : "border-line-strong"}`}
+      >
         <input
           autoComplete="off"
           spellCheck={false}

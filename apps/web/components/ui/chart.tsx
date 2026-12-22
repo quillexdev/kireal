@@ -56,7 +56,12 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
   const last = readings.length - 1;
 
   const move = (event: KeyboardEvent) => {
-    const steps: Record<string, number> = { ArrowLeft: (shown ?? 1) - 1, ArrowRight: (shown ?? -1) + 1, Home: 0, End: last };
+    const steps: Record<string, number> = {
+      ArrowLeft: (shown ?? 1) - 1,
+      ArrowRight: (shown ?? -1) + 1,
+      Home: 0,
+      End: last,
+    };
     const next = steps[event.key];
     if (next === undefined || last < 0) return;
     event.preventDefault();
@@ -77,11 +82,29 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
         {reading?.text}
       </figcaption>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the arrow keys move from one value to the next */}
-      <div role="group" aria-label={label} aria-describedby={id} tabIndex={0} onKeyDown={move} onBlur={() => setPointed(null)} className="pt-5 pb-8">
-        <svg aria-hidden="true" className="block h-56 w-full overflow-visible sm:h-72" onPointerLeave={() => setPointed(null)}>
+      <div
+        role="group"
+        aria-label={label}
+        aria-describedby={id}
+        tabIndex={0}
+        onKeyDown={move}
+        onBlur={() => setPointed(null)}
+        className="pt-5 pb-8"
+      >
+        <svg
+          aria-hidden="true"
+          className="block h-56 w-full overflow-visible sm:h-72"
+          onPointerLeave={() => setPointed(null)}
+        >
           {yTicks.map(({ at, text }) => (
             <g key={at}>
-              <line x1="0" x2="100%" y1={up(at)} y2={up(at)} className={at === 0 ? "stroke-line-strong" : "stroke-line"} />
+              <line
+                x1="0"
+                x2="100%"
+                y1={up(at)}
+                y2={up(at)}
+                className={at === 0 ? "stroke-line-strong" : "stroke-line"}
+              />
               {at > 0 && (
                 <text x="0" y={up(at)} dy="-6" className="fill-muted text-13">
                   {text}
@@ -91,7 +114,14 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
           ))}
           {xTicks.map(({ at, text }) => (
             <g key={at}>
-              <line x1={percent(at)} x2={percent(at)} y1="100%" y2="100%" transform="translate(0 0)" className="stroke-line-strong" />
+              <line
+                x1={percent(at)}
+                x2={percent(at)}
+                y1="100%"
+                y2="100%"
+                transform="translate(0 0)"
+                className="stroke-line-strong"
+              />
               <text
                 x={percent(at)}
                 y="100%"
@@ -106,7 +136,13 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
           {marks.map(({ at, text }) => (
             <g key={text}>
               <line x1={percent(at)} x2={percent(at)} y1="0" y2="100%" className="stroke-ink" strokeDasharray="2 4" />
-              <text x={percent(at)} y="0" dy="-6" textAnchor={at < 0.1 ? "start" : at > 0.9 ? "end" : "middle"} className="fill-ink text-13">
+              <text
+                x={percent(at)}
+                y="0"
+                dy="-6"
+                textAnchor={at < 0.1 ? "start" : at > 0.9 ? "end" : "middle"}
+                className="fill-ink text-13"
+              >
                 {text}
               </text>
             </g>
@@ -132,14 +168,23 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
               </g>
             ))}
           </svg>
-          {reading && <line x1={percent(reading.x)} x2={percent(reading.x)} y1="0" y2="100%" className="stroke-line-strong" />}
+          {reading && (
+            <line x1={percent(reading.x)} x2={percent(reading.x)} y1="0" y2="100%" className="stroke-line-strong" />
+          )}
           {lines
             .filter(({ dots }) => dots)
             .map(({ points, tone }, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: see above
               <g key={index}>
                 {points.map(({ x, y }) => (
-                  <circle key={x} cx={percent(x)} cy={up(y)} r={reading?.x === x ? 6 : 3.5} className={`${FILL[tone]} stroke-bg`} strokeWidth="1.5" />
+                  <circle
+                    key={x}
+                    cx={percent(x)}
+                    cy={up(y)}
+                    r={reading?.x === x ? 6 : 3.5}
+                    className={`${FILL[tone]} stroke-bg`}
+                    strokeWidth="1.5"
+                  />
                 ))}
               </g>
             ))}

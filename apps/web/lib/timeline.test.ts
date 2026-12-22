@@ -27,7 +27,11 @@ describe("datesBetween", () => {
       "Jul 2028",
       "Jan 2029",
     ]);
-    expect(datesBetween(day(2027, 1), day(2027, 1) + 7_200).map(({ text }) => text)).toEqual(["1 Jan, 00:00", "1 Jan, 01:00", "1 Jan, 02:00"]);
+    expect(datesBetween(day(2027, 1), day(2027, 1) + 7_200).map(({ text }) => text)).toEqual([
+      "1 Jan, 00:00",
+      "1 Jan, 01:00",
+      "1 Jan, 02:00",
+    ]);
     expect(datesBetween(day(2027, 1), day(2027, 1, 5))).toHaveLength(5);
   });
   it("never gives too many of them", () => {
@@ -40,7 +44,12 @@ describe("datesBetween", () => {
 
 describe("monthsBetween", () => {
   it("ends with the first month in which everything is free", () => {
-    expect(monthsBetween(day(2027, 11, 20), day(2028, 2, 10))).toEqual([day(2027, 12), day(2028, 1), day(2028, 2), day(2028, 3)]);
+    expect(monthsBetween(day(2027, 11, 20), day(2028, 2, 10))).toEqual([
+      day(2027, 12),
+      day(2028, 1),
+      day(2028, 2),
+      day(2028, 3),
+    ]);
     expect(monthsBetween(day(2027, 11), day(2027, 12))).toEqual([day(2027, 12)]);
   });
 });

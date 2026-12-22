@@ -14,7 +14,10 @@ function subscribe(listener: () => void): () => void {
 
 /** Text that fits into a URL without escapes. */
 export const pack = (text: string) =>
-  btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  btoa(String.fromCharCode(...new TextEncoder().encode(text)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 export function unpack(packed: string): string {
   try {
     const bytes = atob(packed.replace(/-/g, "+").replace(/_/g, "/"));
@@ -39,7 +42,11 @@ export function useUrlState(): [URLSearchParams | null, (values: Readonly<Record
     const given = Object.entries(next).filter(([, value]) => value !== "");
     const text = new URLSearchParams(given).toString();
     // This doesn't add a step to the history, so Back leaves the page.
-    window.history.replaceState(window.history.state, "", text ? `#${text}` : window.location.pathname + window.location.search);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      text ? `#${text}` : window.location.pathname + window.location.search,
+    );
     for (const notify of listeners) notify();
   };
   return [values, set];

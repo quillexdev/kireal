@@ -20,13 +20,14 @@ export function Answer({ report }: { readonly report: Report }) {
   return (
     <div>
       <p className={large}>
-        If all <Amount value={sellable} unit={token} /> that can be sold went to the pools now, sellers would get {paid}.
+        If all <Amount value={sellable} unit={token} /> that can be sold went to the pools now, sellers would get {paid}
+        .
       </p>
       <p className="mt-4 max-w-[40em] text-17 text-muted sm:text-22">
         {ratio && (
           <>
-            That's <strong className="font-medium text-ink">{ratio}</strong> of its <Amount value={face} unit={quote} /> face
-            value.{" "}
+            That's <strong className="font-medium text-ink">{ratio}</strong> of its <Amount value={face} unit={quote} />{" "}
+            face value.{" "}
           </>
         )}
         {sold !== null && (

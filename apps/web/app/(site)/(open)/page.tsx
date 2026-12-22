@@ -19,10 +19,7 @@ const STEPS = [
     "Set aside what can't be sold",
     "Burned tokens, tokens already in the pools, and locked tokens that haven't vested don't count.",
   ],
-  [
-    "Sell it, step by step",
-    "Two engines run the same integer math as Uniswap's contracts, down to the last unit.",
-  ],
+  ["Sell it, step by step", "Two engines run the same integer math as Uniswap's contracts, down to the last unit."],
   ["Check it against the chain", "Uniswap's own quoter prices the same sale at the same block."],
 ] as const;
 
@@ -30,7 +27,9 @@ export default async function Home() {
   const reports = await early<Page<ReportItem>>(paths.reports(HOME_REPORTS), 10);
   return (
     <div className="sheet pt-10 pb-12 sm:pt-18">
-      <h1 className="max-w-[17em] text-42 tracking-[-0.025em] sm:text-64">See what a token can actually be sold for.</h1>
+      <h1 className="max-w-[17em] text-42 tracking-[-0.025em] sm:text-64">
+        See what a token can actually be sold for.
+      </h1>
       <p className="measure mt-5 text-17 text-muted sm:text-22">
         Market cap assumes everyone sells at the last price. Kireal works out what the pools would really pay.
       </p>

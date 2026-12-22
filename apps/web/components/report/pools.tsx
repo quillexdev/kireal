@@ -79,7 +79,8 @@ export function Pools({ report, index }: { readonly report: Report; readonly ind
       {hookedPools.length > 0 && (
         <div>
           <p className="measure mb-4 text-15 text-muted">
-            These pools use a hook that can change a swap. Their numbers come from Uniswap's quoter, not from Kireal's engine.
+            These pools use a hook that can change a swap. Their numbers come from Uniswap's quoter, not from Kireal's
+            engine.
           </p>
           <DataTable
             caption={`Pools with a hook, and what the quoter says about a sale of ${at}`}
@@ -94,7 +95,11 @@ export function Pools({ report, index }: { readonly report: Report; readonly ind
                 end: true,
                 render: ({ index: pool }) => {
                   const out = quoteOf(pool);
-                  return out === undefined ? <span className="text-muted">Not quoted</span> : <Amount value={out} unit={quote} />;
+                  return out === undefined ? (
+                    <span className="text-muted">Not quoted</span>
+                  ) : (
+                    <Amount value={out} unit={quote} />
+                  );
                 },
               },
             ]}
@@ -112,7 +117,11 @@ export function Pools({ report, index }: { readonly report: Report; readonly ind
               rows={skippedPools}
               keyOf={({ id }) => id}
               columns={[
-                { title: "Pool", head: true, render: ({ id }) => <PoolName kind={id.length === 42 ? "v3" : "v4"} id={id} /> },
+                {
+                  title: "Pool",
+                  head: true,
+                  render: ({ id }) => <PoolName kind={id.length === 42 ? "v3" : "v4"} id={id} />,
+                },
                 { title: "Reason", render: ({ reason }) => SKIPPED[reason] },
               ]}
             />

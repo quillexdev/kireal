@@ -1,4 +1,4 @@
-import { type Asset, ASSETS, type Report } from "./api";
+import { ASSETS, type Asset, type Report } from "./api";
 import { amountText, bpsText, formatAmount, formatRatio, share, symbolOf, type Unit } from "./format";
 
 /** One size of a sale, with the numbers that a page draws. */

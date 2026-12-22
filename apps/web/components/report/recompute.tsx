@@ -12,7 +12,15 @@ import type { Recompute } from "./use-recompute";
 const ORDER = ["downloading", "running", "comparing"] as const;
 
 /** What this browser is doing to check a report, and what came out of it. */
-export function RecomputePanel({ report, state, onRetry }: { readonly report: Report; readonly state: Recompute; readonly onRetry: () => void }) {
+export function RecomputePanel({
+  report,
+  state,
+  onRetry,
+}: {
+  readonly report: Report;
+  readonly state: Recompute;
+  readonly onRetry: () => void;
+}) {
   if (state.at === "idle") return null;
   if (state.at === "failed") return <ErrorState error={state.error} onRetry={onRetry} />;
   if (state.at === "match" || state.at === "differs") return <Outcome report={report} state={state} />;
@@ -22,11 +30,19 @@ export function RecomputePanel({ report, state, onRetry }: { readonly report: Re
     `Running ${plural(report.pools.length + report.hookedPools.length, "pool")} at ${report.sizes.length} sizes`,
     "Comparing hashes",
   ];
-  const steps = texts.map((text, i): StepLine => ({ text, state: i < now ? "done" : i === now ? "running" : "waiting" }));
+  const steps = texts.map(
+    (text, i): StepLine => ({ text, state: i < now ? "done" : i === now ? "running" : "waiting" }),
+  );
   return <StepProgress steps={steps} label="Computing the report again" />;
 }
 
-function Outcome({ report, state }: { readonly report: Report; readonly state: Extract<Recompute, { at: "match" | "differs" }> }) {
+function Outcome({
+  report,
+  state,
+}: {
+  readonly report: Report;
+  readonly state: Extract<Recompute, { at: "match" | "differs" }>;
+}) {
   const isMatch = state.at === "match";
   return (
     <div role="status" className={`border-l-2 py-1 pl-5 ${isMatch ? "border-ok" : "border-danger"}`}>

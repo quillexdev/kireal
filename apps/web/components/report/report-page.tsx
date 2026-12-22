@@ -10,7 +10,11 @@ import { ReportSheet } from "./report-sheet";
 
 /** One report, as it was made. Only its anchors can still grow. */
 export function ReportPage({ hash, initial }: { readonly hash: string; readonly initial: Report | null }) {
-  const { data: report, error, refetch } = useQuery({
+  const {
+    data: report,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["report", hash],
     queryFn: ({ signal }) => getJson<Report>(paths.report(hash), { signal }),
     ...(initial && { initialData: initial }),

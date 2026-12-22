@@ -29,7 +29,12 @@ export interface Schedule {
 const HOUR = 3_600;
 const DAY = 86_400;
 /** The same limits as in KirealLocks. */
-export const LIMITS = { minDuration: HOUR, maxDuration: 3_650 * DAY, maxPast: 365 * DAY, maxFuture: 3_650 * DAY } as const;
+export const LIMITS = {
+  minDuration: HOUR,
+  maxDuration: 3_650 * DAY,
+  maxPast: 365 * DAY,
+  maxFuture: 3_650 * DAY,
+} as const;
 /** Schedules in one transaction. */
 export const MAX_BATCH = 100;
 
@@ -57,7 +62,10 @@ function cellsOf(line: string, separator: string): string[] {
 
 /** Reads lines that were pasted from a spreadsheet or come from a file. Empty lines and a line of titles are left out. */
 export function readRows(text: string): Row[] {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/).filter((line) => line.trim() !== "");
+  const lines = text
+    .replace(/^\uFEFF/, "")
+    .split(/\r\n|\r|\n/)
+    .filter((line) => line.trim() !== "");
   const [first = ""] = lines;
   const separator = first.includes("\t") ? "\t" : first.includes(";") ? ";" : ",";
   const rows = lines.map((line) => cellsOf(line, separator));
@@ -79,11 +87,16 @@ export function writeRows(rows: readonly Row[]): string {
 export function readTime(text: string): number | null {
   const plain = text.trim();
   if (/^\d{9,11}$/.test(plain)) return Number(plain);
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?(?: ?(?:Z|UTC))?$/i.exec(plain);
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?(?: ?(?:Z|UTC))?$/i.exec(
+    plain,
+  );
   if (!match) return null;
-  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match.slice(1).map((part) => Number(part ?? 0));
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match
+    .slice(1)
+    .map((part) => Number(part ?? 0));
   const time = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  const isReal = time.getUTCMonth() === month - 1 && time.getUTCDate() === day && hour < 24 && minute < 60 && second < 60;
+  const isReal =
+    time.getUTCMonth() === month - 1 && time.getUTCDate() === day && hour < 24 && minute < 60 && second < 60;
   return isReal ? time.getTime() / 1_000 : null;
 }
 /** The shortest text that `readTime` reads back as the same moment. */
@@ -127,7 +140,8 @@ export function checkRow(row: Row, { decimals, lockAt }: RowRules): Schedule | s
   if (lockAt !== null && start < lockAt - LIMITS.maxPast) return "the start can't be more than a year ago.";
   if (lockAt !== null && start > lockAt + LIMITS.maxFuture) return "the start can't be more than 3,650 days from now.";
   const answer = row.transferable.trim().toLowerCase();
-  if (!["", "yes", "no", "y", "n", "true", "false", "1", "0"].includes(answer)) return "use yes or no for transferable.";
+  if (!["", "yes", "no", "y", "n", "true", "false", "1", "0"].includes(answer))
+    return "use yes or no for transferable.";
   const transferable = ["yes", "y", "true", "1"].includes(answer);
   return { who: lockAt === null ? who : who.toLowerCase(), amount, start, cliff, end, transferable };
 }

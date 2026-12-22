@@ -29,5 +29,9 @@ export function useSales(report: Report, amounts: readonly bigint[]) {
     // The last numbers stay until the new ones are there.
     placeholderData: (previous) => previous,
   });
-  return { sales: sales.data, error: opened.error ?? sales.error, isSettled: sales.isSuccess && !sales.isPlaceholderData };
+  return {
+    sales: sales.data,
+    error: opened.error ?? sales.error,
+    isSettled: sales.isSuccess && !sales.isPlaceholderData,
+  };
 }

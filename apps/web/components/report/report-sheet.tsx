@@ -103,7 +103,10 @@ function Details({ report, token, sizes, index, onPick }: DetailsProps) {
         <CustomAmount report={report} />
       </div>
 
-      <Section title="Exit curve" note="What the pools would pay for sales of different sizes, next to what the last price says they're worth.">
+      <Section
+        title="Exit curve"
+        note="What the pools would pay for sales of different sizes, next to what the last price says they're worth."
+      >
         <ExitCurve report={report} index={index} onPick={onPick} />
       </Section>
       <Section title="Pools">
@@ -125,8 +128,8 @@ function Details({ report, token, sizes, index, onPick }: DetailsProps) {
       </Section>
       <Section title="Limits">
         <p className="measure">
-          Kireal reads pools, not the token's own rules. A token can still tax, limit or block transfers. New buyers, other
-          exchanges and gas aren't included.
+          Kireal reads pools, not the token's own rules. A token can still tax, limit or block transfers. New buyers,
+          other exchanges and gas aren't included.
         </p>
       </Section>
     </>

@@ -21,7 +21,9 @@ export function spanOf(schedules: readonly Vesting[]): { from: number; to: numbe
 
 /** Every moment where the sum of some schedules changes its direction. A cliff counts twice, because the sum jumps there. */
 export function bendsOf(schedules: readonly Vesting[], from: number, to: number): number[] {
-  const moments = schedules.flatMap(({ start, cliff, end }) => (cliff > start ? [start, cliff - 1, cliff, end] : [start, end]));
+  const moments = schedules.flatMap(({ start, cliff, end }) =>
+    cliff > start ? [start, cliff - 1, cliff, end] : [start, end],
+  );
   return [...new Set([from, ...moments, to])].filter((time) => time >= from && time <= to).sort((a, b) => a - b);
 }
 
@@ -38,7 +40,15 @@ export function datesBetween(from: number, to: number, most = 6): { time: number
   if (step) {
     const times: number[] = [];
     for (let time = Math.ceil(from / step) * step; time <= to; time += step) times.push(time);
-    return times.map((time) => ({ time, text: step < DAY ? momentText(time).replace(/ \d{4},/, ",").replace(" UTC", "") : dayText(time) }));
+    return times.map((time) => ({
+      time,
+      text:
+        step < DAY
+          ? momentText(time)
+              .replace(/ \d{4},/, ",")
+              .replace(" UTC", "")
+          : dayText(time),
+    }));
   }
   const months = MONTHS.find((count) => span / (count * 30.4 * DAY) <= most - 1) ?? 120;
   const first = new Date(from * 1_000);

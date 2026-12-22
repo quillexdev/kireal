@@ -14,9 +14,19 @@ interface AddressChipProps {
 }
 
 /** An address or a hash. It can always be copied whole, and it leads to the block explorer where there is one. */
-export function AddressChip({ value, what = "address", place = "address", full = false, copy = true }: AddressChipProps) {
+export function AddressChip({
+  value,
+  what = "address",
+  place = "address",
+  full = false,
+  copy = true,
+}: AddressChipProps) {
   const href = explorer(place, value);
-  const text = <span className={`font-mono text-[0.92em] ${full ? "break-all" : "whitespace-nowrap"}`}>{full ? value : shortHex(value)}</span>;
+  const text = (
+    <span className={`font-mono text-[0.92em] ${full ? "break-all" : "whitespace-nowrap"}`}>
+      {full ? value : shortHex(value)}
+    </span>
+  );
   return (
     <span className="inline-flex max-w-full items-center" title={value}>
       {href ? (

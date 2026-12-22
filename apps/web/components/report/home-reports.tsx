@@ -80,7 +80,11 @@ export function RecentReports({ initial }: { readonly initial: Reports | null })
               </Link>
             ),
           },
-          { title: "Face value", end: true, render: ({ face, quote }) => <Amount value={face} unit={quoteUnit(quote)} /> },
+          {
+            title: "Face value",
+            end: true,
+            render: ({ face, quote }) => <Amount value={face} unit={quoteUnit(quote)} />,
+          },
           {
             title: "Exit value",
             end: true,

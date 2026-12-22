@@ -62,7 +62,11 @@ export function useTransaction() {
       setState({ at: "confirmed", hash: receipt.transactionHash });
       return receipt;
     } catch (error) {
-      setState({ at: "failed", text: error instanceof Refused ? error.message : walletErrorText(error, firstLine), hash });
+      setState({
+        at: "failed",
+        text: error instanceof Refused ? error.message : walletErrorText(error, firstLine),
+        hash,
+      });
       return null;
     }
   };

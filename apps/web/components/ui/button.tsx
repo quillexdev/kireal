@@ -9,7 +9,8 @@ const LOOKS: Record<Variant, string> = {
 };
 const BASE =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-control text-15 font-medium transition-colors duration-150";
-const OFF = "aria-disabled:border-line aria-disabled:bg-transparent aria-disabled:text-muted aria-disabled:no-underline";
+const OFF =
+  "aria-disabled:border-line aria-disabled:bg-transparent aria-disabled:text-muted aria-disabled:no-underline";
 
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled"> {
   readonly variant?: Variant;
@@ -19,7 +20,15 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   readonly reason?: string | null | undefined;
 }
 
-export function Button({ variant = "secondary", busy = false, reason, className = "", children, onClick, ...rest }: ButtonProps) {
+export function Button({
+  variant = "secondary",
+  busy = false,
+  reason,
+  className = "",
+  children,
+  onClick,
+  ...rest
+}: ButtonProps) {
   const id = useId();
   const off = busy || Boolean(reason);
   const button = (

@@ -72,7 +72,10 @@ export function streakFor(hash: string, share: number): Streak {
 
   // Close to either edge there is less room, so everything gets smaller.
   const scale = Math.min(1, area / REACH, (FIELD - area) / REACH);
-  const added = rows.reduce((sum, { height, offset, speck }) => sum + height * (offset + (speck ? speck.length * speck.part : 0)), 0);
+  const added = rows.reduce(
+    (sum, { height, offset, speck }) => sum + height * (offset + (speck ? speck.length * speck.part : 0)),
+    0,
+  );
   const middle = area - (scale * added) / FIELD;
   const n = (value: number) => String(Math.round(value * 100) / 100);
 

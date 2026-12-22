@@ -29,12 +29,17 @@ export function Section({ title, id, note, children }: SectionProps) {
 export function Facts({ items }: { readonly items: readonly (readonly [string, ReactNode] | null | false)[] }) {
   return (
     <dl className="text-15">
-      {items.filter((item) => item !== null && item !== false).map(([name, value]) => (
-        <div key={name} className="grid grid-cols-1 gap-x-6 border-line border-b py-2.5 first:border-t sm:grid-cols-[13rem_minmax(0,1fr)]">
-          <dt className="text-muted">{name}</dt>
-          <dd className="min-w-0">{value}</dd>
-        </div>
-      ))}
+      {items
+        .filter((item) => item !== null && item !== false)
+        .map(([name, value]) => (
+          <div
+            key={name}
+            className="grid grid-cols-1 gap-x-6 border-line border-b py-2.5 first:border-t sm:grid-cols-[13rem_minmax(0,1fr)]"
+          >
+            <dt className="text-muted">{name}</dt>
+            <dd className="min-w-0">{value}</dd>
+          </div>
+        ))}
     </dl>
   );
 }

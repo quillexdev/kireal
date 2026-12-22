@@ -47,7 +47,15 @@ export function CustomAmount({ report }: { readonly report: Report }) {
   );
 }
 
-function SaleText({ sale, token, quote }: { readonly sale: NonNullable<ReturnType<typeof useSales>["sales"]>[number]; readonly token: ReturnType<typeof tokenUnit>; readonly quote: ReturnType<typeof quoteUnit> }) {
+function SaleText({
+  sale,
+  token,
+  quote,
+}: {
+  readonly sale: NonNullable<ReturnType<typeof useSales>["sales"]>[number];
+  readonly token: ReturnType<typeof tokenUnit>;
+  readonly quote: ReturnType<typeof quoteUnit>;
+}) {
   const { amount, used, out, spot } = sale;
   const gap = spot - out;
   const impact = formatRatio(gap < 0n ? -gap : gap, spot);

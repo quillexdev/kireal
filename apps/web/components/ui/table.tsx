@@ -40,7 +40,11 @@ export function DataTable<Row>({ caption, columns, rows, keyOf }: DataTableProps
       </thead>
       <tbody role="rowgroup" className="block sm:table-row-group">
         {rows.map((row, index) => (
-          <tr key={keyOf(row, index)} role="row" className="block border-line border-b py-3 first:border-t sm:table-row sm:first:border-t-0">
+          <tr
+            key={keyOf(row, index)}
+            role="row"
+            className="block border-line border-b py-3 first:border-t sm:table-row sm:first:border-t-0"
+          >
             {columns.map(({ title, render, end, head }) => (
               <td
                 key={title}
@@ -52,7 +56,9 @@ export function DataTable<Row>({ caption, columns, rows, keyOf }: DataTableProps
                     {title}
                   </span>
                 )}
-                <span className={`min-w-0 ${head ? "font-medium" : "text-right sm:text-inherit"}`}>{render(row, index)}</span>
+                <span className={`min-w-0 ${head ? "font-medium" : "text-right sm:text-inherit"}`}>
+                  {render(row, index)}
+                </span>
               </td>
             ))}
           </tr>

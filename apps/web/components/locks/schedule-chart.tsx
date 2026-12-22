@@ -40,7 +40,10 @@ export function ScheduleChart({ label, groups, unit, now, span, describe }: Sche
   const lines = groups.map(({ name, schedules }): Line => {
     below.push(...schedules);
     const stack = [...below];
-    const size = share(schedules.reduce((sum, { amount }) => sum + amount, 0n), total);
+    const size = share(
+      schedules.reduce((sum, { amount }) => sum + amount, 0n),
+      total,
+    );
     return {
       // A thin layer has no room for its name. The table has all of them.
       name: groups.length > 1 && size > 0.08 ? name : "",
@@ -57,7 +60,8 @@ export function ScheduleChart({ label, groups, unit, now, span, describe }: Sche
   const times = [...moments].sort((a, b) => a - b);
   const readings = times.map((time): Reading => {
     const free = vestedOf(all, time);
-    const text = describe?.(time, free) ?? `${momentText(time)}: ${amountText(free, unit)} vested of ${amountText(total, unit)}`;
+    const text =
+      describe?.(time, free) ?? `${momentText(time)}: ${amountText(free, unit)} vested of ${amountText(total, unit)}`;
     return { x: x(time), text };
   });
   const marks: Tick[] = isNowInside ? [{ at: x(now), text: "now" }] : [];

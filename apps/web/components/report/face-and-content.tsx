@@ -31,7 +31,16 @@ const GAP = 20;
  * The outline is what the last price says a sale is worth. The streak in it is what the pools would really pay, on the
  * same scale: the filled share of the area is the exit ratio.
  */
-export function FaceAndContent({ hash, share, face, exit, label, progress = null, matched = false, draw = false }: FaceAndContentProps) {
+export function FaceAndContent({
+  hash,
+  share,
+  face,
+  exit,
+  label,
+  progress = null,
+  matched = false,
+  draw = false,
+}: FaceAndContentProps) {
   const id = useId();
   const unknown = share === null;
   const { path, solid, end } = streakFor(hash, share ?? 0);
@@ -71,7 +80,13 @@ export function FaceAndContent({ hash, share, face, exit, label, progress = null
         <clipPath id={`${id}-drawn`} clipPathUnits="objectBoundingBox">
           <rect width={drawn} height="1" className={draw ? "draw-streak" : undefined} />
         </clipPath>
-        <pattern id={`${id}-unknown`} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <pattern
+          id={`${id}-unknown`}
+          width="10"
+          height="10"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
           <path d="M0 0V10" className="stroke-line-strong" strokeWidth="1.5" />
         </pattern>
       </defs>
@@ -88,7 +103,13 @@ export function FaceAndContent({ hash, share, face, exit, label, progress = null
               </text>
             </svg>
           ) : (
-            <text key={at} x={GAP} y="100%" className={`fill-streak ${show}`} transform={`translate(0 ${-(words[1] ? size * 1.12 : 0) - GAP})`}>
+            <text
+              key={at}
+              x={GAP}
+              y="100%"
+              className={`fill-streak ${show}`}
+              transform={`translate(0 ${-(words[1] ? size * 1.12 : 0) - GAP})`}
+            >
               {text(size, GAP)}
             </text>
           ),
@@ -104,7 +125,13 @@ export function FaceAndContent({ hash, share, face, exit, label, progress = null
           {!unknown &&
             WIDTHS.map(({ at, size, show }) =>
               place(at, size) === "outside" ? null : (
-                <text key={at} x={GAP} y="100%" className={`fill-on-streak ${show}`} transform={`translate(0 ${-(words[1] ? size * 1.12 : 0) - GAP})`}>
+                <text
+                  key={at}
+                  x={GAP}
+                  y="100%"
+                  className={`fill-on-streak ${show}`}
+                  transform={`translate(0 ${-(words[1] ? size * 1.12 : 0) - GAP})`}
+                >
                   {text(size, GAP)}
                 </text>
               ),
@@ -119,11 +146,24 @@ export function FaceAndContent({ hash, share, face, exit, label, progress = null
         className={`stroke-ink transition-[stroke-width] duration-200 ${matched ? "[stroke-width:5]" : "[stroke-width:1.5]"}`}
       />
       {unknown && (
-        <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" className="fill-ink stroke-surface font-medium text-22 [paint-order:stroke] [stroke-width:14]">
+        <text
+          x="50%"
+          y="50%"
+          textAnchor="middle"
+          dominantBaseline="middle"
+          className="fill-ink stroke-surface font-medium text-22 [paint-order:stroke] [stroke-width:14]"
+        >
           Not quoted
         </text>
       )}
-      <text x="100%" y="0" textAnchor="end" dominantBaseline="middle" transform={`translate(${-GAP} 0)`} className="fill-ink stroke-bg font-medium text-15 [paint-order:stroke] [stroke-linejoin:round] [stroke-width:12] sm:text-17">
+      <text
+        x="100%"
+        y="0"
+        textAnchor="end"
+        dominantBaseline="middle"
+        transform={`translate(${-GAP} 0)`}
+        className="fill-ink stroke-bg font-medium text-15 [paint-order:stroke] [stroke-linejoin:round] [stroke-width:12] sm:text-17"
+      >
         {/* One piece of text, or the halo of its second half would cover the end of the first. */}
         {face ? `Face value ${face}` : "Face value"}
       </text>

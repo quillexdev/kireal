@@ -31,7 +31,12 @@ export function ExitCurve({ report, index, onPick }: ExitCurveProps) {
   // The face value is a curve on this scale, so it needs more points than there are sizes.
   const face = Array.from({ length: 41 }, (_, i) => ({ x: i / 40, y: share(whole.face, top) * (i / 40) ** 2 }));
   const lines: Line[] = [
-    { name: `Face value ${amountText(whole.face, quote)}`, tone: "ink", side: isAbove ? "below" : "above", points: face },
+    {
+      name: `Face value ${amountText(whole.face, quote)}`,
+      tone: "ink",
+      side: isAbove ? "below" : "above",
+      points: face,
+    },
     {
       name: last ? `Exit value ${amountText(last.exit, quote)}` : "Exit value",
       tone: "streak",

@@ -4,7 +4,15 @@ import { Button } from "./button";
 import { WarningIcon } from "./icons";
 
 /** Nothing is here yet, and that's fine. It says what to do about it. */
-export function EmptyState({ title, children, action }: { readonly title: string; readonly children?: ReactNode; readonly action?: ReactNode }) {
+export function EmptyState({
+  title,
+  children,
+  action,
+}: {
+  readonly title: string;
+  readonly children?: ReactNode;
+  readonly action?: ReactNode;
+}) {
   return (
     <div className="border-line-strong border-l-2 py-2 pl-5">
       <p className="text-22">{title}</p>
@@ -15,7 +23,15 @@ export function EmptyState({ title, children, action }: { readonly title: string
 }
 
 /** Something didn't work. It says what, and offers to try again if that can help. */
-export function ErrorState({ error, onRetry, children }: { readonly error: unknown; readonly onRetry?: () => void; readonly children?: ReactNode }) {
+export function ErrorState({
+  error,
+  onRetry,
+  children,
+}: {
+  readonly error: unknown;
+  readonly onRetry?: () => void;
+  readonly children?: ReactNode;
+}) {
   return (
     <div role="alert" className="border-danger border-l-2 py-2 pl-5">
       <p className="flex gap-3">
@@ -42,11 +58,19 @@ export function Skeleton({ className = "h-5 w-40" }: { readonly className?: stri
 }
 
 /** A remark that people should read before they go on. */
-export function Notice({ tone = "warn", children }: { readonly tone?: "warn" | "danger" | "plain"; readonly children: ReactNode }) {
+export function Notice({
+  tone = "warn",
+  children,
+}: {
+  readonly tone?: "warn" | "danger" | "plain";
+  readonly children: ReactNode;
+}) {
   const looks = { warn: "border-warn", danger: "border-danger", plain: "border-line-strong" };
   return (
     <div className={`flex gap-3 border-l-2 py-1 pl-4 text-15 ${looks[tone]}`}>
-      {tone !== "plain" && <WarningIcon className={`mt-0.5 shrink-0 ${tone === "warn" ? "text-warn" : "text-danger"}`} />}
+      {tone !== "plain" && (
+        <WarningIcon className={`mt-0.5 shrink-0 ${tone === "warn" ? "text-warn" : "text-danger"}`} />
+      )}
       <div className="measure min-w-0">{children}</div>
     </div>
   );

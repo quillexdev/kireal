@@ -135,7 +135,9 @@ export function TokenSearch({ large = false }: { readonly large?: boolean }) {
           </div>
           <p role="status" className="px-4 py-2.5 text-13 text-muted">
             {isOpen && error !== null && errorText(error)}
-            {isOpen && nothing && (isAddress(wanted) ? "There's no token at this address." : "No token found. Try its address.")}
+            {isOpen &&
+              nothing &&
+              (isAddress(wanted) ? "There's no token at this address." : "No token found. Try its address.")}
             {isOpen && found.length > 0 && "Anyone can give a token any name, so compare the address."}
           </p>
         </div>
