@@ -1,0 +1,61 @@
+/** The contracts' ABIs, as fixed in docs/17 section 4. This is the only engine file that needs viem. */
+import { parseAbi } from "viem";
+
+export const mathAbi = parseAbi([
+  "function mulDiv(uint256 a, uint256 b, uint256 d) external pure returns (uint256)",
+  "function mulDivUp(uint256 a, uint256 b, uint256 d) external pure returns (uint256)",
+  "function sqrtPriceAtTick(int24 tick) external pure returns (uint160)",
+  "function tickAtSqrtPrice(uint160 sqrtPrice) external pure returns (int24)",
+  "function amount0Delta(uint160 a, uint160 b, uint128 liquidity, bool roundUp) external pure returns (uint256)",
+  "function amount1Delta(uint160 a, uint160 b, uint128 liquidity, bool roundUp) external pure returns (uint256)",
+  "function nextSqrtPriceFromInput(uint160 sqrtPrice, uint128 liquidity, uint256 amountIn, bool zeroForOne) external pure returns (uint160)",
+  "function swapStep(uint160 sqrtPrice, uint160 target, uint128 liquidity, uint256 amountRemaining, uint24 feePips) external pure returns (uint160 next, uint256 amountIn, uint256 amountOut, uint256 fee)",
+  "function curveBuy(uint256 x, uint256 y, uint256 k, uint256 feeBps, uint256 ethIn) external pure returns (uint256 newX, uint256 newY, uint256 fee, uint256 tokensOut)",
+  "function curveSell(uint256 x, uint256 y, uint256 k, uint256 feeBps, uint256 x0, uint256 tokensIn) external pure returns (uint256 newX, uint256 newY, uint256 fee, uint256 ethOut)",
+  "function vested(uint256 total, uint64 start, uint64 cliff, uint64 duration, uint64 timestamp) external pure returns (uint256)",
+  "function VERSION() external view returns (uint256)",
+  "error InvalidInput()",
+  "error ExceedsCirculating()",
+]);
+
+export const locksAbi = parseAbi([
+  "struct Lock { address token; uint64 start; address beneficiary; uint64 cliff; address creator; uint64 duration; bool transferable; uint256 total; uint256 released; }",
+  "struct Schedule { address beneficiary; uint256 amount; uint64 start; uint64 cliff; uint64 duration; bool transferable; }",
+  "function create(address token, Schedule[] schedules) external returns (uint256 firstLockId)",
+  "function release(uint256 lockId) external returns (uint256 amount)",
+  "function releaseMany(uint256[] lockIds) external returns (uint256 releasedCount)",
+  "function transferBeneficiary(uint256 lockId, address to) external",
+  "function acceptBeneficiary(uint256 lockId) external",
+  "function getLock(uint256 lockId) external view returns (Lock)",
+  "function vestedAt(uint256 lockId, uint64 timestamp) external view returns (uint256)",
+  "function releasable(uint256 lockId) external view returns (uint256)",
+  "function VERSION() external view returns (uint256)",
+  "function MAX_BATCH() external view returns (uint256)",
+  "function MIN_DURATION() external view returns (uint64)",
+  "function MAX_DURATION() external view returns (uint64)",
+  "function MAX_PAST_START() external view returns (uint64)",
+  "function lockCount() external view returns (uint256)",
+  "function lockedOf(address token) external view returns (uint256)",
+  "function pendingBeneficiary(uint256 lockId) external view returns (address)",
+  "event LockCreated(uint256 indexed lockId, address indexed token, address indexed beneficiary, address creator, uint256 total, uint64 start, uint64 cliff, uint64 duration, bool transferable)",
+  "event LockReleased(uint256 indexed lockId, address indexed beneficiary, uint256 amount)",
+  "event BeneficiaryTransferStarted(uint256 indexed lockId, address indexed from, address indexed to)",
+  "event BeneficiaryTransferred(uint256 indexed lockId, address indexed from, address indexed to)",
+  "error InvalidSchedule(uint256 index)",
+  "error InvalidBatch()",
+  "error UnsupportedToken()",
+  "error UnknownLock()",
+  "error NothingToRelease()",
+  "error NotTransferable()",
+  "error NotBeneficiary()",
+]);
+
+export const reportsAbi = parseAbi([
+  "function anchor(bytes32 reportHash, address token, uint64 l2Block) external",
+  "function VERSION() external view returns (uint256)",
+  "function firstAnchor(bytes32 reportHash) external view returns (address by, uint64 at)",
+  "function hasAnchored(bytes32 reportHash, address by) external view returns (bool)",
+  "event ReportAnchored(bytes32 indexed reportHash, address indexed token, address indexed by, uint64 l2Block, bool first)",
+  "error InvalidReport()",
+  "error AlreadyAnchored()",
+]);
