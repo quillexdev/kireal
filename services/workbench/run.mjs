@@ -328,9 +328,7 @@ function summary(job) {
   ];
   job.commands.forEach((command, i) => {
     const r = job.results[i];
-    lines.push(
-      `  [${i + 1}] ${outcome(r, job)}  ${command}`,
-    );
+    lines.push(`  [${i + 1}] ${outcome(r, job)}  ${command}`);
   });
   if (job.error) lines.push(`  ${job.error}`);
   return lines.join("\n");

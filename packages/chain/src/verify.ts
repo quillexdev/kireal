@@ -23,7 +23,11 @@ export async function checkContracts(client: PublicClient, config: ChainConfig):
       const actual = String(await work()).toLowerCase();
       return { id, passed: actual === expected.toLowerCase(), detail: actual === "" ? "empty" : actual };
     } catch (error) {
-      return { id, passed: false, detail: error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error) };
+      return {
+        id,
+        passed: false,
+        detail: error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error),
+      };
     }
   };
   const hasCode = async (name: string, address: Address): Promise<Check> => {

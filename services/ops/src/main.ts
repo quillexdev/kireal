@@ -7,7 +7,8 @@ const COMMANDS: Record<string, (args: readonly string[]) => Promise<boolean>> = 
   "preflight-rpc": preflightRpc,
 };
 
-const [name = "", ...args] = process.argv.length > 2 ? process.argv.slice(2) : (process.env.OPS_COMMAND ?? "").split(" ").filter(Boolean);
+const [name = "", ...args] =
+  process.argv.length > 2 ? process.argv.slice(2) : (process.env.OPS_COMMAND ?? "").split(" ").filter(Boolean);
 const command = COMMANDS[name];
 if (command) process.exitCode = (await command(args)) ? 0 : 1;
 else {
