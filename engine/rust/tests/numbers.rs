@@ -157,7 +157,12 @@ fn shifts_equal_divisions() {
     let mut r = Random::new(3);
     for _ in 0..200_000 {
         let (a, b) = (r.any(), r.any());
-        for (bits, unit) in [(0, ONE), (32, small(1 << 32)), (96, Q96), (128, U256 { limbs: [0, 0, 1, 0] })] {
+        for (bits, unit) in [
+            (0, ONE),
+            (32, small(1 << 32)),
+            (96, Q96),
+            (128, U256 { limbs: [0, 0, 1, 0] }),
+        ] {
             assert_eq!(mul_shift(a, b, bits, false), mul_div(a, b, unit));
             assert_eq!(mul_shift(a, b, bits, true), mul_div_up(a, b, unit));
         }
@@ -216,6 +221,12 @@ fn hashes_match_known_values() {
         write_hex(&keccak256(bytes), &mut out);
         String::from_utf8(out).unwrap()
     };
-    assert_eq!(hash(b""), "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470");
-    assert_eq!(hash(b"abc"), "0x4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45");
+    assert_eq!(
+        hash(b""),
+        "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+    );
+    assert_eq!(
+        hash(b"abc"),
+        "0x4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
+    );
 }

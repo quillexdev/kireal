@@ -2,21 +2,18 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   amount0Delta,
-  amount1Delta,
   curveBuy,
   curveSell,
   fitsType,
   KirealError,
   MATH_CALLS,
   MAX_U256,
-  mulDiv,
   mulDivUp,
   nextSqrtPriceFromInput,
   sqrtPriceAtTick,
   swapStep,
   tickAtSqrtPrice,
   type Value,
-  vested,
 } from "./index.ts";
 
 const M = MAX_U256;

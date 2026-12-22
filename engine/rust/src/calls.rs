@@ -54,7 +54,12 @@ impl Arguments<'_> {
     }
     /// The first four arguments of both curve formulas.
     fn curve(&self) -> Result<Curve, Failure> {
-        Ok(Curve { x: self.number(0)?, y: self.number(1)?, k: self.number(2)?, fee_bps: self.number(3)? })
+        Ok(Curve {
+            x: self.number(0)?,
+            y: self.number(1)?,
+            k: self.number(2)?,
+            fee_bps: self.number(3)?,
+        })
     }
 }
 
@@ -79,7 +84,12 @@ fn call(line: &[u8], out: &mut Vec<u8>) -> Result<(), Failure> {
         (b"amount0Delta", 4) => vec![amount0_delta(a.price(0)?, a.price(1)?, a.liquidity(2)?, a.flag(3)?)?],
         (b"amount1Delta", 4) => vec![amount1_delta(a.price(0)?, a.price(1)?, a.liquidity(2)?, a.flag(3)?)?],
         (b"nextSqrtPriceFromInput", 4) => {
-            vec![next_sqrt_price_from_input(a.price(0)?, a.liquidity(1)?, a.number(2)?, a.flag(3)?)?]
+            vec![next_sqrt_price_from_input(
+                a.price(0)?,
+                a.liquidity(1)?,
+                a.number(2)?,
+                a.flag(3)?,
+            )?]
         }
         (b"swapStep", 5) => {
             let step = swap_step(a.price(0)?, a.price(1)?, a.liquidity(2)?, a.number(3)?, a.fee(4)?)?;

@@ -31,7 +31,12 @@ pub fn curve_buy(curve: Curve, eth: U256) -> Result<Trade, Failure> {
     if y > curve.y {
         return Err(Failure::BadCurve);
     }
-    Ok(Trade { x, y, fee, out: sub(curve.y, y)? })
+    Ok(Trade {
+        x,
+        y,
+        fee,
+        out: sub(curve.y, y)?,
+    })
 }
 
 /// Sells `tokens` back into the curve. `x0` is the virtual ETH that it started with.
@@ -49,5 +54,10 @@ pub fn curve_sell(curve: Curve, x0: U256, tokens: U256) -> Result<Trade, Failure
     }
     let gross = sub(curve.x, x)?;
     let fee = mul_div_up(gross, curve.fee_bps, BPS)?;
-    Ok(Trade { x, y, fee, out: sub(gross, fee)? })
+    Ok(Trade {
+        x,
+        y,
+        fee,
+        out: sub(gross, fee)?,
+    })
 }

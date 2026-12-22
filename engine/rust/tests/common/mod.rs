@@ -40,6 +40,10 @@ impl Random {
         U256 { limbs }
     }
     pub fn any(&mut self) -> U256 {
-        if self.below(2) == 0 { self.sized(256) } else { self.edges() }
+        if self.below(2) == 0 {
+            self.sized(256)
+        } else {
+            self.edges()
+        }
     }
 }

@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 pub const MIN_TICK: i32 = -887_272;
 pub const MAX_TICK: i32 = 887_272;
 pub const MIN_SQRT_PRICE: U256 = small(4_295_128_739);
-pub const MAX_SQRT_PRICE: U256 = U256 { limbs: [0x5d95_1d52_6398_8d26, 0xefd1_fc6a_5064_8849, 0xfffd_8963, 0] };
+pub const MAX_SQRT_PRICE: U256 = U256 {
+    limbs: [0x5d95_1d52_6398_8d26, 0xefd1_fc6a_5064_8849, 0xfffd_8963, 0],
+};
 
 /// 2^128 / 1.0001^(2^i / 2), as in Uniswap's TickMath.
 const FACTORS: [u128; 20] = [
@@ -126,7 +128,11 @@ pub fn next_boundary(
     let mut high = ticks.len();
     while low < high {
         let middle = low + (high - low) / 2;
-        let passed = if down { ticks[middle].tick <= position } else { ticks[middle].tick < position };
+        let passed = if down {
+            ticks[middle].tick <= position
+        } else {
+            ticks[middle].tick < position
+        };
         if passed {
             low = middle + 1;
         } else {
@@ -138,9 +144,17 @@ pub fn next_boundary(
         && i < ticks.len()
         && ticks[i].tick.div_euclid(spacing).div_euclid(256) == word
     {
-        return Ok(Boundary { tick: ticks[i].tick, price: ticks[i].price, net: Some(ticks[i].net) });
+        return Ok(Boundary {
+            tick: ticks[i].tick,
+            price: ticks[i].price,
+            net: Some(ticks[i].net),
+        });
     }
     let edge = if down { word * 256 } else { word * 256 + 255 } * spacing;
     let tick = edge.clamp(MIN_TICK, MAX_TICK);
-    Ok(Boundary { tick, price: edges.price(tick)?, net: None })
+    Ok(Boundary {
+        tick,
+        price: edges.price(tick)?,
+        net: None,
+    })
 }

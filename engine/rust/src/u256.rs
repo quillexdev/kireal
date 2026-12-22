@@ -12,23 +12,37 @@ pub const ZERO: U256 = U256 { limbs: [0; 4] };
 pub const ONE: U256 = small(1);
 pub const MAX: U256 = U256 { limbs: [u64::MAX; 4] };
 /// The largest signed 256-bit number.
-pub const MAX_I256: U256 = U256 { limbs: [u64::MAX, u64::MAX, u64::MAX, u64::MAX >> 1] };
-pub const MAX_U160: U256 = U256 { limbs: [u64::MAX, u64::MAX, u32::MAX as u64, 0] };
+pub const MAX_I256: U256 = U256 {
+    limbs: [u64::MAX, u64::MAX, u64::MAX, u64::MAX >> 1],
+};
+pub const MAX_U160: U256 = U256 {
+    limbs: [u64::MAX, u64::MAX, u32::MAX as u64, 0],
+};
 /// 2^96. Prices have this many parts in one.
-pub const Q96: U256 = U256 { limbs: [0, 1 << 32, 0, 0] };
+pub const Q96: U256 = U256 {
+    limbs: [0, 1 << 32, 0, 0],
+};
 
 pub const fn small(value: u64) -> U256 {
-    U256 { limbs: [value, 0, 0, 0] }
+    U256 {
+        limbs: [value, 0, 0, 0],
+    }
 }
 pub const fn wide(value: u128) -> U256 {
-    U256 { limbs: [value as u64, (value >> 64) as u64, 0, 0] }
+    U256 {
+        limbs: [value as u64, (value >> 64) as u64, 0, 0],
+    }
 }
 
 impl Ord for U256 {
     fn cmp(&self, other: &U256) -> Ordering {
         for i in [3, 2, 1, 0] {
             if self.limbs[i] != other.limbs[i] {
-                return if self.limbs[i] < other.limbs[i] { Ordering::Less } else { Ordering::Greater };
+                return if self.limbs[i] < other.limbs[i] {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
             }
         }
         Ordering::Equal
@@ -61,7 +75,11 @@ pub fn add(a: U256, b: U256) -> Result<U256, Failure> {
         limbs[i] = sum as u64;
         carry = sum >> 64;
     }
-    if carry == 0 { Ok(U256 { limbs }) } else { Err(Failure::Overflow) }
+    if carry == 0 {
+        Ok(U256 { limbs })
+    } else {
+        Err(Failure::Overflow)
+    }
 }
 
 pub fn sub(a: U256, b: U256) -> Result<U256, Failure> {
@@ -82,7 +100,9 @@ pub fn sub(a: U256, b: U256) -> Result<U256, Failure> {
 pub fn times_q96(value: u128) -> U256 {
     let low = value as u64;
     let high = (value >> 64) as u64;
-    U256 { limbs: [0, low << 32, low >> 32 | high << 32, high >> 32] }
+    U256 {
+        limbs: [0, low << 32, low >> 32 | high << 32, high >> 32],
+    }
 }
 
 /// The whole product, which can need 512 bits.
@@ -127,7 +147,12 @@ fn divide(value: &[u64; 8], by: U256) -> ([u64; 8], U256) {
         return (quotient, wide(rest));
     }
     if m < n {
-        return (quotient, U256 { limbs: [value[0], value[1], value[2], value[3]] });
+        return (
+            quotient,
+            U256 {
+                limbs: [value[0], value[1], value[2], value[3]],
+            },
+        );
     }
 
     // Shift both numbers, so that the divisor's highest bit is set. Then a guess for a digit is at most two too large.
@@ -191,7 +216,11 @@ fn divide(value: &[u64; 8], by: U256) -> ([u64; 8], U256) {
 
     let mut remainder = ZERO;
     for i in 0..n {
-        let above = if shift > 0 && i + 1 < n { rest[i + 1] << (64 - shift) } else { 0 };
+        let above = if shift > 0 && i + 1 < n {
+            rest[i + 1] << (64 - shift)
+        } else {
+            0
+        };
         remainder.limbs[i] = rest[i] >> shift | above;
     }
     (quotient, remainder)
@@ -201,7 +230,9 @@ fn narrow(value: &[u64; 8]) -> Result<U256, Failure> {
     if used(value) > 4 {
         return Err(Failure::Overflow);
     }
-    Ok(U256 { limbs: [value[0], value[1], value[2], value[3]] })
+    Ok(U256 {
+        limbs: [value[0], value[1], value[2], value[3]],
+    })
 }
 
 /// floor(a * b / d)
@@ -220,7 +251,11 @@ pub fn mul_div_up(a: U256, b: U256, d: U256) -> Result<U256, Failure> {
     }
     let (quotient, remainder) = divide(&product(a, b), d);
     let floor = narrow(&quotient)?;
-    if remainder.is_zero() { Ok(floor) } else { add(floor, ONE) }
+    if remainder.is_zero() {
+        Ok(floor)
+    } else {
+        add(floor, ONE)
+    }
 }
 
 /// floor(a / b)
@@ -240,7 +275,11 @@ pub fn mul_shift(a: U256, b: U256, bits: u32, up: bool) -> Result<U256, Failure>
     let shift = bits % 64;
     let mut out = [0u64; 8];
     for i in limb..8 {
-        let above = if shift > 0 && i + 1 < 8 { value[i + 1] << (64 - shift) } else { 0 };
+        let above = if shift > 0 && i + 1 < 8 {
+            value[i + 1] << (64 - shift)
+        } else {
+            0
+        };
         out[i - limb] = value[i] >> shift | above;
     }
     let floor = narrow(&out)?;

@@ -36,7 +36,10 @@ fn as_one_swap(pool: &Pool, amount: U256, edges: &mut Edges) -> Result<Leg, Fail
         return Ok(NOTHING);
     }
     let sale = sell(pool, pool.start, amount, edges)?;
-    Ok(Leg { used: sale.used, out: sale.out })
+    Ok(Leg {
+        used: sale.used,
+        out: sale.out,
+    })
 }
 
 /// Splits a sale in 64 slices. Each slice goes to the pool that pays the most for it. The result holds what each pool

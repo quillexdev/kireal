@@ -173,7 +173,10 @@ fn price_in_range(price: U256) -> Result<U256, Failure> {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Snapshot, Failure> {
-    let mut lines = Lines { text: decode(bytes)?, at: 0 };
+    let mut lines = Lines {
+        text: decode(bytes)?,
+        at: 0,
+    };
     let [version] = lines.header(b"kireal-snapshot")?;
     if version != b"1" {
         return Err(Failure::BadVersion);
@@ -262,9 +265,19 @@ pub fn parse(bytes: &[u8]) -> Result<Snapshot, Failure> {
             if at % spacing != 0 || !ascends || down != (at <= tick) {
                 return Err(Failure::BadOrder);
             }
-            ticks.push(Tick { tick: at, price: sqrt_price_at_tick(at)?, net });
+            ticks.push(Tick {
+                tick: at,
+                price: sqrt_price_at_tick(at)?,
+                net,
+            });
         }
-        pools.push(Pool { down, start: State { price, tick, liquidity }, fee: fee.limbs[0], spacing, ticks });
+        pools.push(Pool {
+            down,
+            start: State { price, tick, liquidity },
+            fee: fee.limbs[0],
+            spacing,
+            ticks,
+        });
     }
 
     let mut hooked = Vec::new();
@@ -310,5 +323,9 @@ pub fn parse(bytes: &[u8]) -> Result<Snapshot, Failure> {
     if sellable.is_zero() {
         return Err(Failure::NothingSellable);
     }
-    Ok(Snapshot { sellable, pools, hooked })
+    Ok(Snapshot {
+        sellable,
+        pools,
+        hooked,
+    })
 }

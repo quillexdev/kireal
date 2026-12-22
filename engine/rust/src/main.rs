@@ -25,7 +25,12 @@ fn main() -> ExitCode {
     let single = match (arguments.next().as_deref(), arguments.next()) {
         (None, _) => false,
         (Some("math"), None) => true,
-        _ => return stop("Usage: kireal_engine < snapshot    or    kireal_engine math < calls", WRONG_USE),
+        _ => {
+            return stop(
+                "Usage: kireal_engine < snapshot    or    kireal_engine math < calls",
+                WRONG_USE,
+            );
+        }
     };
     let mut input = Vec::new();
     match stdin().lock().take(LIMIT + 1).read_to_end(&mut input) {

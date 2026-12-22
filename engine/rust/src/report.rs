@@ -18,7 +18,11 @@ fn line(out: &mut Vec<u8>, name: &str, values: &[U256]) {
 }
 
 pub fn run(bytes: &[u8]) -> Result<Vec<u8>, Failure> {
-    let Snapshot { sellable, pools, hooked } = parse(bytes)?;
+    let Snapshot {
+        sellable,
+        pools,
+        hooked,
+    } = parse(bytes)?;
     let mut edges = Edges::default();
 
     // The reference price comes from the pool that gives the most for the whole supply. A pool with a hook counts with
@@ -59,11 +63,19 @@ pub fn run(bytes: &[u8]) -> Result<Vec<u8>, Failure> {
         let size = small(bps);
         let amount = mul_div(sellable, size, small(10_000))?;
         let sale = if pools.is_empty() {
-            Route { legs: Vec::new(), used: ZERO, out: ZERO }
+            Route {
+                legs: Vec::new(),
+                used: ZERO,
+                out: ZERO,
+            }
         } else {
             route(&pools, amount, &mut edges)?
         };
-        line(&mut rows, "s", &[size, amount, sale.used, sale.out, spot_value(price, down, amount)?]);
+        line(
+            &mut rows,
+            "s",
+            &[size, amount, sale.used, sale.out, spot_value(price, down, amount)?],
+        );
         count += 1;
         for i in 0..sale.legs.len() {
             let leg = sale.legs[i];

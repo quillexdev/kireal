@@ -17,7 +17,11 @@ fn price(r: &mut Random) -> U256 {
     let low = sqrt_price_at_tick(tick).unwrap();
     let width = sub(sqrt_price_at_tick(tick + 1).unwrap(), low).unwrap();
     // Anywhere between two ticks, and often exactly on one.
-    let part = if r.below(4) == 0 { ZERO } else { mul_div(width, small(r.word() >> 1), small(1 << 63)).unwrap() };
+    let part = if r.below(4) == 0 {
+        ZERO
+    } else {
+        mul_div(width, small(r.word() >> 1), small(1 << 63)).unwrap()
+    };
     add(low, part).unwrap()
 }
 
@@ -87,7 +91,10 @@ fn e5_e6_every_tick() {
     assert_eq!(sqrt_price_at_tick(MAX_TICK + 1), Err(Failure::BadTick));
     assert_eq!(sqrt_price_at_tick(i32::MIN), Err(Failure::BadTick));
     assert_eq!(tick_at_sqrt_price(MAX_SQRT_PRICE), Err(Failure::BadPrice));
-    assert_eq!(tick_at_sqrt_price(sub(MIN_SQRT_PRICE, ONE).unwrap()), Err(Failure::BadPrice));
+    assert_eq!(
+        tick_at_sqrt_price(sub(MIN_SQRT_PRICE, ONE).unwrap()),
+        Err(Failure::BadPrice)
+    );
 }
 
 #[test]
@@ -122,7 +129,12 @@ fn c1_c2_c3_a_curve_can_pay_every_seller() {
         let x0 = add(r.sized(90), ONE).unwrap();
         let y0 = add(r.sized(100), ONE).unwrap();
         let k = mul_div(x0, y0, ONE).unwrap();
-        let mut curve = Curve { x: x0, y: y0, k, fee_bps: small(r.below(1_001)) };
+        let mut curve = Curve {
+            x: x0,
+            y: y0,
+            k,
+            fee_bps: small(r.below(1_001)),
+        };
         let mut stored = ZERO; // the ETH that went in without its fee, less everything that came out
         for _ in 0..r.below(20) {
             let held = sub(y0, curve.y).unwrap();
@@ -145,7 +157,10 @@ fn c1_c2_c3_a_curve_can_pay_every_seller() {
         }
         let all = sub(y0, curve.y).unwrap();
         assert_eq!(curve_sell(curve, x0, all).unwrap().x, x0); // C3
-        assert_eq!(curve_sell(curve, x0, add(all, ONE).unwrap()), Err(Failure::ExceedsCirculating));
+        assert_eq!(
+            curve_sell(curve, x0, add(all, ONE).unwrap()),
+            Err(Failure::ExceedsCirculating)
+        );
     }
     assert!(trades > 100_000);
 }

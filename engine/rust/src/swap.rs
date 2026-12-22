@@ -35,7 +35,11 @@ pub struct Sale {
 fn cross(liquidity: u128, net: Net, down: bool) -> Result<u128, Failure> {
     let have = wide(liquidity);
     // Downwards, a tick undoes what it does upwards.
-    let next = if net.negative == down { add(have, net.size) } else { sub(have, net.size) };
+    let next = if net.negative == down {
+        add(have, net.size)
+    } else {
+        sub(have, net.size)
+    };
     match next {
         Ok(value) => value.as_u128().ok_or(Failure::BadLiquidity),
         Err(_) => Err(Failure::BadLiquidity),
@@ -44,13 +48,25 @@ fn cross(liquidity: u128, net: Net, down: bool) -> Result<u128, Failure> {
 
 /// Sells `amount`, or as much of it as the pool can absorb.
 pub fn sell(pool: &Pool, start: State, amount: U256, edges: &mut Edges) -> Result<Sale, Failure> {
-    let limit = if pool.down { add(MIN_SQRT_PRICE, ONE)? } else { sub(MAX_SQRT_PRICE, ONE)? };
-    let State { mut price, mut tick, mut liquidity } = start;
+    let limit = if pool.down {
+        add(MIN_SQRT_PRICE, ONE)?
+    } else {
+        sub(MAX_SQRT_PRICE, ONE)?
+    };
+    let State {
+        mut price,
+        mut tick,
+        mut liquidity,
+    } = start;
     let mut left = amount;
     let mut out = ZERO;
     while !left.is_zero() && price != limit {
         let boundary = next_boundary(&pool.ticks, tick, pool.spacing, pool.down, edges)?;
-        let target = if pool.down { boundary.price.max(limit) } else { boundary.price.min(limit) };
+        let target = if pool.down {
+            boundary.price.max(limit)
+        } else {
+            boundary.price.min(limit)
+        };
         let step = swap_step(price, target, liquidity, left, pool.fee)?;
         left = sub(sub(left, step.amount_in)?, step.fee)?;
         out = add(out, step.amount_out)?;
@@ -64,7 +80,11 @@ pub fn sell(pool: &Pool, start: State, amount: U256, edges: &mut Edges) -> Resul
         }
         price = step.next;
     }
-    Ok(Sale { used: sub(amount, left)?, out, state: State { price, tick, liquidity } })
+    Ok(Sale {
+        used: sub(amount, left)?,
+        out,
+        state: State { price, tick, liquidity },
+    })
 }
 
 /// The value of `amount` at a pool's price, rounded down, before fees.

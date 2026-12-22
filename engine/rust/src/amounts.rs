@@ -30,7 +30,11 @@ pub fn next_sqrt_price_from_input(price: U256, liquidity: u128, amount: U256, do
     }
     if !down {
         let next = add(price, mul_div(amount, Q96, wide(liquidity))?)?;
-        return if next <= MAX_U160 { Ok(next) } else { Err(Failure::Overflow) };
+        return if next <= MAX_U160 {
+            Ok(next)
+        } else {
+            Err(Failure::Overflow)
+        };
     }
     if amount.is_zero() {
         return Ok(price);

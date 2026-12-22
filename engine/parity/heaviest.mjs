@@ -22,7 +22,9 @@ function heaviest() {
     const tick = down ? 887_270 : -887_270;
     const step = Math.floor(1_774_500 / MAX_TICKS);
     const id = `0x${String(n + 1).padStart(kind === "v3" ? 40 : 64, "0")}`;
-    rows.push(`p,${kind},${id},${down ? 1 : 0},${sqrtPriceAtTick(tick) + 1n},${tick},${1n << 100n},3000,1,${MAX_TICKS}`);
+    rows.push(
+      `p,${kind},${id},${down ? 1 : 0},${sqrtPriceAtTick(tick) + 1n},${tick},${1n << 100n},3000,1,${MAX_TICKS}`,
+    );
     for (let i = 0; i < MAX_TICKS; i++) {
       // Each pair of ticks takes away what the pair before it added.
       const net = (1n << 90n) + r.bits(20);

@@ -28,11 +28,27 @@ pub fn swap_step(price: U256, target: U256, liquidity: u128, remaining: U256, fe
         amount1_delta(price, target, liquidity, true)?
     };
     let (next, amount_in, fee) = if less_fee >= to_target {
-        (target, to_target, mul_div_up(to_target, small(fee_pips), small(PIPS - fee_pips))?)
+        (
+            target,
+            to_target,
+            mul_div_up(to_target, small(fee_pips), small(PIPS - fee_pips))?,
+        )
     } else {
-        (next_sqrt_price_from_input(price, liquidity, less_fee, down)?, less_fee, sub(remaining, less_fee)?)
+        (
+            next_sqrt_price_from_input(price, liquidity, less_fee, down)?,
+            less_fee,
+            sub(remaining, less_fee)?,
+        )
     };
-    let amount_out =
-        if down { amount1_delta(next, price, liquidity, false)? } else { amount0_delta(price, next, liquidity, false)? };
-    Ok(Step { next, amount_in, amount_out, fee })
+    let amount_out = if down {
+        amount1_delta(next, price, liquidity, false)?
+    } else {
+        amount0_delta(price, next, liquidity, false)?
+    };
+    Ok(Step {
+        next,
+        amount_in,
+        amount_out,
+        fee,
+    })
 }
