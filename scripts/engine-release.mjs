@@ -43,7 +43,16 @@ run("gh", [
   "create",
   tag,
   ...["kireal_engine", "verdict.json", "SHA256SUMS"].map((name) => `${folder}/${name}`),
-  ...["--repo", REPO, "--target", verdict.sourceCommit, "--title", `Second engine ${verdict.version}`, "--notes", notes],
+  ...[
+    "--repo",
+    REPO,
+    "--target",
+    verdict.sourceCommit,
+    "--title",
+    `Second engine ${verdict.version}`,
+    "--notes",
+    notes,
+  ],
 ]);
 const url = (name) => `https://github.com/${REPO}/releases/download/${tag}/${name}`;
 const release = {

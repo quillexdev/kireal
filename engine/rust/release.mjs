@@ -19,21 +19,33 @@ if (!version) throw new Error("Cargo.toml has no version");
 
 /** What docs/05 section 5.2 lists, and how this engine is checked for it. The website shows exactly this. */
 const PROPERTIES = [
-  ["E1", "Multiplying and dividing is exact, or refused", "1,000,000 random cases against a separate multiplication"],
+  [
+    "E1",
+    "A product divided by a number is exact, or refused when it needs more than 256 bits",
+    "1,000,000 random cases against a separate multiplication",
+  ],
   ["E2", "Rounding up and rounding down differ by one unit at most", "200,000 random price ranges"],
   ["E3", "A step never takes more than what is left, and never passes its target price", "200,000 random steps"],
   [
     "E4",
     "A sale matches Uniswap step by step",
-    "20,000 random reports, the same as the first engine, which gave the same result as Uniswap's contracts in 1,049 sales",
+    "20,000 random reports, the same as the first engine, which matched Uniswap's own contracts in 1,049 sales",
   ],
   ["E5", "Every tick has a price inside Uniswap's range", "all 1,774,545 ticks"],
   ["E6", "Prices rise with every tick, and each price leads back to its tick", "all 1,774,545 ticks"],
-  ["C1", "A trade never makes a launch curve's reserves worth less than they were at the start", "20,000 random curves"],
-  ["C2", "A launch curve holds exactly the ETH that went in, less what came out", "20,000 random curves"],
-  ["C3", "A launch curve can always pay every seller", "20,000 random curves"],
-  ["V1", "What has vested never goes down", "50,000 random schedules"],
-  ["V2", "No more than the total ever vests, and all of it has at the end", "50,000 random schedules"],
+  [
+    "C1",
+    "The two reserves of a launch curve, multiplied, never fall below where they started",
+    "20,000 random curves with up to 19 trades each",
+  ],
+  [
+    "C2",
+    "A launch curve holds exactly the ETH that went in, less what came out",
+    "20,000 random curves with up to 19 trades each",
+  ],
+  ["C3", "A launch curve can always pay every seller", "20,000 random curves with up to 19 trades each"],
+  ["V1", "The amount that has vested never goes down", "50,000 random schedules"],
+  ["V2", "Vesting never passes the total, and reaches it at the end", "50,000 random schedules"],
 ];
 
 const folder = mkdtempSync(join(tmpdir(), "engine-release-"));
@@ -61,7 +73,10 @@ async function build(place) {
   mkdirSync(cwd, { recursive: true });
   cpSync(rust, cwd, { recursive: true, filter: (file) => !file.endsWith("target") });
   const target = join(folder, place, "target");
-  await run(`build in ${place}`, "cargo", ["build", "--release", "--locked"], { cwd, env: { CARGO_TARGET_DIR: target } });
+  await run(`build in ${place}`, "cargo", ["build", "--release", "--locked"], {
+    cwd,
+    env: { CARGO_TARGET_DIR: target },
+  });
   return join(target, "x86_64-unknown-linux-musl/release/kireal_engine");
 }
 
