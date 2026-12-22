@@ -8,7 +8,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "suspicious": { "noExplicitAny": "error", "noConsole": "off" },
       "correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" },
       "style": { "useImportType": "error", "noNonNullAssertion": "error" }

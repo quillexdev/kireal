@@ -3,6 +3,8 @@ import type { Hex } from "@kireal/engine";
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, keccak256, toHex } from "viem";
 
 const LOAD_PER_SECOND = 10;
+/** The reporter's own limit. An endpoint that needs longer is of no use to it. */
+const TIMEOUT = 8_000;
 const INITIALIZE = keccak256(toHex("Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)"));
 
 interface Answer {
@@ -13,7 +15,7 @@ interface Answer {
   limited: boolean;
 }
 
-async function ask(url: string, method: string, params: unknown[], timeout = 20_000): Promise<Answer> {
+async function ask(url: string, method: string, params: unknown[]): Promise<Answer> {
   const started = performance.now();
   const done = (rest: Omit<Answer, "ms">): Answer => ({ ms: Math.round(performance.now() - started), ...rest });
   try {
@@ -21,7 +23,7 @@ async function ask(url: string, method: string, params: unknown[], timeout = 20_
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      signal: AbortSignal.timeout(timeout),
+      signal: AbortSignal.timeout(TIMEOUT),
     });
     const text = await response.text();
     if (response.status === 429) return done({ error: "HTTP 429", limited: true });
@@ -86,14 +88,16 @@ async function measure(url: string, chainId: number, atBlock: number, seconds: n
   const perSecond = 1000 / (report.blockMs || 100);
 
   const address = mainnet ? MAINNET.uniswap.poolManager : weth;
-  for (const range of [1_000, 10_000, 100_000]) {
+  const logs = [1_000, 10_000, 100_000].map(async (range) => {
     const filter = { address, topics: mainnet ? [INITIALIZE] : [], fromBlock: hex(Math.max(0, head - range + 1)), toBlock: hex(head) };
-    report.logs[range] = describe(await ask(url, "eth_getLogs", [filter], 30_000), (r) => `${(r as unknown[]).length} logs`);
-  }
-  for (const [name, age] of [["10 s", 10], ["5 min", 300], ["1 h", 3600], ["1 day", 86_400]] as const) {
+    report.logs[range] = describe(await ask(url, "eth_getLogs", [filter]), (r) => `${(r as unknown[]).length} logs`);
+  });
+  await Promise.all(logs);
+  const ages = Object.entries({ "10 s": 10, "5 min": 300, "1 h": 3600, "1 day": 86_400 }).map(async ([name, age]) => {
     const block = hex(Math.max(1, Math.round(head - age * perSecond)));
     report.state[name] = describe(await ask(url, "eth_call", [{ to: weth, data: balanceOf(DEAD) }, block]), () => "yes");
-  }
+  });
+  await Promise.all(ages);
   const calls = Array.from({ length: 500 }, (_, i) => ({
     target: weth,
     allowFailure: false,
@@ -112,7 +116,7 @@ async function measure(url: string, chainId: number, atBlock: number, seconds: n
   for (let i = 0; i < total; i++) {
     const wait = started + (i * 1000) / LOAD_PER_SECOND - performance.now();
     if (wait > 0) await new Promise((done) => setTimeout(done, wait));
-    sent.push(ask(url, "eth_call", [{ to: weth, data: balanceOf(DEAD) }, "latest"], 10_000));
+    sent.push(ask(url, "eth_call", [{ to: weth, data: balanceOf(DEAD) }, "latest"]));
   }
   const answers = await Promise.all(sent);
   const good = answers.filter((a) => !a.error).map((a) => a.ms).sort((a, b) => a - b);
