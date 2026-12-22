@@ -18,11 +18,7 @@ export interface V3Pool {
 }
 
 /** Every v3 pool in which this token can be sold for WETH or USDG. */
-export async function findV3Pools(
-  reader: BlockReader,
-  contracts: UniswapContracts,
-  token: Address,
-): Promise<V3Pool[]> {
+export async function findV3Pools(reader: BlockReader, contracts: UniswapContracts, token: Address): Promise<V3Pool[]> {
   const factory = contracts.v3Factory;
   const places = (["ETH", "USDG"] as const).flatMap((quote) =>
     quoteTokens(contracts, quote)
@@ -57,9 +53,12 @@ export async function openV3Pools(reader: BlockReader, token: Address, pools: re
       liquidity: liquidity[i] as bigint,
       fee: BigInt(fee),
       spacing,
-      bitmaps: (words) => words.map((word) => mapped(ask(address, v3PoolAbi, "tickBitmap", [word]), (flags) => [flags])),
+      bitmaps: (words) =>
+        words.map((word) => mapped(ask(address, v3PoolAbi, "tickBitmap", [word]), (flags) => [flags])),
       nets: (ticks) =>
-        ticks.map((at) => mapped(ask(address, v3PoolAbi, "ticks", [at], TICK_GAS), ([, liquidityNet]) => [liquidityNet])),
+        ticks.map((at) =>
+          mapped(ask(address, v3PoolAbi, "ticks", [at], TICK_GAS), ([, liquidityNet]) => [liquidityNet]),
+        ),
     };
   });
 }

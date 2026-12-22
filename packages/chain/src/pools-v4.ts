@@ -70,7 +70,14 @@ export async function openV4Pools<P extends V4Pool>(
   pools: readonly P[],
 ): Promise<(OpenPool & { readonly key: P })[]> {
   const places = pools.map(({ id }) => slotOf(id));
-  const values = (await reader.all(slots(poolManager, places.flatMap((at) => [at, at + LIQUIDITY])))).flat();
+  const values = (
+    await reader.all(
+      slots(
+        poolManager,
+        places.flatMap((at) => [at, at + LIQUIDITY]),
+      ),
+    )
+  ).flat();
   return pools.map((key, i) => {
     const at = places[i] as bigint;
     const slot0 = values[2 * i] as bigint;

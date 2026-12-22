@@ -17,7 +17,14 @@ import {
 } from "@kireal/engine";
 import type { PublicClient } from "viem";
 import { v2FactoryAbi, v2PairAbi } from "./abis.ts";
-import { type ChainConfig, ETH, QUOTE_DECIMALS, type QuoteAsset, quoteTokens, type UniswapContracts } from "./config.ts";
+import {
+  type ChainConfig,
+  ETH,
+  QUOTE_DECIMALS,
+  type QuoteAsset,
+  quoteTokens,
+  type UniswapContracts,
+} from "./config.ts";
 import { type KnownLocks, readExcluded } from "./excluded.ts";
 import { hookChangesSwaps } from "./hooks.ts";
 import { ask, BlockReader, type RequestBudget } from "./multicall.ts";
@@ -211,7 +218,8 @@ async function deepestExact(
   const read = await readTicks(reader, near);
   const pools = read.filter((pool, i): pool is PoolState => {
     const { id, liquidity } = near[i] as OpenPool;
-    const reason = pool === null ? "TOO_MANY_TICKS" : liquidity === 0n && pool.ticks.length === 0 ? "NO_LIQUIDITY" : null;
+    const reason =
+      pool === null ? "TOO_MANY_TICKS" : liquidity === 0n && pool.ticks.length === 0 ? "NO_LIQUIDITY" : null;
     if (reason) skip(id, reason);
     return reason === null;
   });
