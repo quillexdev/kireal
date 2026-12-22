@@ -463,7 +463,11 @@ describe("the pools of a snapshot", () => {
       { quote: "USDG", other: usdg, tick: -300_000, range: [0, 6_000], further: [-6_000, -3_000] },
     ] as const) {
       const at = ([lower, upper]: readonly [number, number]) => ({ lower: tick + lower, upper: tick + upper });
-      const launch = { spacing: 60, sqrtPrice: sqrtPriceAtTick(tick), positions: [{ ...at(range), liquidity: 10n ** 24n }] };
+      const launch = {
+        spacing: 60,
+        sqrtPrice: sqrtPriceAtTick(tick),
+        positions: [{ ...at(range), liquidity: 10n ** 24n }],
+      };
       const { world, build } = setup();
       const id = world.addV3(TOKEN, other, 3000, launch);
       expect(world.state(id, quote === "USDG").liquidity > 0n).toBe(quote === "USDG");
