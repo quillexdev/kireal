@@ -59,7 +59,10 @@ const shell = process.platform === "win32";
 /** Puts a script on the workbench. SSH takes a file of any size on its input, but only a short command. */
 function send(name, text) {
   const place = `/work/sent/${Date.now()}-${process.pid}-${name}`;
-  const { status, stderr } = spawnSync("railway", [...ssh, "install", "-D", "/dev/stdin", place], { input: text, shell });
+  const { status, stderr } = spawnSync("railway", [...ssh, "install", "-D", "/dev/stdin", place], {
+    input: text,
+    shell,
+  });
   if (status === 0) return place;
   console.error(String(stderr));
   process.exit(255);

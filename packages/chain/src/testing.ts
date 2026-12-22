@@ -27,7 +27,9 @@ export function contract(abi: Abi, functions: Readonly<Record<string, (...args: 
     const { functionName, args = [] } = decodeFunctionData({ abi, data });
     const work = functions[functionName] as ((...args: readonly unknown[]) => unknown) | undefined;
     if (!work) throw new Revert();
-    return encodeFunctionResult({ abi, functionName, result: work(...args) } as Parameters<typeof encodeFunctionResult>[0]);
+    return encodeFunctionResult({ abi, functionName, result: work(...args) } as Parameters<
+      typeof encodeFunctionResult
+    >[0]);
   };
 }
 

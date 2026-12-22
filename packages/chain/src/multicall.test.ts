@@ -29,7 +29,9 @@ describe("BlockReader", () => {
     const count = 2 * MAX_CALLS + 1;
     const answers = await new BlockReader(fake.client, 77n).all(Array.from({ length: count }, (_, i) => half(2 * i)));
     expect(answers).toEqual(Array.from({ length: count }, (_, i) => BigInt(i)));
-    expect(fake.requests).toEqual([MAX_CALLS, MAX_CALLS, 1].map((calls) => ({ method: "eth_call", block: 77n, calls })));
+    expect(fake.requests).toEqual(
+      [MAX_CALLS, MAX_CALLS, 1].map((calls) => ({ method: "eth_call", block: 77n, calls })),
+    );
   });
 
   it("splits questions that need much gas, and still asks one that needs too much", async () => {
@@ -107,7 +109,9 @@ describe("BlockReader", () => {
       running--;
       if (calls.length === 1 && fake.requests.length % 5 === 0) throw nodeError(-32000, "out of gas");
     };
-    const answers = await new BlockReader(fake.client, 1n).settle(Array.from({ length: 40 }, (_, i) => half(2 * i, 30e6)));
+    const answers = await new BlockReader(fake.client, 1n).settle(
+      Array.from({ length: 40 }, (_, i) => half(2 * i, 30e6)),
+    );
     expect(answers).toHaveLength(40);
     expect(most).toBe(6);
   });

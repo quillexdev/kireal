@@ -5,7 +5,10 @@ import { ask, BlockReader, mapped } from "./multicall.ts";
 import { contract, FakeChain } from "./testing.ts";
 import { type OpenPool, readTicks, ticksIn, wordsAhead } from "./ticks.ts";
 
-const abi = parseAbi(["function word(int24 n) view returns (uint256)", "function net(int24 tick) view returns (int128)"]);
+const abi = parseAbi([
+  "function word(int24 n) view returns (uint256)",
+  "function net(int24 tick) view returns (int128)",
+]);
 const place = `0x${"ab".repeat(20)}` as Address;
 
 /** A pool with these initialized ticks. The liquidity that each one adds is its own number. */
@@ -73,8 +76,14 @@ describe("reading ticks", () => {
 
   it("keeps several pools apart, and gives up only the one with too many ticks", async () => {
     const at = { tick: 0, spacing: 1, zeroForOne: false };
-    const crowded = pool(Array.from({ length: MAX_TICKS + 1 }, (_, i) => i + 1), at);
-    const full = pool(Array.from({ length: MAX_TICKS }, (_, i) => i + 1), at);
+    const crowded = pool(
+      Array.from({ length: MAX_TICKS + 1 }, (_, i) => i + 1),
+      at,
+    );
+    const full = pool(
+      Array.from({ length: MAX_TICKS }, (_, i) => i + 1),
+      at,
+    );
     const few = pool([5, 900], at);
     // Each has its own contract, so they're read one after another here. Together they share requests.
     const results = await Promise.all([crowded, full, few].map(({ reader, open }) => readTicks(reader, [open])));

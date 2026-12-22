@@ -53,10 +53,7 @@ const artifacts = [
   ["@uniswap/v3-core", "artifacts/contracts/UniswapV3Factory.sol/UniswapV3Factory.json"],
   ["@uniswap/v3-core", "artifacts/contracts/UniswapV3Pool.sol/UniswapV3Pool.json"],
   ["@uniswap/v3-periphery", "artifacts/contracts/lens/QuoterV2.sol/QuoterV2.json"],
-  [
-    "@uniswap/v3-periphery",
-    "artifacts/contracts/lens/UniswapInterfaceMulticall.sol/UniswapInterfaceMulticall.json",
-  ],
+  ["@uniswap/v3-periphery", "artifacts/contracts/lens/UniswapInterfaceMulticall.sol/UniswapInterfaceMulticall.json"],
   ["@uniswap/v4-core", "out/PoolManager.sol/PoolManager.json"],
   ["@uniswap/v4-core", "out/PoolModifyLiquidityTest.sol/PoolModifyLiquidityTest.json"],
   ["@uniswap/v4-core", "out/PoolSwapTest.sol/PoolSwapTest.json"],

@@ -152,7 +152,10 @@ export class BlockReader {
     const answers = units.map((unit) => unit.map((): Answer<T> | null => null));
     const questions = units.flatMap((unit, u) => unit.map((call, i) => ({ ...call, u, i })));
     const send = async (group: typeof questions, limitOf: (question: (typeof questions)[number]) => number) => {
-      const results = await this.limitedRequest(multicall, group.map((call) => ({ ...call, limit: limitOf(call) })));
+      const results = await this.limitedRequest(
+        multicall,
+        group.map((call) => ({ ...call, limit: limitOf(call) })),
+      );
       for (const [n, { u, i }] of group.entries()) (answers[u] as (Answer<T> | null)[])[i] = results[n] ?? null;
     };
     const share = ({ u }: { readonly u: number }) => Math.floor(UNIT_GAS / (units[u]?.length ?? 1));
