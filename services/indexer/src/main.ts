@@ -4,6 +4,7 @@ import { chainVars, readChain } from "@kireal/service-shared/env";
 import { serveHealth } from "@kireal/service-shared/health";
 import { beat } from "@kireal/service-shared/heartbeat";
 import { assertChain, start } from "@kireal/service-shared/start";
+import { followLockTokens } from "./jobs/lock-tokens.ts";
 import { pruneDaily } from "./jobs/prune.ts";
 import { follow, type StreamState } from "./stream.ts";
 import { allStreams } from "./streams.ts";
@@ -53,6 +54,7 @@ await start("indexer", chainVars, async ({ env, log, life }) => {
   const work = [
     ...streams.map((stream) => follow(stream, { db, client, log, signal, report })),
     beat(db, "indexer", () => ({ streams: Object.fromEntries(states) }), log, signal),
+    followLockTokens(db, client, log, signal),
     pruneDaily(db, log, signal),
   ];
   // Registered last, so it runs first: the database closes only after the last transaction.

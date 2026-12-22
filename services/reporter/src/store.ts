@@ -1,10 +1,10 @@
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
-import { type Database, reportFailures, reportStages, reports, tokens } from "@kireal/db";
+import { chainCursors, type Database, reportFailures, reportStages, reports, tokens } from "@kireal/db";
 import { type KirealError, keccak256 } from "@kireal/engine";
 import { jsonValue } from "@kireal/service-shared/json";
 import { OWN_FAILURES, type StoredLeg } from "@kireal/service-shared/report";
-import { count, gt, inArray, sql } from "drizzle-orm";
+import { count, gt, inArray, lt, sql } from "drizzle-orm";
 import { EnginesDisagree, type FinishedReport, type ReportRequest, type Stage } from "./pipeline.ts";
 
 const compress = promisify(gzip);
@@ -74,6 +74,15 @@ export async function storeStage(db: Database, jobId: string, stage: Stage, bloc
     .insert(reportStages)
     .values({ jobId, ...row })
     .onConflictDoUpdate({ target: reportStages.jobId, set: row });
+}
+
+/** What the indexer has made no progress with for five minutes. It can't tell by itself, because it may be gone. */
+export async function stalledStreams(db: Database): Promise<string[]> {
+  const rows = await db
+    .select({ stream: chainCursors.stream })
+    .from(chainCursors)
+    .where(lt(chainCursors.updatedAt, sql`now() - interval '5 minutes'`));
+  return rows.map(({ stream }) => stream).sort();
 }
 
 export interface HourlyRates {

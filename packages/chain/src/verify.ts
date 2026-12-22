@@ -1,6 +1,6 @@
 import type { Address } from "@kireal/engine";
-import type { PublicClient } from "viem";
-import { erc20Abi, stateViewAbi, v3FactoryAbi, v3QuoterAbi, v4QuoterAbi } from "./abis.ts";
+import { decodeFunctionResult, encodeFunctionData, type PublicClient } from "viem";
+import { erc20Abi, limitedCallAbi, stateViewAbi, v3FactoryAbi, v3QuoterAbi, v4QuoterAbi } from "./abis.ts";
 import { type ChainConfig, MULTICALL3 } from "./config.ts";
 import { KNOWN_FEES } from "./pools-v3.ts";
 
@@ -55,6 +55,18 @@ export async function checkContracts(client: PublicClient, config: ChainConfig):
     read("QuoterV2.WETH9()", uniswap.weth, () =>
       client.readContract({ address: uniswap.v3Quoter, abi: v3QuoterAbi, functionName: "WETH9" }),
     ),
+    // Reports trust this contract to pass on the quoters' answers as they are.
+    read("UniswapInterfaceMulticall passes on WETH.symbol()", "WETH", async () => {
+      const symbol = { abi: erc20Abi, functionName: "symbol" } as const;
+      const question = { target: uniswap.weth, gasLimit: 100_000n, callData: encodeFunctionData(symbol) };
+      const { result } = await client.simulateContract({
+        address: uniswap.multicall,
+        abi: limitedCallAbi,
+        functionName: "multicall",
+        args: [[question]],
+      });
+      return decodeFunctionResult({ ...symbol, data: result[1][0]?.returnData ?? "0x" });
+    }),
     ...token("WETH", uniswap.weth, "WETH", 18),
     ...(uniswap.usdg ? token("USDG", uniswap.usdg, "USDG", 6) : []),
   ]);

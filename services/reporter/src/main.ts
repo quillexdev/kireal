@@ -18,7 +18,7 @@ import { engineB } from "./engine-b.ts";
 import { readKnown } from "./known.ts";
 import { makeReport, type PipelineOptions } from "./pipeline.ts";
 import { EngineHashError, testEngines } from "./self-test.ts";
-import { hourlyRates, storeFailure, storeReport, storeStage } from "./store.ts";
+import { hourlyRates, stalledStreams, storeFailure, storeReport, storeStage } from "./store.ts";
 
 const vars = {
   ...chainVars,
@@ -128,18 +128,22 @@ await start("reporter", vars, async ({ env, log, life }) => {
   started = true;
   log.info({ sources: b ? 2 : 1, concurrency: env.REPORT_CONCURRENCY }, "waiting for requests");
 
-  const watchRates = async () => {
+  const lookForTrouble = async () => {
+    const [rates, stalled] = await Promise.all([hourlyRates(db), stalledStreams(db)]);
+    if (stalled.length > 0) alarms.raise("INDEXER_LAG", { streams: stalled.join(" ") });
+    if (rates.attempts < ENOUGH) return;
+    if (rates.failed > rates.attempts * 0.2) alarms.raise("REPORT_FAILURES", { ...rates });
+    if (rates.disagreed > rates.attempts * 0.05) alarms.raise("SOURCES_DISAGREE", { ...rates });
+  };
+  const keepLooking = async () => {
     while (!signal.aborted) {
       await sleep(5 * 60_000, signal);
-      const rates = await hourlyRates(db).catch((err) => log.warn({ err }, "couldn't read the failure rates"));
-      if (!rates || rates.attempts < ENOUGH) continue;
-      if (rates.failed > rates.attempts * 0.2) alarms.raise("REPORT_FAILURES", { ...rates });
-      if (rates.disagreed > rates.attempts * 0.05) alarms.raise("SOURCES_DISAGREE", { ...rates });
+      if (!signal.aborted) await lookForTrouble().catch((err) => log.warn({ err }, "couldn't look for trouble"));
     }
   };
   await Promise.all([
     watch.watch(signal, 15_000),
     beat(db, "reporter", () => ({ sources: b ? 2 : 1, alarms: alarms.raised }), log, signal),
-    watchRates(),
+    keepLooking(),
   ]);
 });
