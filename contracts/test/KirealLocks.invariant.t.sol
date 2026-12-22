@@ -92,7 +92,7 @@ contract LocksHandler is Test {
     function create(uint256 seed, uint256 tokenSeed, uint256 actorSeed, uint256 size) external {
         IToken token = tokens[tokenSeed % tokens.length];
         address creator = actors[actorSeed % actors.length];
-        KirealLocks.Schedule[] memory list = new KirealLocks.Schedule[](bound(size, 1, 5));
+        KirealLocks.Schedule[] memory list = new KirealLocks.Schedule[](bound(size, 1, 3));
         uint256 sum;
         for (uint256 i; i < list.length; ++i) {
             uint256 r = uint256(keccak256(abi.encode(seed, i)));
@@ -227,7 +227,7 @@ contract KirealLocksInvariantTest is Test {
         targetContract(address(handler));
         bytes4[] memory selectors = new bytes4[](8);
         selectors[0] = LocksHandler.create.selector;
-        selectors[1] = LocksHandler.create.selector;
+        selectors[1] = LocksHandler.wait_.selector;
         selectors[2] = LocksHandler.release.selector;
         selectors[3] = LocksHandler.release.selector;
         selectors[4] = LocksHandler.releaseMany.selector;

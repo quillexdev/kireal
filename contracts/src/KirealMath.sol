@@ -67,7 +67,9 @@ contract KirealMath {
         if (amountRemaining > MAX_INT256 || feePips >= PIPS) revert InvalidInput();
         if (amountRemaining == 0) {
             // SwapMath reads zero as an exact-output step. A single unit that goes to the fee entirely takes the
-            // exact-input path with nothing left to swap, which is what an empty step means here.
+            // exact-input path with nothing left to swap, which is what an empty step means here. That unit isn't part of
+            // the answer, so its fee is left out.
+            // slither-disable-next-line unused-return
             (next, amountIn, amountOut,) = SwapMath.computeSwapStep(sqrtPrice, target, liquidity, -1, PIPS - 1);
             return (next, amountIn, amountOut, 0);
         }

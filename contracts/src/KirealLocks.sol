@@ -100,6 +100,8 @@ contract KirealLocks is ReentrancyGuard {
     /// @notice Sends everything that has vested to the beneficiary. Anyone may call this.
     function release(uint256 lockId) external nonReentrant returns (uint256 amount) {
         amount = _release(lockId);
+        // Zero means that nothing is due yet. It isn't a balance that someone else could shift.
+        // slither-disable-next-line incorrect-equality
         if (amount == 0) revert NothingToRelease();
     }
 
@@ -169,11 +171,12 @@ contract KirealLocks is ReentrancyGuard {
     function _release(uint256 lockId) private returns (uint256 amount) {
         Lock storage l = _existing(lockId);
         amount = vestedAt(lockId, _now()) - l.released;
-        if (amount == 0) return 0;
-        l.released += amount;
-        lockedOf[l.token] -= amount;
-        emit LockReleased(lockId, l.beneficiary, amount);
-        IERC20(l.token).safeTransfer(l.beneficiary, amount);
+        if (amount > 0) {
+            l.released += amount;
+            lockedOf[l.token] -= amount;
+            emit LockReleased(lockId, l.beneficiary, amount);
+            IERC20(l.token).safeTransfer(l.beneficiary, amount);
+        }
     }
 
     /// @dev One unknown lock makes a whole batch fail.

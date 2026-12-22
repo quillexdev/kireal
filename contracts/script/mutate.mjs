@@ -108,6 +108,9 @@ const run = (cwd, args) =>
     child.on("close", (code) => done({ code, text: Buffer.concat(chunks).toString() }));
   });
 
+/** The names of the tests that failed. The reason in brackets can contain brackets itself. */
+const failures = (text) => [...text.matchAll(/^\[FAIL.*\] (\w+)\(/gm)].map((m) => m[1]);
+
 async function check([what, file, from, to], index) {
   const root = join(base, String(index));
   const copy = join(root, "contracts");
@@ -127,10 +130,10 @@ async function check([what, file, from, to], index) {
   const build = await run(copy, ["build", "--skip", "script"]);
   if (build.code !== 0) return { what, caught: false, note: `it doesn't compile:\n${build.text.slice(-1500)}` };
   const test = await run(copy, ["test", "--no-match-contract", "Parity(Part|$)|DeployTest", "--fail-fast"]);
-  const failed = [...test.text.matchAll(/\[FAIL[^\]]*\] ([\w]+)/g)].map((m) => m[1]);
+  const failed = failures(test.text);
   if (test.code !== 0 && failed.length > 0) return { what, caught: true, note: [...new Set(failed)].join(", ") };
   const math = await run(copy, ["test", "--match-contract", "MathParityTest"]);
-  const wrong = [...math.text.matchAll(/\[FAIL[^\]]*\] ([\w]+)/g)].map((m) => m[1]);
+  const wrong = failures(math.text);
   return {
     what,
     caught: math.code !== 0 && wrong.length > 0,
