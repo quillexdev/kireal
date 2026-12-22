@@ -1,0 +1,59 @@
+// Starts an empty Postgres server for the tests that need a real one, and removes it afterwards. To use another server,
+// set TEST_DATABASE_URL to one where databases may be created.
+import { execFileSync, spawn } from "node:child_process";
+import { chownSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const BIN = process.env.PG_BIN ?? "/usr/lib/postgresql/18/bin";
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const server = createServer().once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+
+export default async function setup(project) {
+  if (process.env.TEST_DATABASE_URL) {
+    project.provide("databaseUrl", process.env.TEST_DATABASE_URL);
+    return;
+  }
+  // Postgres refuses to run as root, and that's what containers often use.
+  const root = process.getuid?.() === 0;
+  const id = (flag) => Number(execFileSync("id", [flag, "postgres"], { encoding: "utf8" }));
+  const user = root ? { uid: id("-u"), gid: id("-g") } : {};
+  const folder = mkdtempSync(join(tmpdir(), "kireal-postgres-"));
+  if (root) chownSync(folder, user.uid, user.gid);
+  const data = join(folder, "data");
+  execFileSync(join(BIN, "initdb"), ["-D", data, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--no-sync"], {
+    ...user,
+    stdio: "ignore",
+  });
+  const port = await freePort();
+  const settings = { listen_addresses: "127.0.0.1", fsync: "off", max_connections: "200" };
+  const flags = Object.entries(settings).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
+  const server = spawn(join(BIN, "postgres"), ["-D", data, "-k", folder, "-p", String(port), ...flags], {
+    ...user,
+    stdio: "ignore",
+  });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      execFileSync(join(BIN, "pg_isready"), ["-h", "127.0.0.1", "-p", String(port)], { stdio: "ignore" });
+      break;
+    } catch (error) {
+      if (attempt === 50) throw error;
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  }
+  project.provide("databaseUrl", `postgresql://postgres@127.0.0.1:${port}/postgres`);
+  return async () => {
+    const ended = new Promise((done) => server.once("exit", done));
+    server.kill("SIGINT");
+    await ended;
+    rmSync(folder, { recursive: true, force: true });
+  };
+}

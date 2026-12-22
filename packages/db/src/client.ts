@@ -1,0 +1,34 @@
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import * as schema from "./schema.ts";
+
+export type Database = NodePgDatabase<typeof schema>;
+/** What queries need: the database itself, or a transaction in it. */
+export type Queries = Omit<Database, "$client">;
+
+export interface Connection {
+  readonly db: Database;
+  readonly pool: pg.Pool;
+  close(): Promise<void>;
+}
+export interface ConnectOptions {
+  /** Shown in pg_stat_activity. */
+  readonly name: string;
+  readonly max?: number;
+  /** Called when an idle connection breaks. The pool replaces it by itself. */
+  readonly onError?: (error: Error) => void;
+}
+
+export function connect(url: string, { name, max = 10, onError = () => {} }: ConnectOptions): Connection {
+  const pool = new pg.Pool({
+    connectionString: url,
+    application_name: name,
+    max,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+    statement_timeout: 30_000,
+    keepAlive: true,
+  });
+  pool.on("error", onError);
+  return { db: drizzle(pool, { schema }), pool, close: () => pool.end() };
+}
