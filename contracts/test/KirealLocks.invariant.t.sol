@@ -61,8 +61,11 @@ contract LocksHandler is Test {
     mapping(uint256 lockId => uint256) public highestVested;
     mapping(string => uint256) public calls;
 
-    constructor(KirealLocks locks_) {
-        locks = locks_;
+    /// @dev Makes the parts below differ, even if they get the same random numbers.
+    uint256 private immutable _part;
+
+    constructor(KirealLocks locks_, uint256 part) {
+        (locks, _part) = (locks_, part);
         CallbackToken callback = new CallbackToken();
         tokens.push(IToken(address(new PlainToken("Token", "TKN", 18))));
         tokens.push(IToken(address(callback)));
@@ -95,7 +98,7 @@ contract LocksHandler is Test {
         KirealLocks.Schedule[] memory list = new KirealLocks.Schedule[](bound(size, 1, 3));
         uint256 sum;
         for (uint256 i; i < list.length; ++i) {
-            uint256 r = uint256(keccak256(abi.encode(seed, i)));
+            uint256 r = uint256(keccak256(abi.encode(seed, _part, i)));
             uint64 duration = uint64(bound(r, 1 hours, 400 days));
             uint64 start = uint64(bound(r >> 32, block.timestamp - 365 days, block.timestamp + 60 days));
             list[i] = KirealLocks.Schedule({
@@ -216,14 +219,17 @@ contract LocksHandler is Test {
     }
 }
 
-contract KirealLocksInvariantTest is Test {
+/// @dev The handler checks I4 and a part of I6 by itself, so none of its calls may fail. Four parts run at the same time.
+abstract contract LocksInvariants is Test {
     KirealLocks private locks;
     LocksHandler private handler;
+
+    function _part() internal pure virtual returns (uint256);
 
     function setUp() public {
         vm.warp(1_800_000_000);
         locks = new KirealLocks();
-        handler = new LocksHandler(locks);
+        handler = new LocksHandler(locks, _part());
         targetContract(address(handler));
         bytes4[] memory selectors = new bytes4[](8);
         selectors[0] = LocksHandler.create.selector;
@@ -237,9 +243,7 @@ contract KirealLocksInvariantTest is Test {
         targetSelector(FuzzSelector(address(handler), selectors));
     }
 
-    /// @dev I1, I2, I3 and the part of I6 that every call shares, for all tokens and locks. The handler checks I4 and the
-    ///      rest of I6, so none of its calls may fail.
-    /// forge-config: default.invariant.fail-on-revert = true
+    /// @dev I1, I2, I3 and the part of I6 that every call shares, for all tokens and locks.
     function invariant_theBooksBalance() public view {
         uint256 count = locks.lockCount();
         uint256[] memory owed = new uint256[](handler.tokenCount());
@@ -278,5 +282,37 @@ contract KirealLocksInvariantTest is Test {
             assertEq(locks.lockedOf(address(handler.tokens(t))), 0);
             assertEq(handler.tokens(t).balanceOf(address(locks)), 0);
         }
+    }
+}
+
+/// forge-config: default.invariant.runs = 128
+/// forge-config: default.invariant.fail-on-revert = true
+contract LocksInvariantPart1Test is LocksInvariants {
+    function _part() internal pure override returns (uint256) {
+        return 1;
+    }
+}
+
+/// forge-config: default.invariant.runs = 128
+/// forge-config: default.invariant.fail-on-revert = true
+contract LocksInvariantPart2Test is LocksInvariants {
+    function _part() internal pure override returns (uint256) {
+        return 2;
+    }
+}
+
+/// forge-config: default.invariant.runs = 128
+/// forge-config: default.invariant.fail-on-revert = true
+contract LocksInvariantPart3Test is LocksInvariants {
+    function _part() internal pure override returns (uint256) {
+        return 3;
+    }
+}
+
+/// forge-config: default.invariant.runs = 128
+/// forge-config: default.invariant.fail-on-revert = true
+contract LocksInvariantPart4Test is LocksInvariants {
+    function _part() internal pure override returns (uint256) {
+        return 4;
     }
 }

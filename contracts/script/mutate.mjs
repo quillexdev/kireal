@@ -100,7 +100,7 @@ const run = (cwd, args) =>
     const child = spawn("forge", args, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, FOUNDRY_FUZZ_RUNS: "500", FOUNDRY_INVARIANT_RUNS: "16" },
+      env: { ...process.env, FOUNDRY_FUZZ_RUNS: "500" },
     });
     const chunks = [];
     child.stdout.on("data", (d) => chunks.push(d));
@@ -129,19 +129,30 @@ async function check([what, file, from, to], index) {
   );
   const build = await run(copy, ["build", "--skip", "script"]);
   if (build.code !== 0) return { what, caught: false, note: `it doesn't compile:\n${build.text.slice(-1500)}` };
-  const test = await run(copy, ["test", "--no-match-contract", "Parity(Part|$)|DeployTest", "--fail-fast"]);
-  const failed = failures(test.text);
-  if (test.code !== 0 && failed.length > 0) return { what, caught: true, note: [...new Set(failed)].join(", ") };
-  const math = await run(copy, ["test", "--match-contract", "MathParityTest"]);
-  const wrong = failures(math.text);
-  return {
-    what,
-    caught: math.code !== 0 && wrong.length > 0,
-    note: [...new Set(wrong)].join(", ") || math.text.slice(-800),
-  };
+  return { what, ...(await notice(copy)) };
+}
+
+/** The suites that could notice a change, the fastest one first. */
+const suites = [
+  ["--no-match-contract", "Parity|Invariant|DeployTest"],
+  ["--match-contract", "MathParityTest"],
+  ["--match-contract", "LocksInvariantPart1Test"],
+];
+async function notice(folder) {
+  for (const which of suites) {
+    const test = await run(folder, ["test", ...which]);
+    const failed = failures(test.text);
+    if (test.code !== 0 && failed.length > 0) return { caught: true, note: [...new Set(failed)].join(", ") };
+    if (test.code !== 0) return { caught: false, note: `the tests didn't run:\n${test.text.slice(-1500)}` };
+  }
+  return { caught: false, note: "every test still passes" };
 }
 
 if (spawnSync("forge", ["--version"]).status !== 0) throw new Error("forge isn't installed");
+// Tests that already fail would seem to catch everything.
+const clean = await notice(project);
+if (clean.note !== "every test still passes") throw new Error(`The unchanged contracts don't pass: ${clean.note}`);
+
 const results = [];
 let next = 0;
 await Promise.all(

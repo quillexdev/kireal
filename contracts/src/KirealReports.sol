@@ -28,7 +28,9 @@ contract KirealReports {
         if (reportHash == bytes32(0) || token == address(0)) revert InvalidReport();
         if (hasAnchored[reportHash][msg.sender]) revert AlreadyAnchored();
         hasAnchored[reportHash][msg.sender] = true;
-        bool first = firstAnchor[reportHash].by == address(0);
+        // No block has the time zero, so zero means that nobody anchored this hash yet.
+        // slither-disable-next-line incorrect-equality
+        bool first = firstAnchor[reportHash].at == 0;
         // 64 bits hold every second for longer than the universe has existed.
         // forge-lint: disable-next-line(unsafe-typecast)
         if (first) firstAnchor[reportHash] = Anchor(msg.sender, uint64(block.timestamp));
