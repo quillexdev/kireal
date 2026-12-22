@@ -1,0 +1,51 @@
+# 14 · Operasi
+
+## 1. Alarm
+
+Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta tabel `heartbeats`.
+
+| Alarm | Tingkat | Pemicu |
+|---|---|---|
+| `ENGINES_DISAGREE` | Kritis | Dua mesin berbeda hasil |
+| `CHECK_DIFFERS` | Kritis | Hasil berbeda dari quoter Uniswap |
+| `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal |
+| `LOCK_DRIFT` | Kritis | Saldo token < `lockedOf`, atau database berbeda dari kontrak |
+| `ENGINE_HASH` | Kritis | SHA-256 biner tidak cocok saat mulai |
+| `SOURCES_DISAGREE` | Tinggi | > 5% laporan dalam 1 jam |
+| `REPORT_FAILURES` | Tinggi | > 20% laporan gagal dalam 1 jam |
+| `INDEXER_LAG` | Tinggi | > 5 menit |
+| `BACKUP_FAILED` | Sedang | Backup harian gagal |
+
+## 2. Penanganan insiden
+
+**`ENGINES_DISAGREE` atau `CHECK_DIFFERS`**
+1. Ambil snapshot dari `report_failures` atau `reports`.
+2. Jalankan kedua mesin, `@uniswap/v3-sdk`, dan `KirealMath` di `workbench` atas snapshot itu.
+3. Perkecil sampai pool dan jumlah terkecil yang masih berbeda. Tambahkan ke vektor uji.
+4. Perbaiki, jalankan semua uji kesamaan dan `reports-live`, lalu rilis.
+5. Bila laporan yang sudah terbit terpengaruh, ikuti `13` §6.
+
+**`LOCK_DRIFT`**
+1. Pastikan bukan token rebasing atau pembekuan.
+2. Bila benar bug kontrak: pasang pemberitahuan di web, matikan pembuatan kunci di UI, jelaskan token mana yang terpengaruh. Kontrak tidak bisa dijeda.
+3. Pemegang kunci yang sudah matang sebagian disarankan mencairkan. Sediakan tautan langsung.
+
+**RPC bermasalah:** pindah ke cadangan, turunkan jumlah pekerjaan bersamaan, tampilkan keadaan di `/status`.
+
+**Kireal berhenti beroperasi**
+1. Umumkan minimal 60 hari sebelumnya.
+2. Terbitkan arsip laporan dan CLI di GitHub Release.
+3. Kunci tetap berjalan tanpa Kireal. Panduan pencairan lewat explorer tetap daring selama mungkin.
+
+## 3. Rutin
+
+| Kapan | Apa |
+|---|---|
+| Mingguan | Tinjau kegagalan laporan, waktu median, biaya RPC dan Railway |
+| Bulanan | Uji pemulihan backup di `staging`, perbarui dependensi yang punya celah |
+| Tiap rilis mesin | Semua uji kesamaan, perbarui `ENGINE_SHA256`, catat verdict |
+| Uniswap merilis versi baru | Laporan lama tetap. Dukungan baru lewat `kind` baru dan versi berkas baru |
+
+## 4. Bila autopilot berhenti
+
+Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan menempel isi `PROMPT.md`. Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce-nya sudah terpakai.

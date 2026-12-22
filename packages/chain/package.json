@@ -1,0 +1,11 @@
+{
+  "name": "@kireal/chain",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p tsconfig.json" },
+  "dependencies": { "@kireal/engine": "workspace:*", "viem": "2.58.14", "zod": "4.6.7" }
+}

@@ -1,0 +1,4 @@
+forge-std v1.18.0
+commit 429be6ed31a005436cf769b5919680a53d3cefac
+https://github.com/foundry-rs/forge-std
+Only src, the licenses and the manifest files are kept.

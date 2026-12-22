@@ -1,0 +1,175 @@
+# 06 · Backend
+
+## 1. Umum
+
+- Node.js, TypeScript, satu Dockerfile multi-stage per service, pengguna non-root, `NODE_ENV=production`.
+- Setiap service menyajikan `GET /healthz` (proses hidup) dan `GET /readyz` (database, RPC, dan pekerjaan pertama siap). Railway memakai `/readyz` sebagai healthcheck.
+- Log JSON lewat `pino` dengan `service`, `env`, `requestId`, `token`, `reportHash`. Header otorisasi dan URL RPC berisi API key disensor.
+- `SIGTERM`: berhenti mengambil pekerjaan, selesaikan yang berjalan (maks 25 detik), tutup koneksi.
+- `indexer` memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu.
+- **`awaiting_contracts`:** bila alamat kontrak Kireal belum punya kode, service tetap `ready`. Laporan berjalan normal, hanya fitur Locks dan Anchor yang menunggu. Diperiksa ulang setiap 60 detik.
+- Migrasi hanya dijalankan `api` lewat *pre-deploy command*. Service lain menunggu versi skema yang diharapkan sampai 5 menit, lalu berhenti dengan pesan jelas.
+
+## 2. Skema (Postgres)
+
+```sql
+create table chain_cursors (
+  stream text primary key,                 -- 'v4-pools', 'locks', 'reports'
+  next_block bigint not null, updated_at timestamptz not null default now()
+);
+
+create table tokens (
+  address text primary key, symbol text, name text, decimals integer,
+  created_block bigint, first_seen timestamptz not null default now(),
+  status text not null default 'ok'        -- ok | not_erc20 | bad_decimals
+);
+
+create table v4_pools (
+  id text primary key,                     -- 32-byte pool id
+  currency0 text not null, currency1 text not null,
+  fee integer not null, tick_spacing integer not null, hooks text not null,
+  swap_hook boolean not null,              -- any of the three bits in docs/04 §2
+  block_number bigint not null
+);
+create index on v4_pools (currency0); create index on v4_pools (currency1);
+
+create table reports (
+  hash text primary key,                   -- keccak256 of the result file
+  token text not null, quote text not null,
+  block_number bigint not null, block_time bigint not null,
+  snapshot_hash text not null,
+  snapshot_gzip bytea not null, result_gzip bytea not null, raw_bytes integer not null,
+  sellable numeric(78,0) not null, face numeric(78,0) not null,
+  exit_full numeric(78,0) not null,        -- best at 10000 bps
+  exit_full_known boolean not null,        -- false when no route could be priced for the full supply
+  chain_check text not null,               -- match | differs | partial | unavailable
+  checks jsonb not null, meta jsonb not null,   -- skipped pools, sources, engine versions, timings
+  created_at timestamptz not null default now()
+);
+create index on reports (token, quote, block_number desc);
+create index on reports (created_at desc);
+
+create table report_failures (
+  id bigserial primary key, token text not null, quote text not null,
+  code text not null, detail jsonb not null, at timestamptz not null default now()
+);
+
+create table locks (
+  id bigint primary key,
+  token text not null, creator text not null, beneficiary text not null, pending_beneficiary text,
+  total numeric(78,0) not null, released numeric(78,0) not null default 0,
+  start_at bigint not null, cliff_at bigint not null, duration bigint not null,
+  transferable boolean not null,
+  created_tx text not null, created_block bigint not null, created_at timestamptz not null
+);
+create index on locks (token); create index on locks (beneficiary); create index on locks (creator);
+
+create table lock_events (
+  tx_hash text not null, log_index integer not null, lock_id bigint not null references locks,
+  kind text not null, account text, amount numeric(78,0),
+  block_number bigint not null, block_time timestamptz not null,
+  primary key (tx_hash, log_index)
+);
+
+create table anchors (
+  tx_hash text not null, log_index integer not null,
+  report_hash text not null, token text not null, by_address text not null,
+  l2_block bigint not null, first boolean not null, block_time timestamptz not null,
+  primary key (tx_hash, log_index)
+);
+create index on anchors (report_hash);
+
+create table contract_artifacts (
+  name text not null, commit text not null,
+  standard_json jsonb not null, abi jsonb not null, bytecode text not null,
+  primary key (name, commit)
+);
+create table settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now());
+-- keys: site_open, locks_open, hidden_locks
+create table launch_steps (
+  id text primary key, state text not null, attempt integer not null default 0,
+  detail jsonb not null default '{}', started_at timestamptz, finished_at timestamptz
+);
+create table ops_runs (
+  id bigserial primary key, command text not null, commit text not null,
+  passed boolean, summary jsonb not null default '{}',
+  started_at timestamptz not null default now(), finished_at timestamptz
+);
+create table heartbeats (
+  service text primary key, version text not null, detail jsonb not null, at timestamptz not null
+);
+```
+
+Baris `reports` tidak pernah diubah atau dihapus. Migrasi yang mengubah format memakai versi berkas baru (`kireal-result,2`), dan versi lama tetap bisa dihitung ulang.
+
+## 3. Indexer
+
+1. **Pool v4:** semua event `Initialize` di `PoolManager` sejak blok deploy-nya, disimpan bila salah satu sisinya ETH, WETH, atau USDG.
+2. **Locks dan Reports:** event ketiga kontrak Kireal.
+3. Rentang blok **menyesuaikan diri**: mulai 10.000, kalikan dua bila ringan, bagi dua bila RPC menolak. Batas antar-penyedia berkisar 100 sampai 100.000 blok, sebagian membatasi ukuran jawaban.
+4. Log dan kursor ditulis dalam satu transaksi. Baris di atas blok aman ditandai dan dibaca ulang bila hash blok berubah.
+5. Sebelum riwayat pool v4 selesai dibaca, laporan tetap berjalan dengan pool v3, dan menyebutkan: `Still indexing Uniswap v4 pools ({percent}%). Some pools may be missing.`
+
+### 3.4 Curve launchpad
+
+Token yang belum punya pool Uniswap mungkin masih diperdagangkan di curve launchpad-nya. Pembaca curve hanya boleh dipasang bila **semua** ini terpenuhi pada langkah S5:
+
+- Sumber kontraknya terverifikasi di explorer, dan keadaan curve bisa dibaca lewat fungsi publik.
+- Rumus `04` §7, atau fungsi kuotasi kontrak itu sendiri, cocok dengan 200 transaksi beli dan jual nyata yang diambil acak, tanpa selisih.
+
+Bila tidak terpenuhi, **jangan memasangnya**. Halaman token menampilkan `This token isn't in a Uniswap pool yet, so there's nothing to measure.` Keputusan dan buktinya ditulis di laporan S5.
+
+## 4. Reporter
+
+Antrean `pg-boss`, kunci unik `(token, quote)`, maksimal 4 pekerjaan bersamaan per replika.
+
+```mermaid
+stateDiagram-v2
+  [*] --> reading: ambil blok terbaru B dari RPC A
+  reading --> verifying: snapshot A lengkap
+  verifying --> computing: snapshot B sama
+  verifying --> reading: berbeda, ulangi sekali di blok baru
+  computing --> checking: mesin A dan B identik
+  computing --> failed: ENGINES_DISAGREE
+  checking --> stored: bandingkan dengan quoter
+  reading --> failed: galat RPC, terlalu besar, tidak ada pool
+```
+
+**Langkah**
+
+1. Validasi token: ada kode, `decimals()` ≤ 36, `totalSupply()` > 0. Simbol dan nama dibersihkan dari karakter kontrol dan pengubah arah, dipotong 32 karakter.
+2. Pilih blok `B` = blok terbaru RPC A. Tunggu sampai RPC B melihat blok itu (maks 5 detik), lalu cocokkan **hash blok** dari keduanya. Berbeda berarti salah satu di cabang lain: ulangi dengan blok baru.
+3. Baca semua data `04` §2 di blok `B`, digabung lewat Multicall3 (maks 500 panggilan per permintaan).
+4. Untuk pool ber-hook, panggil `V4Quoter.quoteExactInputSingle` di blok `B` untuk delapan ukuran.
+5. Ulangi langkah 3–4 di RPC B. Bandingkan byte snapshot. Bila RPC B tidak tersedia, lanjut dengan `sources: 1` dan tampilkan keterangannya.
+6. Jalankan mesin A (TypeScript) dan mesin B (proses anak, batas 10 detik dan 512 MiB). Byte harus identik.
+7. **Chain check:** untuk setiap baris `l`, tanyakan jumlah yang **terjual** (bukan yang diminta) ke `QuoterV2` (v3) atau `V4Quoter` (v4) di blok `B`.
+   - Semua sama → `match`.
+   - Ada yang berbeda → `differs`. Laporan **tetap disimpan** dengan tanda jelas, dan alarm menyala.
+   - Sebagian tidak bisa ditanya, misalnya simulasi melewati ribuan tick dan kehabisan gas `eth_call` → `partial`.
+   - State blok `B` sudah hilang → `unavailable`.
+8. Simpan `reports` dalam satu transaksi dengan `on conflict (hash) do nothing`, karena dua permintaan pada blok yang sama menghasilkan hash yang sama.
+
+**ENGINES_DISAGREE:** tidak ada laporan yang terbit. Snapshot disimpan di `report_failures`, alarm **kritis**, dan permintaan lain tetap berjalan.
+
+**Batas quoter:** `exactAmount` v4 bertipe `uint128`. Jumlah yang lebih besar dianggap tidak bisa diperiksa.
+
+## 5. Job lain
+
+| Job | Service | Jadwal | Isi |
+|---|---|---|---|
+| `verify-source` | `ops` | Setelah deploy, ulangi 10× | Verifikasi ketiga kontrak di Blockscout |
+| `lock-audit` | `ops` | 1 jam | Bandingkan `locks` dengan `getLock`, dan `lockedOf` dengan saldo token |
+| `recompute-audit` | `ops` | Harian | 20 laporan lama acak: unduh lewat API publik, hitung ulang, cocokkan hash |
+| `backup` | `ops` | Harian | `pg_dump` terkompresi ke volume, simpan 7. Versi klien sama dengan server |
+| `prune` | `indexer` | Harian | Hapus `report_failures` > 30 hari dan `ops_runs` > 90 hari |
+
+Tidak ada job yang membuat laporan sendiri. Riwayat hanya berisi laporan yang benar-benar diminta orang.
+
+## 6. Ketahanan
+
+- Semua pekerjaan idempoten. Kunci: `hash` untuk laporan, `(tx_hash, log_index)` untuk event.
+- Batas waktu di setiap panggilan RPC (8 detik), dengan percobaan ulang ke URL cadangan **pada blok yang sama**.
+- Galat satu token tidak memengaruhi token lain.
+- Jam yang dipakai untuk vesting adalah `timestamp` blok, bukan jam server.
+- Token jahat bisa mengembalikan nilai sangat besar, gagal, atau menghabiskan gas. Panggilan langsung ke token diberi batas gas 5 juta. Panggilan ke quoter memakai batas tertinggi yang diizinkan RPC. Semua jawaban divalidasi panjang dan tipenya.

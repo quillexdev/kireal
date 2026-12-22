@@ -1,0 +1,13 @@
+{
+  "name": "@kireal/cli",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "bin": { "kireal": "./dist/main.js" },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../scripts/bundle.mjs src/main.ts dist/main.js"
+  },
+  "dependencies": { "@kireal/chain": "workspace:*", "@kireal/engine": "workspace:*", "viem": "2.58.14" }
+}

@@ -1,0 +1,21 @@
+Kireal
+Copyright (c) 2026 Kireal
+
+Kireal's own code is licensed under the MIT license. See LICENSE.
+
+This project uses the following work by others.
+
+Uniswap v4-core 1.0.2
+  KirealMath compiles these libraries: FullMath, TickMath, SqrtPriceMath, SwapMath, and the MIT-licensed files
+  that they import. Copyright (c) Uniswap Labs. MIT license.
+  Uniswap contracts under other licenses are used only as published bytecode, on private and test networks.
+  They are not part of any Kireal contract.
+
+OpenZeppelin Contracts 5.6.1
+  KirealLocks compiles IERC20, SafeERC20 and ReentrancyGuard. Copyright (c) Zeppelin Group Limited. MIT license.
+
+forge-std 1.18.0
+  Vendored in contracts/lib/forge-std for tests and scripts. MIT or Apache-2.0 license.
+
+Instrument Sans and JetBrains Mono
+  Fonts used by the site. SIL Open Font License 1.1.

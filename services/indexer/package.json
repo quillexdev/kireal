@@ -1,0 +1,21 @@
+{
+  "name": "@kireal/indexer",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "node ../../scripts/bundle.mjs src/main.ts dist/main.js"
+  },
+  "dependencies": {
+    "@kireal/chain": "workspace:*",
+    "@kireal/db": "workspace:*",
+    "@kireal/engine": "workspace:*",
+    "@kireal/service-shared": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pino": "10.4.0",
+    "viem": "2.58.14",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@kireal/service-shared",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": { "./*": "./src/*.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p tsconfig.json" },
+  "dependencies": {
+    "@kireal/chain": "workspace:*",
+    "@kireal/db": "workspace:*",
+    "@kireal/engine": "workspace:*",
+    "pino": "10.4.0",
+    "viem": "2.58.14",
+    "zod": "4.6.7"
+  }
+}

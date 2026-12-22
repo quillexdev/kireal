@@ -1,0 +1,11 @@
+{
+  "name": "@kireal/db",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./*": "./src/*.ts" },
+  "scripts": { "typecheck": "tsc --noEmit -p tsconfig.json" },
+  "dependencies": { "@kireal/engine": "workspace:*", "drizzle-orm": "0.45.4", "pg": "8.23.1" },
+  "devDependencies": { "@types/pg": "8.23.1" }
+}

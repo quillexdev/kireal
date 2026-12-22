@@ -1,0 +1,25 @@
+packages:
+  - packages/*
+  - services/_shared
+  - services/api
+  - services/indexer
+  - services/reporter
+  - services/ops
+  - apps/web
+  - contracts
+
+# Foundry can't follow pnpm's symlinks, so dependencies are laid out flat.
+nodeLinker: hoisted
+
+# A release must be at least three days old before it can enter the lockfile.
+minimumReleaseAge: 4320
+
+savePrefix: ""
+autoInstallPeers: true
+strictPeerDependencies: false
+
+# Install scripts stay off unless a package is listed here with `true`.
+strictDepBuilds: true
+allowBuilds:
+  esbuild: false
+  sharp: false
