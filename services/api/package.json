@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./document": "./src/document.ts",
     "./schemas": "./src/schemas.ts"
   },
   "scripts": {

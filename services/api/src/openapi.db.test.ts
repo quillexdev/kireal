@@ -5,8 +5,8 @@ import { anchors, chainCursors, heartbeats, lockEvents, locks, reports, settings
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import { VERSION } from "@kireal/service-shared/version";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { z } from "zod";
 import type { AppContext } from "./context.ts";
+import { type ApiDocument, documentSchema, type Method, operationsOf, readAnswer, reader } from "./document.ts";
 import type { QueuedReport } from "./queue.ts";
 import {
   type App,
@@ -35,63 +35,15 @@ const waiting: QueuedReport = { id: JOB, state: "waiting", outcome: null };
 const queue = { request: async () => JOB, find: async (id: string) => (id === JOB ? waiting : null) };
 const api = (changes: Partial<AppContext> = {}) => testApi(database.db, { queue, ...changes });
 
-// The parts of OpenAPI 3.1 that a document about this API needs. Anything else in it would be a mistake.
-const jsonSchema = z.record(z.string(), z.unknown());
-const content = z.partialRecord(z.enum(["application/json", "text/plain"]), z.strictObject({ schema: jsonSchema }));
-const operation = z.strictObject({
-  summary: z.string().min(1),
-  description: z.string().min(1).optional(),
-  parameters: z
-    .array(
-      z.strictObject({
-        name: z.string().min(1),
-        in: z.enum(["path", "query"]),
-        required: z.boolean().default(false),
-        description: z.string().min(1).optional(),
-        schema: jsonSchema,
-      }),
-    )
-    .default([]),
-  requestBody: z.strictObject({ required: z.boolean(), content }).optional(),
-  responses: z.record(z.string().regex(/^[2-5]\d\d$/), z.strictObject({ description: z.string().min(1), content })),
-});
-const documentSchema = z.strictObject({
-  openapi: z.literal("3.1.0"),
-  info: z.strictObject({ title: z.string().min(1), version: z.string().min(1), description: z.string().min(1) }),
-  servers: z.tuple([z.strictObject({ url: z.url() })]),
-  paths: z.record(z.string().startsWith("/v1/"), z.partialRecord(z.enum(["get", "post"]), operation)),
-  components: z.strictObject({
-    schemas: z.record(z.string().regex(/^[\w.-]+$/), jsonSchema),
-    parameters: z.strictObject({}),
-  }),
-  webhooks: z.strictObject({}),
-});
-type Document = z.output<typeof documentSchema>;
-type Method = "get" | "post";
-
-const documentOf = async (app: App): Promise<Document> =>
+const documentOf = async (app: App): Promise<ApiDocument> =>
   documentSchema.parse(await (await send(app, "/v1/openapi.json")).json());
-const operationsOf = ({ paths }: Document) =>
-  Object.entries(paths).flatMap(([path, methods]) =>
-    Object.entries(methods).map(([method, operation]) => ({
-      name: `${method.toUpperCase()} ${path}`,
-      path,
-      operation,
-    })),
-  );
-const namesOf = (doc: Document) => operationsOf(doc).map(({ name }) => name);
+const namesOf = (doc: ApiDocument) => operationsOf(doc).map(({ name }) => name);
 /** Every object anywhere inside of a value. */
 function objectsIn(value: unknown): Record<string, unknown>[] {
   if (typeof value !== "object" || value === null) return [];
   const inside = Object.values(value).flatMap(objectsIn);
   return Array.isArray(value) ? inside : [value as Record<string, unknown>, ...inside];
 }
-/** What a client that was made from this document takes for an answer. */
-function reader({ components }: Document, schema: object): z.ZodType {
-  const standalone = JSON.stringify({ ...schema, $defs: components.schemas });
-  return z.fromJSONSchema(JSON.parse(standalone.replaceAll("#/components/schemas/", "#/$defs/")));
-}
-
 describe("the API's description of itself", () => {
   it("is a valid document", async () => {
     const { app } = api();
@@ -241,23 +193,15 @@ describe("the answers of the API", () => {
     "/v1/locks/{id}",
   ];
   /** Compares real answers with the document, and gives those that it doesn't mention at all. */
-  async function compare(app: App, examples: readonly Example[], doc: Document): Promise<string[]> {
+  async function compare(app: App, examples: readonly Example[], doc: ApiDocument): Promise<string[]> {
     const missing: string[] = [];
     for (const [status, method, path, url, sent] of examples) {
       const name = `${method.toUpperCase()} ${path} ${status}`;
       const response = await send(app, url, sent);
       expect(response.status, name).toBe(status);
-      const described = doc.paths[path]?.[method]?.responses[status];
-      if (!described) {
-        missing.push(name);
-        continue;
-      }
-      const type = response.headers.get("Content-Type")?.split(";")[0];
-      const body = type === "application/json" ? await response.json() : await response.text();
-      const [[wanted, media] = []] = Object.entries(described.content);
-      expect(type, name).toBe(wanted);
-      const read = reader(doc, media?.schema ?? {}).safeParse(body);
-      expect(read.error?.issues ?? [], name).toEqual([]);
+      const answer = await readAnswer(doc, method, path, response);
+      if (answer) expect(answer.problems, name).toEqual([]);
+      else missing.push(name);
     }
     return missing;
   }
