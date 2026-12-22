@@ -1,0 +1,38 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc = "0.8.30"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 10000
+via_ir = false
+bytecode_hash = "none"
+auto_detect_solc = false
+# The parity suites build many pools in one test.
+gas_limit = 9000000000000000000
+# Copies made by script/collect-artifacts.mjs, which checks their versions. The repository's own node_modules also has
+# an old OpenZeppelin release that Uniswap v3 needs, so nothing may be imported from there by accident.
+auto_detect_remappings = false
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "@openzeppelin/contracts/=deps/@openzeppelin/contracts/",
+  "@uniswap/v4-core/=deps/@uniswap/v4-core/",
+]
+fs_permissions = [
+  { access = "read", path = "../engine/vectors" },
+  { access = "read", path = "./test/artifacts" },
+]
+
+[profile.default.fuzz]
+runs = 10000
+
+[profile.default.invariant]
+runs = 256
+depth = 100
+fail_on_revert = false
+
+[fmt]
+line_length = 120

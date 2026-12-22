@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.30;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {VestingMath} from "./VestingMath.sol";
+
+/// @title KirealLocks
+/// @notice Holds tokens and releases them on a schedule that nobody can change, including whoever made the lock.
+///         There is no owner, no fee and no emergency withdrawal.
+///
+///         Tokens that charge a fee on transfer are refused. Tokens that change balances by themselves aren't
+///         supported: if this contract's balance shrinks, the last releases of that token can fail. A token that can
+///         freeze addresses can also stop releases. Other tokens' locks are never affected.
+contract KirealLocks is ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    struct Lock {
+        address token;
+        uint64 start;
+        address beneficiary;
+        uint64 cliff;
+        address creator;
+        uint64 duration;
+        bool transferable;
+        uint256 total;
+        uint256 released;
+    }
+
+    struct Schedule {
+        address beneficiary;
+        uint256 amount;
+        uint64 start;
+        uint64 cliff;
+        uint64 duration;
+        bool transferable;
+    }
+
+    uint256 public constant VERSION = 1;
+    uint256 public constant MAX_BATCH = 100;
+    uint64 public constant MIN_DURATION = 1 hours;
+    uint64 public constant MAX_DURATION = 3650 days;
+    uint64 public constant MAX_PAST_START = 365 days;
+
+    /// @notice The ID of the newest lock. IDs start at 1.
+    uint256 public lockCount;
+    /// @notice Tokens that this contract still owes to beneficiaries.
+    mapping(address token => uint256) public lockedOf;
+    /// @notice The address that may accept a lock, or zero.
+    mapping(uint256 lockId => address) public pendingBeneficiary;
+    mapping(uint256 lockId => Lock) private _locks;
+
+    event LockCreated(
+        uint256 indexed lockId,
+        address indexed token,
+        address indexed beneficiary,
+        address creator,
+        uint256 total,
+        uint64 start,
+        uint64 cliff,
+        uint64 duration,
+        bool transferable
+    );
+    event LockReleased(uint256 indexed lockId, address indexed beneficiary, uint256 amount);
+    event BeneficiaryTransferStarted(uint256 indexed lockId, address indexed from, address indexed to);
+    event BeneficiaryTransferred(uint256 indexed lockId, address indexed from, address indexed to);
+
+    error InvalidSchedule(uint256 index);
+    error InvalidBatch();
+    error UnsupportedToken();
+    error UnknownLock();
+    error NothingToRelease();
+    error NotTransferable();
+    error NotBeneficiary();
+
+    /// @notice Locks `token` under one or more schedules. The caller must approve the sum first.
+    function create(address token, Schedule[] calldata schedules) external nonReentrant returns (uint256 firstLockId) {
+        uint256 n = schedules.length;
+        if (n == 0 || n > MAX_BATCH) revert InvalidBatch();
+        if (token.code.length == 0) revert UnsupportedToken();
+
+        firstLockId = lockCount + 1;
+        uint256 sum;
+        for (uint256 i; i < n; ++i) {
+            _checkSchedule(schedules[i], i);
+            sum += schedules[i].amount;
+            _add(firstLockId + i, token, schedules[i]);
+        }
+        lockCount = firstLockId + n - 1;
+        lockedOf[token] += sum;
+
+        uint256 before = IERC20(token).balanceOf(address(this));
+        IERC20(token).safeTransferFrom(msg.sender, address(this), sum);
+        if (IERC20(token).balanceOf(address(this)) != before + sum) revert UnsupportedToken();
+    }
+
+    /// @notice Sends everything that has vested to the beneficiary. Anyone may call this.
+    function release(uint256 lockId) external nonReentrant returns (uint256 amount) {
+        amount = _release(lockId);
+        if (amount == 0) revert NothingToRelease();
+    }
+
+    /// @notice Releases several locks and skips those with nothing to release.
+    function releaseMany(uint256[] calldata lockIds) external nonReentrant returns (uint256 releasedCount) {
+        if (lockIds.length == 0 || lockIds.length > MAX_BATCH) revert InvalidBatch();
+        for (uint256 i; i < lockIds.length; ++i) {
+            if (_release(lockIds[i]) != 0) ++releasedCount;
+        }
+        if (releasedCount == 0) revert NothingToRelease();
+    }
+
+    /// @notice Offers the lock to `to`. Nothing changes until that address accepts. Zero withdraws the offer.
+    function transferBeneficiary(uint256 lockId, address to) external {
+        Lock storage l = _existing(lockId);
+        if (msg.sender != l.beneficiary) revert NotBeneficiary();
+        if (!l.transferable) revert NotTransferable();
+        pendingBeneficiary[lockId] = to;
+        emit BeneficiaryTransferStarted(lockId, msg.sender, to);
+    }
+
+    /// @notice Takes over a lock that was offered to the caller.
+    function acceptBeneficiary(uint256 lockId) external {
+        if (msg.sender != pendingBeneficiary[lockId]) revert NotBeneficiary();
+        Lock storage l = _existing(lockId);
+        address from = l.beneficiary;
+        l.beneficiary = msg.sender;
+        delete pendingBeneficiary[lockId];
+        emit BeneficiaryTransferred(lockId, from, msg.sender);
+    }
+
+    function getLock(uint256 lockId) external view returns (Lock memory) {
+        return _existing(lockId);
+    }
+
+    /// @notice How much of the lock has vested at `timestamp`, including what was already released.
+    function vestedAt(uint256 lockId, uint64 timestamp) public view returns (uint256) {
+        Lock storage l = _existing(lockId);
+        return VestingMath.vested(l.total, l.start, l.cliff, l.duration, timestamp);
+    }
+
+    /// @notice How much `release` would send now.
+    function releasable(uint256 lockId) external view returns (uint256) {
+        return vestedAt(lockId, uint64(block.timestamp)) - _locks[lockId].released;
+    }
+
+    function _add(uint256 lockId, address token, Schedule calldata s) private {
+        _locks[lockId] = Lock({
+            token: token,
+            start: s.start,
+            beneficiary: s.beneficiary,
+            cliff: s.cliff,
+            creator: msg.sender,
+            duration: s.duration,
+            transferable: s.transferable,
+            total: s.amount,
+            released: 0
+        });
+        emit LockCreated(
+            lockId, token, s.beneficiary, msg.sender, s.amount, s.start, s.cliff, s.duration, s.transferable
+        );
+    }
+
+    /// @dev The only place where tokens leave this contract.
+    function _release(uint256 lockId) private returns (uint256 amount) {
+        Lock storage l = _existing(lockId);
+        amount = vestedAt(lockId, uint64(block.timestamp)) - l.released;
+        if (amount == 0) return 0;
+        l.released += amount;
+        lockedOf[l.token] -= amount;
+        emit LockReleased(lockId, l.beneficiary, amount);
+        IERC20(l.token).safeTransfer(l.beneficiary, amount);
+    }
+
+    function _existing(uint256 lockId) private view returns (Lock storage l) {
+        l = _locks[lockId];
+        if (l.token == address(0)) revert UnknownLock();
+    }
+
+    function _checkSchedule(Schedule calldata s, uint256 index) private view {
+        if (
+            s.beneficiary == address(0) || s.beneficiary == address(this) || s.amount == 0 || s.duration < MIN_DURATION
+                || s.duration > MAX_DURATION || uint256(s.start) + MAX_PAST_START < block.timestamp
+                || s.start > block.timestamp + MAX_DURATION || s.cliff < s.start
+                || s.cliff > uint256(s.start) + s.duration
+        ) revert InvalidSchedule(index);
+    }
+}

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.30;
+
+/// @title KirealReports
+/// @notice Records when a report hash first appeared on chain. It proves that a report existed, not that it's right.
+///         Anyone can check that by recomputing the report.
+contract KirealReports {
+    struct Anchor {
+        address by;
+        uint64 at;
+    }
+
+    uint256 public constant VERSION = 1;
+
+    /// @notice Who recorded a hash first, and when. Nobody can replace it.
+    mapping(bytes32 reportHash => Anchor) public firstAnchor;
+    mapping(bytes32 reportHash => mapping(address by => bool)) public hasAnchored;
+
+    event ReportAnchored(
+        bytes32 indexed reportHash, address indexed token, address indexed by, uint64 l2Block, bool first
+    );
+
+    error InvalidReport();
+    error AlreadyAnchored();
+
+    /// @notice Records `reportHash`. `token` and `l2Block` are the caller's hints and aren't checked here.
+    function anchor(bytes32 reportHash, address token, uint64 l2Block) external {
+        if (reportHash == bytes32(0) || token == address(0)) revert InvalidReport();
+        if (hasAnchored[reportHash][msg.sender]) revert AlreadyAnchored();
+        hasAnchored[reportHash][msg.sender] = true;
+        bool first = firstAnchor[reportHash].at == 0;
+        if (first) firstAnchor[reportHash] = Anchor(msg.sender, uint64(block.timestamp));
+        emit ReportAnchored(reportHash, token, msg.sender, l2Block, first);
+    }
+}
