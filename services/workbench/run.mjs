@@ -61,7 +61,7 @@ async function withLock(name, work) {
 }
 
 /** A clean checkout of the commit with its dependencies installed. Later calls reuse it. */
-async function prepare(ref, say) {
+async function prepare(ref, say, jobId) {
   const commit = await withLock("git", () => {
     if (!existsSync(GIT)) git("clone", "--quiet", "--bare", REPO, GIT);
     const known = () => { try { return git("-C", GIT, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`); } catch { return ""; } };
@@ -85,7 +85,7 @@ async function prepare(ref, say) {
     if (existsSync(join(tree, "pnpm-lock.yaml"))) {
       const started = Date.now();
       const code = await stream("pnpm install --frozen-lockfile --prefer-offline --reporter=append-only", tree, 300, (text) => say(text, true));
-      if (code !== 0) throw new Error("pnpm install failed");
+      if (code !== 0) { print(tail(join(JOBS, jobId, "0.log"), 40)); throw new Error("pnpm install failed"); }
       say(`Dependencies installed in ${((Date.now() - started) / 1000).toFixed(0)}s\n`);
     }
     writeFileSync(mark, new Date().toISOString());
@@ -156,7 +156,7 @@ async function execute(job, print) {
   const setup = join(JOBS, job.id, "0.log");
   const say = (text, quiet) => { appendFileSync(setup, text); if (!quiet) print(text); };
   try {
-    const { commit, tree } = await prepare(job.ref, say);
+    const { commit, tree } = await prepare(job.ref, say, job.id);
     job.commit = commit;
     saveJob(job);
     const single = job.commands.length === 1;

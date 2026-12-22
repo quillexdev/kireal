@@ -22,4 +22,5 @@ strictPeerDependencies: false
 strictDepBuilds: true
 allowBuilds:
   esbuild: false
+  keccak: false
   sharp: false
