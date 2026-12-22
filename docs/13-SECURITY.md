@@ -18,7 +18,7 @@
 | RPC berbohong | Dua penyedia pada blok yang sama | Keduanya salah dengan cara sama |
 | Pool dimanipulasi sesaat sebelum laporan | Blok dan waktu selalu tampil, riwayat, harga acuan dari pool terdalam | Laporan tetap benar untuk blok itu, walau blok itu sendiri dimanipulasi |
 | Token menipu lewat pajak, larangan jual, atau nama tiruan | Batas laporan ditulis di setiap halaman, alamat selalu tampil | Kireal tidak memeriksa aturan token |
-| Hook mengubah hasil | Dipisah dan memakai kuotasi quoter | Hook bisa membedakan panggilan quoter dari swap sungguhan |
+| Hook mengubah atau menolak penjualan | Dipisah, memakai kuotasi quoter, dan setiap kuotasi harus dibayar oleh penjualan percobaan (D-40) | Hook bisa mengenali simulasi, membayarnya dengan uang yang benar-benar ada di sana, lalu menolak penjualan sungguhan |
 | Laporan diubah di server | Identitas = hash isi, dihitung ulang di browser, bisa dicatat di chain | |
 | Token jahat menyerang layanan | Batas gas, batas ukuran, teks selalu di-*escape* | |
 | Kunci Treasury bocor | Tidak punya kuasa atas kontrak | Hanya sisa ETH deploy |

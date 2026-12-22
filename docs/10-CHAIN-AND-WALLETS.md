@@ -50,7 +50,7 @@ Hanya untuk `rehearsal`, dan untuk `staging` bila Uniswap resmi tidak ada di san
 | 8 | `V3Helper` buatan sendiri |
 | 9–12 | Token uji: 18 desimal, 6 desimal, berbiaya transfer, tanpa nilai kembali |
 
-- Hook uji yang mengambil fee harus punya alamat dengan bit izin yang benar. Cari *salt*-nya, lalu pasang lewat kontrak `CREATE2` buatan sendiri setelah nonce 12.
+- Hook uji yang mengambil fee harus punya alamat dengan bit izin yang benar. Cari *salt*-nya, lalu pasang lewat kontrak `CREATE2` buatan sendiri setelah nonce 12. Hook uji lain: yang hanya menghitung, yang hanya tahu likuiditas baru, yang menolak semua penjualan, dan yang berbohong kepada quoter (D-40). `infra-deploy` memasang apa pun yang belum ada, jadi boleh dijalankan lagi.
 - TestInfra terpisah dari Treasury supaya nonce Treasury tetap bersih.
 - `PoolManager` berlisensi BUSL-1.1, yang mengizinkan pemakaian non-produksi, dan jaringan uji termasuk di dalamnya. Lisensinya menjadi MIT paling lambat 15 Juni 2027.
 - Langkah yang sama dipakai di `rehearsal` dan testnet, jadi sudah teruji sebelum testnet.

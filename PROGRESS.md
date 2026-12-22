@@ -4,9 +4,13 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 
 ## Now
 
-- **Step:** S6, reporter
-- **Next action:** finish `packages/chain` (reading a snapshot at one block, and the check against Uniswap's quoters), then
-  `services/reporter`, the `reports` suite in `ops`, and 5 mainnet tokens read from the workbench
+- **Step:** S8, the website. S7 has its code and tests, but its report and the `api` suite are missing
+- **Next action:** look at everything that the helpers for the website left uncommitted, fix and commit it, have it
+  reviewed, and deploy the first website to `kireal-rehearsal`
+- **Uncommitted on purpose:** `apps/web`, `packages/cli`, `services/ops/Dockerfile`, `services/ops/src/commands/acceptance.ts`,
+  `services/ops/src/acceptance/web` and `content`. Helpers of a workflow (`remaining-web-pages`) write them
+- **Follows later:** migration 5 drops `v4_pools.swap_hook` once the new indexer also runs in production (D-52). Then the
+  exception for that column in `packages/db/src/database.db.test.ts` goes too
 
 ## Steps
 
@@ -18,7 +22,10 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 | S3 Contracts                 | Passed      | `reports/run-1/S3.md`                          |
 | S4 Second engine             | Passed      | `reports/run-1/S4.md`, release `engine-v1.0.0` |
 | S5 Data and indexer          | Passed      | `reports/run-1/S5.md`                          |
-| S6 to S13                    | Not started |                                                |
+| S6 Reporter                  | Passed      | `reports/run-1/S6.md`                          |
+| S7 API                       | Code done   |                                                |
+| S8 Web                       | In progress |                                                |
+| S9 to S13                    | Not started |                                                |
 
 ## Environment facts
 
@@ -28,7 +35,7 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 | Railway              | Project `46142c2d-4c88-4e1d-ad3e-34aa581cfbe8`, region iad. Plan **Hobby**: 8 GB of memory per replica, 5 GB per volume, 10 volumes per project. The folder is linked to `production`, so always pass `--environment`                                                                                                                                                                         |
 | Railway environments | production `9494a88f-15b7-4201-b30a-a4bc17346544`, rehearsal `ae91486c-2837-4fda-aecd-e0eebb42aaa1`, staging `03446bb1-8313-4ae3-8ac3-26cf1afefafa`                                                                                                                                                                                                                                           |
 | Railway services     | Postgres `cc75d14c-3250-44c5-b482-5e643de65fb0`, api `976e08e3-786a-43b3-a9f2-ac658dec195a`, indexer `aecb95c6-0539-488b-9e1d-22bb74e7605f`, reporter `7b502775-29e8-4ce3-934e-f2f49154e1d0`, ops `df5b4c25-e7a1-459f-9637-dd5e59db0cf2`, workbench `5b6b7d82-a3de-4ab2-9faf-6d7cf2293df8`, rattle-forge `3177fe51-fc67-4a76-b962-72dfa5941a04`, chain `bf906ccc-bffc-4f90-b2eb-439967987038` |
-| Deployed             | production: `api` (closed), `indexer`, `ops`. rehearsal: the same and `chain`. staging: only Postgres                                                                                                                                                                                                                                                                                         |
+| Deployed             | production: `api` (closed), `indexer`, `ops`, all older than S6. rehearsal: `api`, `reporter`, `ops` at `ebc9f3e`, `indexer` at `e0881a4`, `chain`. staging: only Postgres |
 | Addresses            | <https://kireal-api.up.railway.app>, <https://kireal-api-staging.up.railway.app>, <https://kireal-api-rehearsal.up.railway.app>, <https://kireal-chain-rehearsal.up.railway.app>                                                                                                                                                                                                              |
 | Vercel               | Team `quillexdev`, plan Pro, root `apps/web`, Node 24: kireal `prj_9FFzEk12tR6EhikpFkdlTlaCj6AN`, kireal-staging `prj_lQZkGJg1XSwHzmx4scGKpw1XztA1`, kireal-rehearsal `prj_Ht3mC8xM1Bk3l9XdfEA9Lb9hG8m8`. Production's address is `kireal-app.vercel.app`                                                                                                                                     |
 | RPC 4663             | A `https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org`, B `https://robinhood-rpc.publicnode.com,https://robinhood.daybreak-rpc.network,https://robinhood.api.pocket.network`                                                                                                                                                                                                  |
@@ -45,12 +52,17 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 - S3, then at the same time: `forge test --threads 4 --match-contract "LocksInvariant"`, `forge test --no-match-contract "V[34]Parity|Invariant"`, `forge test --match-contract "V[34]Parity"`, `node contracts/script/mutate.mjs 3 1/3` (and 2/3, 3/3). Slither and coverage run in a copy of the folder, because they write to `out/`: `slither . --config-file slither.config.json` and `forge coverage`
 - S4: `node scripts/engine-release.mjs` builds, checks and publishes. It needs a new version in `engine/rust/Cargo.toml`
 
-- Deploying a service: commit and push, `node scripts/railway.mjs variables <env> <service...>`, then
-  `railway up --service <service> --environment <env> --detach`, then `node scripts/railway.mjs wait <env> <service...>`.
-  The API goes first, because only it migrates the database
+- Deploying a service: commit and push, `node scripts/railway.mjs variables <env> <service...>`, then in a clean copy of
+  that commit (`git worktree add --detach <folder> <commit>`, because the upload takes the whole folder, D-59)
+  `railway up --project 46142c2d-4c88-4e1d-ad3e-34aa581cfbe8 --service <service> --environment <env> --detach`, then
+  `node scripts/railway.mjs wait <env> <service...>`. The API goes first, because only it migrates the database
+- Checks with changes that aren't committed: `node scripts/wb.mjs --dirty=<path,path> "<command>"`
 - Commands in `ops`: `railway ssh --service ops --environment <env> -- sh /app/run.sh <command>`. In Git Bash set
-  `MSYS_NO_PATHCONV=1`. `rehearsal-reset`, `rehearsal-fund 1`, `contracts-deploy`, `infra-deploy` and
-  `acceptance locks` build and test rehearsal from nothing
+  `MSYS_NO_PATHCONV=1`. `rehearsal-reset`, `rehearsal-fund 1`, `contracts-deploy`, `infra-deploy`,
+  `acceptance reports` and `acceptance locks` build and test rehearsal from nothing. `infra-deploy` can run again at any
+  time and only adds what is missing
+- Mainnet trials without a database: `ops try-reports <file>`, started on the workbench. The file lists tokens and never
+  goes into the repo
 
 ## Failed attempts
 
@@ -61,6 +73,9 @@ Run 1. This file is enough for a new session to continue. Details per step are i
   helped.
 - `forge script` ignores `ETH_RPC_URL`. The address comes from `foundry.toml` instead.
 - Biome's suggestion to use `Math.min` breaks code that works with `bigint`. Those places compare by hand.
+- The workbench allows 1,000 threads in all. Several browsers and test runs at once end with `EAGAIN`, so test runs get
+  `--maxWorkers=4`.
+- Trusting `V4Quoter` alone for hooked pools. It can be lied to for free, so every quote now needs a trial sale (D-40).
 
 ## Running cloud jobs
 

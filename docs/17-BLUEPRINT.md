@@ -89,6 +89,8 @@ export function readTokenSafely(c: PublicClient, token: Address, block: bigint):
 export function hookChangesSwaps(hook: Address): boolean;               // bit docs/04 §2
 ```
 
+**Berubah:** `sell` menerima batas harga opsional, dan `buildSnapshot` serta `checkAgainstQuoter` menerima hal-hal yang sudah dibaca pemanggilnya (D-58).
+
 ## 4. ABI
 
 Sudah lolos `parseAbi` viem 2.58.15. Suite `contracts` membandingkannya dengan artefak Foundry, dan selisih apa pun menggagalkan gerbang S3. `KirealLocks` juga bisa mengembalikan galat OpenZeppelin `ReentrancyGuardReentrantCall()` dan `SafeERC20FailedOperation(address token)`.

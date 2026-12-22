@@ -109,7 +109,7 @@ Alamat infrastruktur uji dihitung dari nonce dompet TestInfra, jadi juga diketah
 
 | Service | Nama |
 |---|---|
-| `reporter` | `ENGINE_URL`, `ENGINE_SHA256` |
+| `reporter` | `DATABASE_VOLUME_BYTES` (opsional, bawaan 5.000.000.000, juga untuk `api`). Mesin kedua dibaca dari `engine/release.json` (D-51) |
 | `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_INFRA_PRIVATE_KEY` dan `TEST_MNEMONIC` (bukan production), `CANARY_PRIVATE_KEY` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `PREVIEW_SECRET` |
 
 **Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_MATH_ADDRESS`, `NEXT_PUBLIC_LOCKS_ADDRESS`, `NEXT_PUBLIC_REPORTS_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `PREVIEW_SECRET`, sama dengan milik `ops`, untuk memeriksa cookie bertanda tangan yang membuka Locks bagi suite canary.

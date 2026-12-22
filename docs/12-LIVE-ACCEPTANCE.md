@@ -43,6 +43,8 @@ Tidak ada pengujian lokal dan tidak ada CI. Semua berjalan di Railway terhadap s
 | R13 | Pool berubah saat laporan dibuat | Semua angka tetap dari satu blok |
 | R14 | Bukan token, desimal aneh, tanpa pool, semua terkunci | Galat yang benar |
 | R15 | Pool yang swap terakhirnya berhenti tepat di tick aktif | Cocok dengan quoter dari keadaan itu |
+| R16 | Hook yang menolak semua penjualan (D-40) | Pool disebut dan tidak dihitung |
+| R17 | Hook yang menjanjikan uang kepada quoter dan tidak pernah membayarnya (D-40) | Pool disebut dan tidak dihitung |
 
 ## 3. Suite `locks`
 

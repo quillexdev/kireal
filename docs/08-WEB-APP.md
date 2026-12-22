@@ -60,7 +60,7 @@ Server merender laporan terakhir yang tersimpan, bila ada. Setelah itu browser m
    - Bila hanya pool ber-hook dan ukuran penuh ditolak: `The largest sale the pool would quote is {pct} of the supply, for {out} {quote}.`
 3. **Face and Content**, dengan penggeser ukuran jual (delapan titik). Kolom `Your amount` untuk jumlah sendiri, dihitung di browser dari snapshot yang sama: `Selling {amount} would get {out} {quote}, {impact} below the current price.` Hanya memakai pool yang dihitung mesin. Bila token hanya punya pool ber-hook: `Custom amounts aren't available, because this token's pools can only be priced by Uniswap's quoter.`
 4. **Exit curve:** grafik ukuran jual terhadap hasil, dengan garis face value sebagai pembanding.
-5. **Pools:** jenis, fee, harga, bagian yang diserap di ukuran terpilih, status chain check per baris. Pool ber-hook dipisah: `These pools use a hook that can change a swap. Their numbers come from Uniswap's quoter, not from Kireal's engine.`
+5. **Pools:** jenis, fee, harga, bagian yang diserap di ukuran terpilih, status chain check per baris. Pool ber-hook dipisah: `These pools use a hook that can change a swap. Their numbers come from Uniswap's quoter, not from Kireal's engine.` **Berubah:** `These pools use a hook that can change or refuse a swap. Their numbers come from Uniswap's quoter, not from Kireal's engine, and only count if a trial sale at the same block is paid in full.` (D-40)
 6. **What isn't counted:** tabel baris `x` dengan alasan: `Burned`, `In the pools`, `Locked until {date}`.
 7. **Unlocks in the next 90 days:** tanggal, jumlah, dan `If sold into today's pools: {out} {quote}`. Kosong: `No Kireal locks release this token in the next 90 days.`
 8. **History:** grafik exit ratio dari laporan yang ada, minimal tiga titik. Kurang dari itu tidak dirender.
@@ -75,6 +75,7 @@ Server merender laporan terakhir yang tersimpan, bila ada. Setelah itu browser m
 | `partial` | `Matches where the quoter could answer ({n} of {m})` |
 | `differs` | `Differs from Uniswap's quoter. Treat this report with care while we look into it.` |
 | `unavailable` | `Couldn't be checked. The node no longer has this block.` |
+| `quoted` (D-44) | `Priced by Uniswap's quoter, and a trial sale was paid the same` |
 
 ## 5. Report permanen `/r/[hash]`
 
@@ -149,7 +150,7 @@ Jangan menulis kata audit di halaman ini, baik mengklaim maupun menyangkal.
 |---|---|
 | `NOT_ERC20`, `TOKEN_NOT_FOUND` | `There's no token at this address.` |
 | `BAD_DECIMALS` | `This token reports an unusual number of decimals, so we can't read it.` |
-| `NO_POOLS` | `This token isn't in a Uniswap pool yet, so there's nothing to measure.` |
+| `NO_POOLS` | `This token isn't in a Uniswap pool yet, so there's nothing to measure.` **Berubah:** D-38 dan D-47 |
 | `NOTHING_SELLABLE` | `Every token is burned, locked or already in the pools.` |
 | `TOO_MANY_TICKS`, `TOO_MANY_CALLS` | `This token's pools are too large to read in one go.` |
 | `ENGINES_DISAGREE` | `Our two engines didn't agree, so we didn't publish a report. We've been notified.` |

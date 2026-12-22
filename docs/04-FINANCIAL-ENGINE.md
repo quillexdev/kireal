@@ -27,7 +27,9 @@ Semua pembacaan dilakukan pada **satu blok L2 yang sama**, yaitu blok terbaru sa
 | Harga, tick, likuiditas | `slot0` dan `liquidity` (v3), `StateView.getSlot0` dan `getLiquidity` (v4) |
 | Tick aktif | `tickBitmap` dan `ticks` (v3), `StateView.getTickBitmap` dan `getTickLiquidity` (v4), **hanya di arah penjualan** |
 
-**Pemilihan pool:** buang pool dengan `sqrtPrice = 0` atau tanpa likuiditas di arah penjualan. Bila tersisa lebih dari 8 pool persis, ambil 8 dengan `sell(pool, sellable).out` terbesar. Sama untuk pool ber-hook, dengan kuotasi terbesar.
+**Berubah:** keadaan pool v4 dibaca langsung dari `PoolManager` (D-45), dan pool dari blok terbaru dicari reporter sendiri (D-48). Keputusan ada di `16` §4.
+
+**Pemilihan pool:** buang pool dengan `sqrtPrice = 0` atau tanpa likuiditas di arah penjualan. Bila tersisa lebih dari 8 pool persis, ambil 8 dengan `sell(pool, sellable).out` terbesar. Sama untuk pool ber-hook, dengan kuotasi terbesar. **Berubah:** aturan lengkapnya, termasuk untuk token dengan ribuan pool, ada di D-27, D-42, dan D-43.
 
 **Fee v4:** fee yang dipakai adalah fee swap total untuk arah itu: `protocolFee + lpFee − floor(protocolFee · lpFee / 1.000.000)`, dengan `protocolFee` dari 12 bit yang sesuai arahnya. Fee v3 adalah fee pool itu sendiri.
 
@@ -40,6 +42,8 @@ Semua pembacaan dilakukan pada **satu blok L2 yang sama**, yaitu blok terbaru sa
 | `1 << 2` | `afterSwap` mengubah jumlah |
 
 Pool seperti ini masuk sebagai baris `h`, dan hasilnya diambil dari `V4Quoter` di blok yang sama. Ukuran yang ditolak quoter tidak ditulis. Pool dengan fee dinamis (`0x800000`) tanpa bit itu tetap dihitung mesin, dengan fee dari `slot0`.
+
+**Berubah:** izin `1 << 6` (`afterSwap`) ikut dihitung karena bisa menolak swap, dan kuotasi hanya dipakai bila penjualan percobaan benar-benar dibayar (D-40).
 
 ## 3. Angka
 
@@ -149,6 +153,7 @@ end,<jumlah baris x+p+i+h+q>
 - Baris `p` diurutkan menurut `kind` lalu `id`, baris `h` menurut `poolId`. Maksimal 8 masing-masing.
 - Baris `i` hanya di arah penjualan: `tick ≤ tick sekarang` bila arah `1`, `tick > tick sekarang` bila `0`.
 - `bps` pada `q` hanya boleh salah satu dari delapan ukuran.
+- **Berubah:** `sqrtPriceX96` pada baris `h` adalah harga terbaik dari penjualan percobaan pool itu, bukan `slot0` (D-41).
 
 ### 9.2 `kireal-result,1`
 

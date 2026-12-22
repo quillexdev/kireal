@@ -3,7 +3,7 @@
 ## 1. Umum
 
 - Node.js, TypeScript, satu Dockerfile multi-stage per service, pengguna non-root, `NODE_ENV=production`.
-- Setiap service menyajikan `GET /healthz` (proses hidup) dan `GET /readyz` (database, RPC, dan pekerjaan pertama siap). Railway memakai `/readyz` sebagai healthcheck.
+- Setiap service menyajikan `GET /healthz` (proses hidup) dan `GET /readyz` (database, RPC, dan pekerjaan pertama siap). Railway memakai `/readyz` sebagai healthcheck. **Berubah:** setelah pernah siap, `/readyz` tetap 200 (D-54).
 - Log JSON lewat `pino` dengan `service`, `env`, `requestId`, `token`, `reportHash`. Header otorisasi dan URL RPC berisi API key disensor.
 - `SIGTERM`: berhenti mengambil pekerjaan, selesaikan yang berjalan (maks 25 detik), tutup koneksi.
 - `indexer` memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu.
@@ -102,12 +102,14 @@ create table heartbeats (
 
 Baris `reports` tidak pernah diubah atau dihapus. Migrasi yang mengubah format memakai versi berkas baru (`kireal-result,2`), dan versi lama tetap bisa dihitung ulang.
 
+**Berubah:** kolom dan tabel tambahan ada di D-32, D-44, dan D-52. Skema yang berlaku ada di `packages/db/migrations`.
+
 ## 3. Indexer
 
 1. **Pool v4:** semua event `Initialize` di `PoolManager` sejak blok deploy-nya, disimpan bila salah satu sisinya ETH, WETH, atau USDG.
 2. **Locks dan Reports:** event ketiga kontrak Kireal.
 3. Rentang blok **menyesuaikan diri**: mulai 10.000, kalikan dua bila ringan, bagi dua bila RPC menolak. Batas antar-penyedia berkisar 100 sampai 100.000 blok, sebagian membatasi ukuran jawaban.
-4. Log dan kursor ditulis dalam satu transaksi. Baris di atas blok aman ditandai dan dibaca ulang bila hash blok berubah.
+4. Log dan kursor ditulis dalam satu transaksi. Baris di atas blok aman ditandai dan dibaca ulang bila hash blok berubah. **Berubah:** semuanya dibaca ulang dan diganti di setiap putaran (D-32).
 5. Sebelum riwayat pool v4 selesai dibaca, laporan tetap berjalan dengan pool v3, dan menyebutkan: `Still indexing Uniswap v4 pools ({percent}%). Some pools may be missing.`
 
 ### 3.4 Curve launchpad
@@ -118,6 +120,8 @@ Token yang belum punya pool Uniswap mungkin masih diperdagangkan di curve launch
 - Rumus `04` §7, atau fungsi kuotasi kontrak itu sendiri, cocok dengan 200 transaksi beli dan jual nyata yang diambil acak, tanpa selisih.
 
 Bila tidak terpenuhi, **jangan memasangnya**. Halaman token menampilkan `This token isn't in a Uniswap pool yet, so there's nothing to measure.` Keputusan dan buktinya ditulis di laporan S5.
+
+**Berubah:** pembaca curve tidak dipasang (D-37), dan teksnya ada di D-38 dan D-47.
 
 ## 4. Reporter
 
@@ -141,18 +145,21 @@ stateDiagram-v2
 2. Pilih blok `B` = blok terbaru RPC A. Tunggu sampai RPC B melihat blok itu (maks 5 detik), lalu cocokkan **hash blok** dari keduanya. Berbeda berarti salah satu di cabang lain: ulangi dengan blok baru.
 3. Baca semua data `04` §2 di blok `B`, digabung lewat Multicall3 (maks 500 panggilan per permintaan).
 4. Untuk pool ber-hook, panggil `V4Quoter.quoteExactInputSingle` di blok `B` untuk delapan ukuran.
+   **Berubah:** setiap kuotasi harus terbukti terbayar oleh penjualan percobaan (D-40, D-42).
 5. Ulangi langkah 3–4 di RPC B. Bandingkan byte snapshot. Bila RPC B tidak tersedia, lanjut dengan `sources: 1` dan tampilkan keterangannya.
+   **Berubah:** batas waktu dan jumlah permintaan ada di D-49 dan D-50.
 6. Jalankan mesin A (TypeScript) dan mesin B (proses anak, batas 10 detik dan 512 MiB). Byte harus identik.
 7. **Chain check:** untuk setiap baris `l`, tanyakan jumlah yang **terjual** (bukan yang diminta) ke `QuoterV2` (v3) atau `V4Quoter` (v4) di blok `B`.
    - Semua sama → `match`.
    - Ada yang berbeda → `differs`. Laporan **tetap disimpan** dengan tanda jelas, dan alarm menyala.
    - Sebagian tidak bisa ditanya, misalnya simulasi melewati ribuan tick dan kehabisan gas `eth_call` → `partial`.
    - State blok `B` sudah hilang → `unavailable`.
+   - Semua pool ber-hook → `quoted` (D-44).
 8. Simpan `reports` dalam satu transaksi dengan `on conflict (hash) do nothing`, karena dua permintaan pada blok yang sama menghasilkan hash yang sama.
 
 **ENGINES_DISAGREE:** tidak ada laporan yang terbit. Snapshot disimpan di `report_failures`, alarm **kritis**, dan permintaan lain tetap berjalan.
 
-**Batas quoter:** `exactAmount` v4 bertipe `uint128`. Jumlah yang lebih besar dianggap tidak bisa diperiksa.
+**Batas quoter:** `exactAmount` v4 bertipe `uint128`. Jumlah yang lebih besar dianggap tidak bisa diperiksa. **Berubah:** batas sebenarnya 2^127 − 1 (D-46).
 
 ## 5. Job lain
 
@@ -163,6 +170,7 @@ stateDiagram-v2
 | `recompute-audit` | `ops` | Harian | 20 laporan lama acak: unduh lewat API publik, hitung ulang, cocokkan hash |
 | `backup` | `ops` | Harian | `pg_dump` terkompresi ke volume, simpan 7. Versi klien sama dengan server |
 | `prune` | `indexer` | Harian | Hapus `report_failures` > 30 hari dan `ops_runs` > 90 hari |
+| `fee-tiers` | `indexer` | Harian | Cari tingkat fee Uniswap v3 yang belum dikenal Kireal (D-53) |
 
 Tidak ada job yang membuat laporan sendiri. Riwayat hanya berisi laporan yang benar-benar diminta orang.
 

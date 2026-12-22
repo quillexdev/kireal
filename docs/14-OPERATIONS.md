@@ -2,7 +2,7 @@
 
 ## 1. Alarm
 
-Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta tabel `heartbeats`.
+Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta tabel `alarms` (D-52). Alarm yang menghitung persentase baru menyala dari 3 kegagalan (D-53).
 
 | Alarm | Tingkat | Pemicu |
 |---|---|---|
@@ -14,6 +14,8 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | `SOURCES_DISAGREE` | Tinggi | > 5% laporan dalam 1 jam |
 | `REPORT_FAILURES` | Tinggi | > 20% laporan gagal dalam 1 jam |
 | `INDEXER_LAG` | Tinggi | > 5 menit |
+| `DATABASE_FULL` | Tinggi | Database memakai > 70% volume (D-53) |
+| `NEW_FEE_TIER` | Tinggi | Uniswap v3 mengaktifkan tingkat fee yang belum dikenal (D-53) |
 | `BACKUP_FAILED` | Sedang | Backup harian gagal |
 
 ## 2. Penanganan insiden
@@ -32,6 +34,10 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 
 **RPC bermasalah:** pindah ke cadangan, turunkan jumlah pekerjaan bersamaan, tampilkan keadaan di `/status`.
 
+**`DATABASE_FULL`:** laporan baru berhenti sendiri di 90%. Perbesar volume, lalu naikkan `DATABASE_VOLUME_BYTES` di `api` dan `reporter`. Baris `reports` tidak boleh dihapus (`06` §2).
+
+**`NEW_FEE_TIER`:** tambahkan tingkat fee itu ke `KNOWN_FEES` di `packages/chain/src/pools-v3.ts` dan ujinya, lalu deploy ulang `reporter`. Sampai saat itu, laporan tidak melihat pool dengan fee tersebut.
+
 **Kireal berhenti beroperasi**
 1. Umumkan minimal 60 hari sebelumnya.
 2. Terbitkan arsip laporan dan CLI di GitHub Release.
@@ -43,7 +49,7 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 |---|---|
 | Mingguan | Tinjau kegagalan laporan, waktu median, biaya RPC dan Railway |
 | Bulanan | Uji pemulihan backup di `staging`, perbarui dependensi yang punya celah |
-| Tiap rilis mesin | Semua uji kesamaan, perbarui `ENGINE_SHA256`, catat verdict |
+| Tiap rilis mesin | Semua uji kesamaan, perbarui `engine/release.json`, catat verdict |
 | Uniswap merilis versi baru | Laporan lama tetap. Dukungan baru lewat `kind` baru dan versi berkas baru |
 
 ## 4. Bila autopilot berhenti
