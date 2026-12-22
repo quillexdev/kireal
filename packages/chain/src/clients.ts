@@ -2,6 +2,7 @@ import {
   BaseError,
   createPublicClient,
   createTransport,
+  type EIP1193RequestFn,
   HttpRequestError,
   http,
   type PublicClient,
@@ -52,37 +53,38 @@ function failover(urls: readonly string[]): Transport {
       failures: 0,
       restUntil: 0,
     }));
+    const request = async (args: { method: string; params?: unknown }): Promise<unknown> => {
+      let last: unknown;
+      for (let round = 0; round < ROUNDS; round++) {
+        if (round > 0) await new Promise((done) => setTimeout(done, BETWEEN_ROUNDS_MS));
+        const now = Date.now();
+        const resting = endpoints.filter((e) => e.restUntil > now);
+        for (const endpoint of [...endpoints.filter((e) => e.restUntil <= now), ...resting]) {
+          try {
+            const answer = await endpoint.request(args as Parameters<EIP1193RequestFn>[0]);
+            endpoint.failures = 0;
+            endpoint.restUntil = 0;
+            return answer;
+          } catch (error) {
+            // Every node would give this answer.
+            if (isRefusal(error)) throw error;
+            last = error;
+            const cause = rpcError(error);
+            const works = cause !== null && cause.code !== 429 && !/too many req|rate.?limit/i.test(cause.details);
+            // A node that only lacks this block's state is still good for other questions.
+            if (works) continue;
+            endpoint.restUntil = Date.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** endpoint.failures++);
+          }
+        }
+      }
+      throw last;
+    };
     return createTransport({
       key: "failover",
       name: "Failover",
       type: "failover",
       retryCount: 0,
-      async request(args) {
-        let last: unknown;
-        for (let round = 0; round < ROUNDS; round++) {
-          if (round > 0) await new Promise((done) => setTimeout(done, BETWEEN_ROUNDS_MS));
-          const now = Date.now();
-          const resting = endpoints.filter((e) => e.restUntil > now);
-          for (const endpoint of [...endpoints.filter((e) => e.restUntil <= now), ...resting]) {
-            try {
-              const answer = await endpoint.request(args);
-              endpoint.failures = 0;
-              endpoint.restUntil = 0;
-              return answer;
-            } catch (error) {
-              // Every node would give this answer.
-              if (isRefusal(error)) throw error;
-              last = error;
-              const cause = rpcError(error);
-              const works = cause !== null && cause.code !== 429 && !/too many req|rate.?limit/i.test(cause.details);
-              // A node that only lacks this block's state is still good for other questions.
-              if (works) continue;
-              endpoint.restUntil = Date.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** endpoint.failures++);
-            }
-          }
-        }
-        throw last;
-      },
+      request: request as EIP1193RequestFn,
     });
   };
 }
