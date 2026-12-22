@@ -16,5 +16,7 @@ export default defineConfig({
     include: ["packages/**/*.test.ts", "services/**/*.test.ts", "apps/web/**/*.test.ts"],
     testTimeout: 120_000,
     hookTimeout: 60_000,
+    // Containers report the host's cores, so the workbench passes its own limit.
+    maxWorkers: Number(process.env.PARALLEL_LIMIT) || undefined,
   },
 });

@@ -23,6 +23,7 @@ const JOBS = join(existsSync("/data") ? "/data" : WORK, "jobs");
 const KEEP_TREES = 5;
 const KEEP_JOBS = 300;
 const DEFAULT_TIMEOUT = 600;
+const CORES = process.env.WORKBENCH_CORES || "8";
 const PATH = [
   "/opt/cargo/bin", "/opt/foundry/bin", "/opt/slither/bin", "/usr/lib/postgresql/18/bin",
   "/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin",
@@ -30,6 +31,8 @@ const PATH = [
 const ENV = {
   ...process.env, PATH, HOME: "/root", CI: "true", FORCE_COLOR: "0", NO_COLOR: "1",
   RUSTUP_HOME: "/opt/rustup", CARGO_HOME: "/opt/cargo", CARGO_TARGET_DIR: join(WORK, "cargo"),
+  // The host reports all of its cores, but this container may use eight.
+  PARALLEL_LIMIT: CORES, RAYON_NUM_THREADS: CORES, CARGO_BUILD_JOBS: CORES, FOUNDRY_THREADS: CORES, UV_THREADPOOL_SIZE: CORES,
   npm_config_store_dir: join(WORK, "pnpm-store"), PNPM_CONFIG_STORE_DIR: join(WORK, "pnpm-store"),
 };
 
