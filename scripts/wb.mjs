@@ -10,18 +10,18 @@ import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
 const argv = process.argv.slice(2);
-let at = "", lines = 60;
+let at = "", lines = 60, fix = false;
 const pass = [];
-const fix = argv[0] === "fix";
 // It formats a copy, because the checkout is shared with other jobs.
-if (fix) argv.splice(0, 1, 'set -e; D=$(mktemp -d /work/fix-XXXXXX); trap "rm -rf $D" EXIT; T=$PWD; git archive HEAD | tar -x -C $D; ln -s $T/node_modules $D/node_modules; cd $D; git init -q; git add -A; '
+const FIX = 'set -e; D=$(mktemp -d /work/fix-XXXXXX); trap "rm -rf $D" EXIT; T=$PWD; git archive HEAD | tar -x -C $D; ln -s $T/node_modules $D/node_modules; cd $D; git init -q; git add -A; '
   + '(pnpm exec biome check --write --colors=off --max-diagnostics=40 . || true); '
   + 'if [ -f contracts/foundry.toml ]; then (cd contracts && forge fmt src test script 2>&1 || true); fi; if [ -f engine/rust/Cargo.toml ]; then (cd engine/rust && cargo fmt 2>&1 || true); fi; '
-  + 'git diff --stat | tail -1; echo "PATCH:$(git diff --binary | gzip -9 | base64 -w0)"');
+  + 'git diff --stat | tail -1; echo "PATCH:$(git diff --binary | gzip -9 | base64 -w0)"';
 while (argv.length) {
   const a = argv.shift();
   if (a === "--at") at = argv.shift();
   else if (a === "--lines") lines = Number(argv.shift());
+  else if (a === "fix") { fix = true; pass.push(FIX); }
   else { pass.push(a); if (!a.startsWith("--")) { pass.push(...argv.splice(0)); } else if (a === "--timeout") pass.push(argv.shift()); }
 }
 const query = ["status", "log", "list", "stop"].includes(pass[0]);
