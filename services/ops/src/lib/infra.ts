@@ -1,0 +1,98 @@
+import type { Address, Hex } from "@kireal/engine";
+import {
+  encodeDeployData,
+  encodeFunctionData,
+  getContractAddress,
+  getCreate2Address,
+  keccak256,
+  parseAbi,
+  toHex,
+} from "viem";
+import { type Artifact, readArtifact } from "./artifacts.ts";
+
+/** What each nonce of the TestInfra wallet creates (docs/10 section 3). The addresses follow from this order. */
+const ORDER = [
+  "weth",
+  "v3Factory",
+  "v3Quoter",
+  "poolManager",
+  "stateView",
+  "v4Quoter",
+  "modifyLiquidity",
+  "swap",
+  "v3Helper",
+  "plainToken",
+  "usdg",
+  "feeToken",
+  "noReturnToken",
+  "deployer",
+] as const;
+export type InfraName = (typeof ORDER)[number];
+
+export interface InfraStep {
+  readonly nonce: number;
+  readonly name: InfraName | "feeHook" | "countingHook";
+  readonly address: Address;
+  /** Null creates the contract directly. The hooks go through the CREATE2 contract. */
+  readonly to: Address | null;
+  readonly data: Hex;
+}
+
+const deployerAbi = parseAbi(["function deploy(bytes32 salt, bytes code) returns (address at)"]);
+const lower = (address: string) => address.toLowerCase() as Address;
+
+export function infraAddress(owner: Address, name: InfraName): Address {
+  return lower(getContractAddress({ from: owner, nonce: BigInt(ORDER.indexOf(name)) }));
+}
+
+/** Every transaction that builds the test infrastructure. `weth` is the one that the network already has, if any. */
+export function infraSteps(contractsDir: string, owner: Address, weth: Address): InfraStep[] {
+  const at = (name: InfraName) => infraAddress(owner, name);
+  const build = (name: string, args: readonly unknown[] = []) => {
+    const { abi, bytecode }: Artifact = readArtifact(contractsDir, name);
+    return encodeDeployData({ abi, bytecode, args });
+  };
+  const manager = at("poolManager");
+  const data: Record<InfraName, () => Hex> = {
+    weth: () => build("TestWETH"),
+    v3Factory: () => build("UniswapV3Factory"),
+    v3Quoter: () => build("QuoterV2", [at("v3Factory"), weth]),
+    poolManager: () => build("PoolManager", [owner]),
+    stateView: () => build("StateView", [manager]),
+    v4Quoter: () => build("V4Quoter", [manager]),
+    modifyLiquidity: () => build("PoolModifyLiquidityTest", [manager]),
+    swap: () => build("PoolSwapTest", [manager]),
+    v3Helper: () => build("V3Helper"),
+    plainToken: () => build("PlainToken", ["Test Token", "TEST", 18]),
+    usdg: () => build("PlainToken", ["Test USDG", "USDG", 6]),
+    feeToken: () => build("FeeToken"),
+    noReturnToken: () => build("NoReturnToken"),
+    deployer: () => build("Create2Deployer"),
+  };
+  const created = ORDER.map((name, nonce) => ({ nonce, name, address: at(name), to: null, data: data[name]() }));
+  const deployer = at("deployer");
+  const hooks = [
+    // Permission bits: afterSwap, with and without changing the amounts.
+    { name: "feeHook", code: build("FeeHook", [manager]), bits: (1n << 6n) | (1n << 2n) },
+    { name: "countingHook", code: build("CountingHook"), bits: 1n << 6n },
+  ] as const;
+  return [
+    ...created,
+    ...hooks.map(({ name, code, bits }, i) => {
+      const { salt, address } = mineHookSalt(deployer, code, bits);
+      const data = encodeFunctionData({ abi: deployerAbi, functionName: "deploy", args: [salt, code] });
+      return { nonce: ORDER.length + i, name, address, to: deployer, data };
+    }),
+  ];
+}
+
+/** A v4 hook's permissions are the last 14 bits of its address, so its address has to be searched for. */
+export function mineHookSalt(deployer: Address, code: Hex, bits: bigint): { salt: Hex; address: Address } {
+  const bytecodeHash = keccak256(code);
+  for (let i = 0; i < 1_000_000; i++) {
+    const salt = toHex(i, { size: 32 });
+    const address = lower(getCreate2Address({ from: deployer, salt, bytecodeHash }));
+    if ((BigInt(address) & 0x3fffn) === bits) return { salt, address };
+  }
+  throw new Error("No salt gives an address with these permissions");
+}

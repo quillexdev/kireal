@@ -1,11 +1,14 @@
 // Brings the Railway project to the shape described in docs/11, and changes nothing that already matches.
 //   node scripts/railway.mjs limits              what one replica can get on the current plan
-//   node scripts/railway.mjs setup [env...]      services, settings, volumes and sizes
+//   node scripts/railway.mjs setup [env...]      services, settings, domains, volumes and sizes
+//   node scripts/railway.mjs variables <env> <service...>   before a deployment; the commit is HEAD
+//   node scripts/railway.mjs wait <env> <service...>        until their newest deployments have ended
 //   node scripts/railway.mjs status              one line per service and environment
 // It talks to Railway through the signed-in CLI. Secrets go through stdin and are never printed.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { placeOf, sharedWith, variablesOf } from "./variables.mjs";
 
 const PROJECT = "46142c2d-4c88-4e1d-ad3e-34aa581cfbe8";
 const REGION = "iad";
@@ -16,11 +19,27 @@ const POSTGRES_IMAGE = "ghcr.io/railwayapp-templates/postgres-ssl:18";
 /** docs/11 section 2, scaled to the Hobby plan (docs/16, D-23). */
 const SERVICES = {
   Postgres: { envs: ALL, image: POSTGRES_IMAGE, cpu: 2, memory: 2, volume: PGDATA },
-  api: { envs: ALL, cpu: 1, memory: 1, health: "/readyz", restart: "ON_FAILURE" },
+  api: {
+    envs: ALL,
+    cpu: 1,
+    memory: 1,
+    health: "/readyz",
+    restart: "ON_FAILURE",
+    domain: (env) => placeOf(env).api,
+    before: "node dist/migrate.js",
+  },
   indexer: { envs: ALL, cpu: 1, memory: 1, health: "/readyz", restart: "ON_FAILURE" },
   reporter: { envs: ALL, cpu: 2, memory: 2, health: "/readyz", restart: "ON_FAILURE" },
   ops: { envs: ALL, cpu: 4, memory: 8, restart: "ON_FAILURE", volume: "/data" },
-  chain: { envs: ["rehearsal"], cpu: 2, memory: 4, health: "/healthz", restart: "ON_FAILURE", volume: "/data" },
+  chain: {
+    envs: ["rehearsal"],
+    cpu: 2,
+    memory: 4,
+    health: "/healthz",
+    restart: "ON_FAILURE",
+    volume: "/data",
+    domain: (env) => placeOf(env).rpc,
+  },
   workbench: { envs: ["rehearsal"], cpu: 8, memory: 8, health: "/healthz", restart: "ON_FAILURE", volume: "/data" },
   "rattle-forge": { envs: ["rehearsal"], cpu: 8, memory: 8, restart: "NEVER" },
 };
@@ -75,7 +94,9 @@ async function project() {
     await gql(
       `query($id: String!) { project(id: $id) {
       environments { edges { node { id name } } }
-      services { edges { node { id name serviceInstances { edges { node { environmentId latestDeployment { status createdAt } } } } } } }
+      services { edges { node { id name serviceInstances { edges { node {
+        environmentId latestDeployment { id status createdAt } domains { serviceDomains { id domain } }
+      } } } } } }
       volumes { edges { node { id volumeInstances { edges { node { environmentId serviceId mountPath sizeMB currentSizeMB } } } } } }
     } }`,
       { id: PROJECT },
@@ -184,6 +205,9 @@ async function configure(state, { env, name, spec }) {
   if (spec.restart) settings.restartPolicyType = spec.restart;
   if (spec.restart === "ON_FAILURE") settings.restartPolicyMaxRetries = 10;
   if (spec.health) Object.assign(settings, { healthcheckPath: spec.health, healthcheckTimeout: 300 });
+  if (spec.before) settings.preDeployCommand = [spec.before];
+  // Services finish their work within 25 seconds of SIGTERM.
+  if (!spec.image) settings.drainingSeconds = 30;
   if (Object.keys(settings).length > 0) {
     await gql(
       `mutation($s: String!, $e: String!, $i: ServiceInstanceUpdateInput!) {
@@ -191,6 +215,7 @@ async function configure(state, { env, name, spec }) {
       { s: id, e: envId, i: settings },
     );
   }
+  if (spec.domain) await giveDomain(state, { env, name, envId, id }, new URL(spec.domain(env)).host);
   if (spec.volume && !state.volumes.some((v) => v.serviceId === id && v.environmentId === envId)) {
     await gql(`mutation($i: VolumeCreateInput!) { volumeCreate(input: $i) { id } }`, {
       i: { projectId: PROJECT, environmentId: envId, serviceId: id, mountPath: spec.volume, region: REGION },
@@ -206,6 +231,84 @@ async function configure(state, { env, name, spec }) {
       e: envId,
     });
     console.log(`${env}/${name}: first deployment started`);
+  }
+}
+
+/** A public address that says what it is. Railway first gives a random one, which can then be renamed. */
+async function giveDomain(state, { env, name, envId, id }, wanted) {
+  const current = instance(state.services[name], envId)?.domains.serviceDomains ?? [];
+  if (current.some((d) => d.domain === wanted)) return;
+  let domain = current[0];
+  if (!domain) {
+    const created = await gql(
+      `mutation($i: ServiceDomainCreateInput!) { serviceDomainCreate(input: $i) { id domain } }`,
+      { i: { environmentId: envId, serviceId: id, targetPort: 8080 } },
+    );
+    domain = created.serviceDomainCreate;
+  }
+  await gql(`mutation($i: ServiceDomainUpdateInput!) { serviceDomainUpdate(input: $i) }`, {
+    i: { environmentId: envId, serviceId: id, serviceDomainId: domain.id, domain: wanted, targetPort: 8080 },
+  });
+  console.log(`${env}/${name}: https://${wanted}`);
+}
+
+async function currentVariables(envId, serviceId) {
+  const d = await gql(`query($p: String!, $e: String!, $s: String!) {
+    variables(projectId: $p, environmentId: $e, serviceId: $s, unrendered: true) }`, { p: PROJECT, e: envId, s: serviceId });
+  return d.variables;
+}
+/** Applies scripts/variables.mjs. Wallets and other variables that aren't listed there stay as they are. */
+async function setVariables(env, names) {
+  const { envs, services } = await project();
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  for (const name of names) {
+    const id = services[name].id;
+    const wanted = variablesOf(env, name, commit);
+    const current = await currentVariables(envs[env], id);
+    for (const key of Object.keys(wanted).filter((k) => wanted[k] === null)) {
+      wanted[key] = current[key] ?? (await findSecret(envs, services, env, key)) ?? randomBytes(32).toString("base64url");
+    }
+    const changed = Object.fromEntries(Object.entries(wanted).filter(([key, value]) => current[key] !== value));
+    if (Object.keys(changed).length > 0) {
+      await gql(`mutation($i: VariableCollectionUpsertInput!) { variableCollectionUpsert(input: $i) }`, {
+        i: { projectId: PROJECT, environmentId: envs[env], serviceId: id, variables: changed, skipDeploys: true },
+      });
+    }
+    console.log(`${env}/${name}: ${Object.keys(changed).sort().join(", ") || "nothing to change"}`);
+  }
+}
+/** The value that another service already uses, so that both ends of a signature agree. */
+async function findSecret(envs, services, env, key) {
+  for (const place of sharedWith(env, key)) {
+    for (const name of ["api", "ops"]) {
+      const value = (await currentVariables(envs[place], services[name].id))[key];
+      if (value) return value;
+    }
+  }
+  return undefined;
+}
+
+const ENDED = { SUCCESS: true, SLEEPING: true, FAILED: false, CRASHED: false, REMOVED: false, SKIPPED: false };
+async function wait(env, names) {
+  const deadline = Date.now() + 9 * 60_000;
+  const last = {};
+  for (;;) {
+    const { envs, services } = await project();
+    const states = names.map((name) => instance(services[name], envs[env])?.latestDeployment);
+    for (const [i, name] of names.entries()) {
+      const status = states[i]?.status ?? "not deployed";
+      if (last[name] !== status) console.log(`${new Date().toISOString().slice(11, 19)} ${env}/${name}: ${status}`);
+      last[name] = status;
+    }
+    if (states.every((s) => s && s.status in ENDED)) {
+      process.exitCode = states.every((s) => ENDED[s.status]) ? 0 : 1;
+      for (const [i, name] of names.entries()) {
+        if (!ENDED[states[i].status]) console.log(`railway logs --service ${name} --environment ${env} --build ${states[i].id}`);
+      }
+      return;
+    }
+    if (Date.now() > deadline) throw new Error("Not finished after 9 minutes");
+    await new Promise((done) => setTimeout(done, 5_000));
   }
 }
 
@@ -225,10 +328,12 @@ async function status() {
 const [command, ...rest] = process.argv.slice(2);
 if (command === "setup") await setup(rest);
 else if (command === "status") await status();
+else if (command === "variables" && rest.length > 1) await setVariables(rest[0], rest.slice(1));
+else if (command === "wait" && rest.length > 1) await wait(rest[0], rest.slice(1));
 else if (command === "limits") {
   const { envs, services } = await project();
   console.log(JSON.stringify(await limits(envs.production, services.Postgres.id)));
 } else {
-  console.error("Usage: railway.mjs <limits | setup [env...] | status>");
+  console.error("Usage: railway.mjs <limits | setup [env...] | variables <env> <service...> | wait <env> <service...> | status>");
   process.exit(1);
 }

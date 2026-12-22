@@ -142,10 +142,10 @@ function publicAddresses(viem, wallets) {
   if (wallets.CANARY_PRIVATE_KEY) addresses.canary = of(wallets.CANARY_PRIVATE_KEY);
   if (wallets.TEST_INFRA_PRIVATE_KEY) {
     const infra = of(wallets.TEST_INFRA_PRIVATE_KEY);
-    // The order of docs/10 section 3.
-    const names = ["weth", "v3Factory", "v3Quoter", "poolManager", "stateView", "v4Quoter"];
+    // The order of docs/10 section 3. services/ops/src/lib/infra.ts deploys them.
+    const nonces = { weth: 0, v3Factory: 1, v3Quoter: 2, poolManager: 3, stateView: 4, v4Quoter: 5, usdg: 10 };
     addresses.testInfra = infra;
-    addresses.uniswap = Object.fromEntries(names.map((name, nonce) => [name, created(infra, nonce)]));
+    addresses.uniswap = Object.fromEntries(Object.entries(nonces).map(([name, n]) => [name, created(infra, n)]));
   }
   if (wallets.TEST_MNEMONIC) {
     addresses.testWallets = Array.from({ length: TEST_WALLETS }, (_, addressIndex) =>

@@ -1,0 +1,118 @@
+// The variables of every service (docs/11 section 7), except secrets. `railway.mjs variables` applies them.
+import { readFileSync } from "node:fs";
+
+const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+
+/** Measured in S1 (reports/run-1/S1.md): the first list is the main source, the second one confirms it. */
+const NETWORKS = {
+  mainnet: {
+    CHAIN_ID: "4663",
+    RPC_URLS_A: "https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org",
+    RPC_URLS_B:
+      "https://robinhood-rpc.publicnode.com,https://robinhood.daybreak-rpc.network,https://robinhood.api.pocket.network",
+    EXPLORER_URL: "https://robinhoodchain.blockscout.com",
+    EXPLORER_API_URL: "https://robinhoodchain.blockscout.com/api/",
+    UNISWAP_V3_FACTORY: "0x1f7d7550b1b028f7571e69a784071f0205fd2efa",
+    UNISWAP_V3_QUOTER: "0x33e885ed0ec9bf04ecfb19341582aadcb4c8a9e7",
+    UNISWAP_V4_POOL_MANAGER: "0x8366a39cc670b4001a1121b8f6a443a643e40951",
+    UNISWAP_V4_STATE_VIEW: "0xf3334192d15450cdd385c8b70e03f9a6bd9e673b",
+    UNISWAP_V4_QUOTER: "0x8dc178efb8111bb0973dd9d722ebeff267c98f94",
+    WETH_ADDRESS: "0x0bd7d308f8e1639fab988df18a8011f41eacad73",
+    USDG_ADDRESS: "0x5fc5360d0400a0fd4f2af552add042d716f1d168",
+  },
+  testnet: {
+    CHAIN_ID: "46630",
+    RPC_URLS_A: "https://rpc.testnet.chain.robinhood.com,https://robinhood-testnet.drpc.org",
+    RPC_URLS_B: "https://robinhood-sepolia-rpc.publicnode.com",
+    EXPLORER_URL: "https://explorer.testnet.chain.robinhood.com",
+    EXPLORER_API_URL: "https://explorer.testnet.chain.robinhood.com/api/",
+  },
+  // The private chain. Each path is a separate channel of the fault proxy.
+  rehearsal: {
+    CHAIN_ID: "46630",
+    RPC_URLS_A: "http://chain.railway.internal:8546/a,http://chain.railway.internal:8546/spare",
+    RPC_URLS_B: "http://chain.railway.internal:8546/b",
+  },
+};
+const TESTNET_WETH = "0x7943e237c7f95da44e0301572d358911207852fa";
+
+const PLACES = {
+  production: { network: "mainnet", api: "https://kireal-api.up.railway.app", web: "https://kireal-app.vercel.app" },
+  staging: {
+    network: "testnet",
+    api: "https://kireal-api-staging.up.railway.app",
+    web: "https://kireal-staging.vercel.app",
+  },
+  rehearsal: {
+    network: "rehearsal",
+    api: "https://kireal-api-rehearsal.up.railway.app",
+    web: "https://kireal-rehearsal.vercel.app",
+    rpc: "https://kireal-chain-rehearsal.up.railway.app",
+  },
+};
+export const placeOf = (env) => PLACES[env];
+
+function chainVariables(env) {
+  const known = read("deployments/environments.json")[env];
+  const { uniswap } = known;
+  // Uniswap isn't on the testnet, so both test networks use copies whose addresses follow from the TestInfra wallet.
+  const test = uniswap && {
+    UNISWAP_V3_FACTORY: uniswap.v3Factory,
+    UNISWAP_V3_QUOTER: uniswap.v3Quoter,
+    UNISWAP_V4_POOL_MANAGER: uniswap.poolManager,
+    UNISWAP_V4_STATE_VIEW: uniswap.stateView,
+    UNISWAP_V4_QUOTER: uniswap.v4Quoter,
+    WETH_ADDRESS: env === "staging" ? TESTNET_WETH : uniswap.weth,
+    USDG_ADDRESS: uniswap.usdg,
+  };
+  return {
+    ...NETWORKS[PLACES[env].network],
+    ...test,
+    MATH_ADDRESS: known.math,
+    LOCKS_ADDRESS: known.locks,
+    REPORTS_ADDRESS: known.reports,
+  };
+}
+
+/** Variables by service. A null value means a secret that `railway.mjs` creates once and keeps. */
+export function variablesOf(env, service, commit) {
+  const { api, web } = PLACES[env];
+  const base = { APP_ENV: env, APP_COMMIT: commit, PORT: "8080" };
+  // Railway fills in the reference, so the password never passes through this computer.
+  const backend = { ...base, DATABASE_URL: `\${{Postgres.DATABASE_URL}}`, ...chainVariables(env) };
+  switch (service) {
+    case "indexer":
+      return backend;
+    case "api":
+      return {
+        ...backend,
+        PUBLIC_API_URL: api,
+        WEB_ORIGIN: web,
+        REPORTS_PER_DAY_MAX: env === "rehearsal" ? "100000" : "20000",
+        INTERNAL_HMAC_SECRET: null,
+      };
+    case "reporter": {
+      const { engine } = read("engine/release.json");
+      return { ...backend, ENGINE_URL: engine.url, ENGINE_SHA256: engine.sha256 };
+    }
+    case "ops":
+      return {
+        ...backend,
+        PUBLIC_API_URL: api,
+        WEB_URL: web,
+        OPS_COMMAND: "idle",
+        INTERNAL_HMAC_SECRET: null,
+        PREVIEW_SECRET: null,
+        ...(env === "rehearsal" ? { ANVIL_URL: "http://chain.railway.internal:8545" } : {}),
+        ...(env === "staging" ? { PEER_API_URL: PLACES.production.api } : {}),
+        ...(env === "production" ? { PEER_API_URL: PLACES.staging.api } : {}),
+      };
+    case "chain":
+      return { PORT: "8080", CHAIN_ID: NETWORKS.rehearsal.CHAIN_ID };
+    default:
+      throw new Error(`${service} has no variables here`);
+  }
+}
+/** Staging and production talk to each other, so they sign with the same secret. */
+export const sharedWith = (env, name) =>
+  name === "INTERNAL_HMAC_SECRET" && env !== "rehearsal" ? ["staging", "production"] : [env];

@@ -1,0 +1,19 @@
+# What a build never needs. Secrets are here too, although Git already ignores them.
+.git
+.run
+.secrets
+.env*
+owner.env
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+docs
+reports
+engine/rust/target
+engine/vectors/random
+contracts/out
+contracts/cache
+contracts/broadcast
+contracts/deps
+contracts/test/artifacts

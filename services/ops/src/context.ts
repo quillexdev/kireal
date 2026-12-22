@@ -1,0 +1,90 @@
+import { type ChainConfig, createRpc, type KirealContracts } from "@kireal/chain";
+import { type Connection, connect, opsRuns } from "@kireal/db";
+import { chainVars, readChain, secondSourceVars, variable } from "@kireal/service-shared/env";
+import { jsonValue } from "@kireal/service-shared/json";
+import type { Log } from "@kireal/service-shared/log";
+import type { Life } from "@kireal/service-shared/shutdown";
+import { assertChain, type Context, start } from "@kireal/service-shared/start";
+import { eq } from "drizzle-orm";
+import type { PublicClient } from "viem";
+import { z } from "zod";
+import { readWallets, type Wallets, walletVars } from "./lib/wallets.ts";
+
+export const opsVars = {
+  ...chainVars,
+  ...secondSourceVars,
+  ...walletVars,
+  PUBLIC_API_URL: variable.url,
+  WEB_URL: variable.url,
+  EXPLORER_URL: variable.url.optional(),
+  EXPLORER_API_URL: variable.url.optional(),
+  /** The compiled contracts, next to the bundle in the image. */
+  CONTRACTS_DIR: z.string().default("/app/contracts"),
+};
+type OpsEnv = Context<typeof opsVars>["env"];
+
+/** Everything that a command can use. Only `ops` has wallets. */
+export interface OpsContext {
+  readonly env: OpsEnv;
+  readonly log: Log;
+  readonly life: Life;
+  readonly chain: ChainConfig;
+  readonly contracts: KirealContracts;
+  readonly client: PublicClient;
+  readonly database: Connection;
+  readonly wallets: Wallets;
+}
+export interface CommandResult {
+  readonly passed: boolean;
+  /** Kept in ops_runs and shown on the launch page. It never holds a secret. */
+  readonly summary: Record<string, unknown>;
+}
+export type Command = (context: OpsContext, args: readonly string[]) => Promise<CommandResult>;
+
+/** Runs one command with everything it needs, keeps a record of it, and ends the process with its result. */
+export function runWithContext(name: string, command: Command, args: readonly string[]): Promise<void> {
+  return start("ops", opsVars, async ({ env, log, life }) => {
+    const { config, contracts } = readChain(env);
+    const client = createRpc(env.RPC_URLS_A);
+    const database = connect(env.DATABASE_URL, {
+      name: `ops ${name}`,
+      max: 5,
+      onError: (err) => log.warn({ err }, "a database connection broke"),
+    });
+    life.onExit("database", database.close);
+    await assertChain(client, config.chainId, "RPC_URLS_A");
+    const wallets = readWallets(env, config);
+    const context: OpsContext = { env, log, life, chain: config, contracts, client, database, wallets };
+    const { passed, summary } = await recorded(context, name, () => command(context, args));
+    log.info({ command: name, passed, summary: jsonValue(summary) }, passed ? "passed" : "failed");
+    if (passed) await life.stop(`${name} is done`);
+    else await life.stop(`${name} failed`, new Error(`${name} failed`));
+  });
+}
+
+/** The database may not have its tables yet, or may be the thing that is broken. The command matters more. */
+async function recorded(
+  { database: { db }, env, log }: OpsContext,
+  command: string,
+  run: () => Promise<CommandResult>,
+): Promise<CommandResult> {
+  const lost = (err: unknown) => void log.warn({ err }, "couldn't record this command");
+  const [row] = (await db
+    .insert(opsRuns)
+    .values({ command, commit: env.APP_COMMIT })
+    .returning({ id: opsRuns.id })
+    .catch(lost)) ?? [undefined];
+  const finish = async (result: CommandResult) => {
+    if (!row) return;
+    const values = { passed: result.passed, summary: jsonValue(result.summary), finishedAt: new Date() };
+    await db.update(opsRuns).set(values).where(eq(opsRuns.id, row.id)).catch(lost);
+  };
+  try {
+    const result = await run();
+    await finish(result);
+    return result;
+  } catch (error) {
+    await finish({ passed: false, summary: { error: error instanceof Error ? error.message.slice(0, 500) : "unknown" } });
+    throw error;
+  }
+}

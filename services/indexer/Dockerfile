@@ -1,0 +1,22 @@
+FROM node:24.24.0-bookworm-slim AS build
+WORKDIR /repo
+RUN npm install --global pnpm@12.30.1
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY packages/engine/package.json packages/engine/
+COPY packages/chain/package.json packages/chain/
+COPY packages/db/package.json packages/db/
+COPY services/_shared/package.json services/_shared/
+COPY services/indexer/package.json services/indexer/
+RUN pnpm install --frozen-lockfile --filter kireal --filter "@kireal/indexer..."
+COPY scripts/bundle.mjs scripts/
+COPY packages packages
+COPY services/_shared services/_shared
+COPY services/indexer services/indexer
+RUN cd services/indexer && node ../../scripts/bundle.mjs src/main.ts dist/main.js
+
+FROM node:24.24.0-bookworm-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /repo/services/indexer/dist ./dist
+USER node
+CMD ["node", "--enable-source-maps", "dist/main.js"]

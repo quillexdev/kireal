@@ -1,17 +1,31 @@
 import { checkMainnetContracts } from "./commands/check-contracts.ts";
+import { contractsDeploy } from "./commands/contracts-deploy.ts";
+import { idle } from "./commands/idle.ts";
+import { infraDeploy } from "./commands/infra-deploy.ts";
 import { preflightRpc } from "./commands/preflight-rpc.ts";
+import { rehearsalReset } from "./commands/rehearsal-reset.ts";
+import { type Command, runWithContext } from "./context.ts";
 
-/** Every command returns whether it passed. */
-const COMMANDS: Record<string, (args: readonly string[]) => Promise<boolean>> = {
+/** Commands that only look at public networks. They run anywhere, also on the workbench, and return if they passed. */
+const PUBLIC: Record<string, (args: readonly string[]) => Promise<boolean>> = {
   "check-contracts": checkMainnetContracts,
   "preflight-rpc": preflightRpc,
+};
+/** Commands that belong to one environment. They need its variables, and only the `ops` service has those. */
+const COMMANDS: Record<string, Command> = {
+  "contracts-deploy": contractsDeploy,
+  idle,
+  "infra-deploy": infraDeploy,
+  "rehearsal-reset": rehearsalReset,
 };
 
 const [name = "", ...args] =
   process.argv.length > 2 ? process.argv.slice(2) : (process.env.OPS_COMMAND ?? "").split(" ").filter(Boolean);
+const open = PUBLIC[name];
 const command = COMMANDS[name];
-if (command) process.exitCode = (await command(args)) ? 0 : 1;
+if (open) process.exitCode = (await open(args)) ? 0 : 1;
+else if (command) await runWithContext(name, command, args);
 else {
-  console.error(`Unknown command "${name}". Commands: ${Object.keys(COMMANDS).join(", ")}`);
+  console.error(`Unknown command "${name}". Commands: ${Object.keys({ ...PUBLIC, ...COMMANDS }).sort().join(", ")}`);
   process.exitCode = 64;
 }
