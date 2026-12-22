@@ -89,7 +89,7 @@ export interface PoolPlan {
   readonly dearer?: number;
 }
 
-export const keyOf = ({ token, quoteToken, fee, spacing, hooks, zeroForOne }: PoolRef) => ({
+export const keyOf = ({ token, quoteToken, fee, spacing, hooks, zeroForOne }: Omit<PoolRef, "kind" | "id">) => ({
   currency0: zeroForOne ? token : quoteToken,
   currency1: zeroForOne ? quoteToken : token,
   fee,
@@ -281,13 +281,13 @@ export function rangeOf(
   const { from, to } = position;
   const align = (at: number) => Math.round(at / spacing) * spacing;
   const [lower, upper] = zeroForOne ? [align(tick - to), align(tick - from)] : [align(tick + from), align(tick + to)];
-  const price = sqrtPriceAtTick(tick);
   const [low, high] = [sqrtPriceAtTick(lower), sqrtPriceAtTick(upper)];
   // Below the price a range holds only currency1, and above it only currency0.
   const inCurrency1 = "quote" in position ? zeroForOne : !zeroForOne;
   const amount = "quote" in position ? position.quote : position.tokens;
-  const start = low > price ? low : price;
-  const end = high < price ? high : price;
-  const liquidity = inCurrency1 ? (amount * Q96) / (end - low) : (amount * start * high) / (Q96 * (high - start));
+  const start = sqrtPriceAtTick(Math.max(lower, tick));
+  const liquidity = inCurrency1
+    ? (amount * Q96) / (sqrtPriceAtTick(Math.min(upper, tick)) - low)
+    : (amount * start * high) / (Q96 * (high - start));
   return { lower, upper, liquidity };
 }

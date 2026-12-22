@@ -20,16 +20,21 @@ COPY packages/engine/package.json packages/engine/
 COPY packages/chain/package.json packages/chain/
 COPY packages/db/package.json packages/db/
 COPY services/_shared/package.json services/_shared/
+COPY services/api/package.json services/api/
 COPY services/indexer/package.json services/indexer/
+COPY services/reporter/package.json services/reporter/
 COPY services/ops/package.json services/ops/
 COPY contracts/package.json contracts/
 RUN pnpm install --frozen-lockfile --filter kireal --filter "@kireal/ops..." --filter @kireal/contracts
 COPY tsconfig.base.json ./
 COPY scripts/bundle.mjs scripts/
+COPY engine/release.json engine/verdict.json engine/
 COPY engine/vectors engine/vectors
 COPY packages packages
 COPY services/_shared services/_shared
+COPY services/api services/api
 COPY services/indexer services/indexer
+COPY services/reporter services/reporter
 COPY services/ops services/ops
 RUN cd services/ops && node ../../scripts/bundle.mjs src/main.ts dist/main.js
 # What is compiled here is what every network gets. The same sources were tested on the workbench.

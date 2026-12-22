@@ -10,6 +10,7 @@ COPY services/api/package.json services/api/
 RUN pnpm install --frozen-lockfile --filter kireal --filter "@kireal/api..."
 COPY tsconfig.base.json ./
 COPY scripts/bundle.mjs scripts/
+COPY engine/verdict.json engine/
 COPY packages packages
 COPY services/_shared services/_shared
 COPY services/api services/api
