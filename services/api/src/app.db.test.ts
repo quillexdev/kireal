@@ -1,11 +1,13 @@
-import { MAINNET } from "@kireal/chain";
+import { createRpc, MAINNET } from "@kireal/chain";
 import { settings } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import type { Log } from "@kireal/service-shared/log";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createApp } from "./app.ts";
 import type { AppContext } from "./context.ts";
+import { headReader } from "./head.ts";
 import { settingsReader } from "./settings.ts";
+import { tokenReader } from "./tokens.ts";
 
 let database: TestDatabase;
 beforeAll(async () => {
@@ -17,9 +19,20 @@ const log = { info() {}, warn() {}, error() {} } as unknown as Log;
 const watch = { ready: false };
 let healthy = true;
 function appFor(env: AppContext["env"]) {
+  const client = createRpc(["http://127.0.0.1:1"]);
+  const head = headReader(client);
   return createApp({
     env,
     commit: "a".repeat(40),
+    publicUrl: "https://api.example",
+    webOrigin: "https://web.example",
+    secret: "s".repeat(32),
+    reportsPerDay: 100,
+    client,
+    head,
+    queue: { request: async () => "", find: async () => null },
+    tokens: tokenReader({ db: database.db, client, head, chain: MAINNET }),
+    explorer: null,
     chain: MAINNET,
     contracts: { math: "0x01", locks: "0x02", reports: "0x03" },
     explorerUrl: "https://explorer.example",

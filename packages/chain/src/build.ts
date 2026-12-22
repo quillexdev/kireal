@@ -86,6 +86,8 @@ export interface SnapshotMeta {
   readonly skippedCounts: Readonly<Partial<Record<SkipReason, number>>>;
   /** Reports don't cover Uniswap v2, so they say when a token is also traded there. */
   readonly v2: V2Pair | null;
+  /** When the last token in Kireal's locks vests, in Unix seconds. */
+  readonly lockedUntil: number | null;
 }
 
 type Skip = (id: Hex, reason: SkipReason) => void;
@@ -110,7 +112,7 @@ export async function buildSnapshot(
     openV4Pools(reader, uniswap.poolManager, token, r.v4Pools),
     findV2Pair(reader, uniswap, token, others),
   ]);
-  const [excluded, openV3] = await Promise.all([
+  const [{ rows: excluded, lockedUntil }, openV3] = await Promise.all([
     readExcluded(reader, {
       token,
       timestamp,
@@ -183,6 +185,7 @@ export async function buildSnapshot(
       skipped: skipped.slice(0, MAX_LISTED),
       skippedCounts,
       v2,
+      lockedUntil: lockedUntil === null ? null : Number(lockedUntil),
     },
   };
 }

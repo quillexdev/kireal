@@ -1,0 +1,78 @@
+{
+  "level": "rust",
+  "version": "1.0.0",
+  "engineSha256": "5ed9f8bc3d3ccf77f4d56f1e08094039c8f2930dfe15260eb936820a39ca073f",
+  "sourceCommit": "67d8ec32609a9401bb93cf127419845102befc28",
+  "rattleCommit": null,
+  "axioms": [],
+  "provedAt": null,
+  "testedAt": "2026-12-22T17:19:09.464Z",
+  "properties": [
+    {
+      "id": "E1",
+      "statement": "A product divided by a number is exact, or refused when it needs more than 256 bits",
+      "status": "tested",
+      "evidence": "1,000,000 random cases against a separate multiplication"
+    },
+    {
+      "id": "E2",
+      "statement": "Rounding up and rounding down differ by one unit at most",
+      "status": "tested",
+      "evidence": "200,000 random price ranges"
+    },
+    {
+      "id": "E3",
+      "statement": "A step never takes more than what is left, and never passes its target price",
+      "status": "tested",
+      "evidence": "200,000 random steps"
+    },
+    {
+      "id": "E4",
+      "statement": "A sale matches Uniswap step by step",
+      "status": "tested",
+      "evidence": "20,000 random reports, the same as the first engine, which matched Uniswap's own contracts in 1,049 sales"
+    },
+    {
+      "id": "E5",
+      "statement": "Every tick has a price inside Uniswap's range",
+      "status": "tested",
+      "evidence": "all 1,774,545 ticks"
+    },
+    {
+      "id": "E6",
+      "statement": "Prices rise with every tick, and each price leads back to its tick",
+      "status": "tested",
+      "evidence": "all 1,774,545 ticks"
+    },
+    {
+      "id": "C1",
+      "statement": "The two reserves of a launch curve, multiplied, never fall below where they started",
+      "status": "tested",
+      "evidence": "20,000 random curves with up to 19 trades each"
+    },
+    {
+      "id": "C2",
+      "statement": "A launch curve holds exactly the ETH that went in, less what came out",
+      "status": "tested",
+      "evidence": "20,000 random curves with up to 19 trades each"
+    },
+    {
+      "id": "C3",
+      "statement": "A launch curve can always pay every seller",
+      "status": "tested",
+      "evidence": "20,000 random curves with up to 19 trades each"
+    },
+    {
+      "id": "V1",
+      "statement": "The amount that has vested never goes down",
+      "status": "tested",
+      "evidence": "50,000 random schedules"
+    },
+    {
+      "id": "V2",
+      "statement": "Vesting never passes the total, and reaches it at the end",
+      "status": "tested",
+      "evidence": "50,000 random schedules"
+    }
+  ]
+}

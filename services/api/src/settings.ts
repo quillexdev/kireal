@@ -1,35 +1,31 @@
 import { type Database, settings } from "@kireal/db";
 import { inArray } from "drizzle-orm";
+import { memo } from "./memo.ts";
 
-export interface OpenState {
+export interface Settings {
   /** Whether the site shows everything, or only that it opens soon. */
   readonly siteOpen: boolean;
   /** Whether people may create locks and anchors. It takes effect once the contracts exist. */
   readonly locksOpen: boolean;
+  /** Locks that Kireal made to test itself. Public lists leave them out. */
+  readonly hiddenLocks: readonly bigint[];
 }
-export type SettingsReader = () => Promise<OpenState>;
+export type SettingsReader = () => Promise<Settings>;
 
 /** Production opens in two steps that `ops` records here. Test environments are open from the start. */
 export function settingsReader(db: Database, env: string, ttlMs = 5_000): SettingsReader {
-  let known: { at: number; value: Promise<OpenState> } | undefined;
-  const read = async (): Promise<OpenState> => {
+  return memo({ ttlMs }, async () => {
     const rows = await db
       .select()
       .from(settings)
-      .where(inArray(settings.key, ["site_open", "locks_open"]));
+      .where(inArray(settings.key, ["site_open", "locks_open", "hidden_locks"]));
     const stored = new Map(rows.map((row) => [row.key, row.value]));
     const open = (key: string) => (stored.has(key) ? stored.get(key) === true : env !== "production");
-    return { siteOpen: open("site_open"), locksOpen: open("locks_open") };
-  };
-  return () => {
-    if (!known || Date.now() - known.at > ttlMs) {
-      const value = read();
-      known = { at: Date.now(), value };
-      // A failure isn't worth remembering.
-      value.catch(() => {
-        known = undefined;
-      });
-    }
-    return known.value;
-  };
+    const hidden = stored.get("hidden_locks");
+    return {
+      siteOpen: open("site_open"),
+      locksOpen: open("locks_open"),
+      hiddenLocks: Array.isArray(hidden) ? hidden.map(BigInt) : [],
+    };
+  });
 }

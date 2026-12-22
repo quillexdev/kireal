@@ -1,11 +1,9 @@
 import { type ChainConfig, quoteTokens } from "@kireal/chain";
 import { chainCursors, type Database, locks, v4Pools } from "@kireal/db";
 import type { Address } from "@kireal/engine";
+import { percentRead } from "@kireal/service-shared/progress";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Known, ReportRequest } from "./pipeline.ts";
-
-/** An index that is at most this many blocks behind is complete for a reader. On mainnet these are two minutes. */
-const NEARLY = 1_200n;
 
 /** What the indexer has written down about a token. `contract` is null while KirealLocks doesn't exist. */
 export async function readKnown(
@@ -47,11 +45,4 @@ export async function readKnown(
     locks: contract && ids ? { contract, ids: ids.own.map(BigInt), next: BigInt(ids.next) } : null,
     percent: cursor ? percentRead(cursor.firstBlock, cursor.headBlock, block) : 0,
   };
-}
-
-/** How much of the chain's history has been searched for pools. It only says 100 if nothing is missing. */
-export function percentRead(first: bigint, read: bigint, head: bigint): number {
-  if (head - read <= NEARLY) return 100;
-  if (read <= first) return 0;
-  return Math.min(99, Number(((read - first) * 100n) / (head - first)));
 }

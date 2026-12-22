@@ -2,7 +2,7 @@
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!contracts/lib", "!engine/vectors", "!docs", "!**/openapi.json", "!pnpm-lock.yaml"]
+    "includes": ["**", "!contracts/lib", "!engine/vectors", "!engine/verdict.json", "!docs", "!**/openapi.json", "!pnpm-lock.yaml"]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120, "lineEnding": "lf" },
   "linter": {

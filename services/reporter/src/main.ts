@@ -7,6 +7,7 @@ import { chainVars, readChain, secondSourceVars, variable } from "@kireal/servic
 import { serveHealth } from "@kireal/service-shared/health";
 import { beat } from "@kireal/service-shared/heartbeat";
 import { openQueue, REPORT_QUEUE, type ReportJob, type ReportOutcome } from "@kireal/service-shared/queue";
+import { OWN_FAILURES } from "@kireal/service-shared/report";
 import { sleep } from "@kireal/service-shared/shutdown";
 import { assertChain, start } from "@kireal/service-shared/start";
 import { VERSION } from "@kireal/service-shared/version";
@@ -17,7 +18,7 @@ import { engineB } from "./engine-b.ts";
 import { readKnown } from "./known.ts";
 import { makeReport, type PipelineOptions } from "./pipeline.ts";
 import { EngineHashError, testEngines } from "./self-test.ts";
-import { hourlyRates, OWN_FAILURES, storeFailure, storeReport, storeStage } from "./store.ts";
+import { hourlyRates, storeFailure, storeReport, storeStage } from "./store.ts";
 
 const vars = {
   ...chainVars,

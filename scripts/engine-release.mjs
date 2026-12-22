@@ -63,4 +63,6 @@ const release = {
   verdict: { url: url("verdict.json"), sha256: sha256(verdictText) },
 };
 writeFileSync("engine/release.json", `${JSON.stringify(release, null, 2)}\n`);
+// The status page shows it. A test compares it with the hash above.
+writeFileSync("engine/verdict.json", verdictText);
 console.log(`Published https://github.com/${REPO}/releases/tag/${tag}\n${JSON.stringify(release, null, 2)}`);

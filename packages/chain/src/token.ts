@@ -83,7 +83,7 @@ export function readText(data: Hex): string | null {
   const bytes = hexToBytes(data.slice(0, 2 + 2 * MAX_ANSWER) as Hex);
   if (bytes.length === 32) {
     const end = bytes.indexOf(0);
-    return cleanText(end < 0 ? bytes : bytes.subarray(0, end));
+    return cleanText(decodeText(end < 0 ? bytes : bytes.subarray(0, end)));
   }
   // Every number beyond the limit means the same: too far away to look at.
   const numberAt = (at: number) => {
@@ -92,16 +92,16 @@ export function readText(data: Hex): string | null {
     return Math.min(MAX_ANSWER, new DataView(word.buffer, word.byteOffset + 28, 4).getUint32(0));
   };
   const at = numberAt(0);
-  return cleanText(bytes.subarray(at + 32, at + 32 + numberAt(at)));
+  return cleanText(decodeText(bytes.subarray(at + 32, at + 32 + numberAt(at))));
 }
+const decodeText = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
 /**
  * Leaves what can stand in a line of text. Direction marks, invisible characters and control characters could change how
  * the text around a name looks, and so could a pile of accents.
  */
-function cleanText(bytes: Uint8Array): string | null {
-  const text = new TextDecoder()
-    .decode(bytes)
+export function cleanText(words: string): string | null {
+  const text = words
     .normalize("NFC")
     .replace(/\s+/gu, " ")
     .replace(/[\p{C}\p{Zl}\p{Zp}\uFFFD]/gu, "")

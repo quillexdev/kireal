@@ -173,6 +173,7 @@ async function attempt(
     check,
     meta: {
       ...meta,
+      decimals: snapshot.token.decimals,
       v4Pools: [...meta.v4Pools],
       skipped: [...meta.skipped],
       v2: meta.v2 && { pair: meta.v2.pair, reserve: String(meta.v2.reserve) },

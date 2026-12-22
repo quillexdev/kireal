@@ -5,6 +5,7 @@ export * from "./check.ts";
 export * from "./clients.ts";
 export * from "./config.ts";
 export * from "./excluded.ts";
+export * from "./explorer.ts";
 export * from "./hooks.ts";
 export * from "./logs.ts";
 export * from "./multicall.ts";

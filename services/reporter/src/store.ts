@@ -3,7 +3,7 @@ import { gzip } from "node:zlib";
 import { type Database, reportFailures, reportStages, reports, tokens } from "@kireal/db";
 import { type KirealError, keccak256 } from "@kireal/engine";
 import { jsonValue } from "@kireal/service-shared/json";
-import type { StoredLeg } from "@kireal/service-shared/report";
+import { OWN_FAILURES, type StoredLeg } from "@kireal/service-shared/report";
 import { count, gt, inArray, sql } from "drizzle-orm";
 import { EnginesDisagree, type FinishedReport, type ReportRequest, type Stage } from "./pipeline.ts";
 
@@ -75,15 +75,6 @@ export async function storeStage(db: Database, jobId: string, stage: Stage, bloc
     .values({ jobId, ...row })
     .onConflictDoUpdate({ target: reportStages.jobId, set: row });
 }
-
-/** Failures that Kireal or its sources are responsible for. The others are facts about a token. */
-export const OWN_FAILURES: readonly string[] = [
-  "ENGINES_DISAGREE",
-  "SOURCES_DISAGREE",
-  "REPORT_TIMEOUT",
-  "UPSTREAM_UNAVAILABLE",
-  "INTERNAL",
-];
 
 export interface HourlyRates {
   readonly attempts: number;

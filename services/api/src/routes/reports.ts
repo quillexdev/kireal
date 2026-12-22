@@ -1,0 +1,258 @@
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
+import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
+import { quoteAssets, quoteTokens } from "@kireal/chain";
+import { reportFailures, reportStages, reports } from "@kireal/db";
+import { type Hex, KirealError } from "@kireal/engine";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
+import type { TypedResponse } from "hono";
+import type { AppContext, AppEnv } from "../context.ts";
+import { describeApiError } from "../errors.ts";
+import { memo } from "../memo.ts";
+import { clientOf, RateLimiter } from "../middleware/limits.ts";
+import { addressInput, answer, failures, hashInput, inJson, paging } from "../openapi.ts";
+import { readReport, unix } from "../report.ts";
+import { asset, hash, historyPoint, type Job, jobSchema, pageOf, reportItem, reportSchema } from "../schemas.ts";
+
+const decompress = promisify(gunzip);
+/** A report that is younger than this is given to everybody who asks (docs/07 section 2). */
+const FRESH_SECONDS = 30;
+const REPORTS_PER_MINUTE = 6;
+/** Points of the history chart, spread over the whole time that there have been reports. */
+const HISTORY_POINTS = 200;
+
+const immutable = "public, max-age=31536000, immutable";
+/** Lists change with every report. A report itself never does, but new anchors are added to it. */
+const brief = "public, max-age=10";
+
+const byHash = z.object({ hash: hashInput });
+const byToken = z.object({ address: addressInput });
+const file = (description: string) => ({
+  200: { description, content: { "text/plain": { schema: z.string() } } },
+});
+
+const askRoute = createRoute({
+  method: "post",
+  path: "/v1/tokens/{address}/reports",
+  summary: "Ask for a report",
+  description: "Gives the hash of a report from the last 30 seconds, or the ID of the job that makes a new one.",
+  request: {
+    params: byToken,
+    body: { required: true, content: inJson(z.object({ quote: asset })) },
+  },
+  responses: {
+    ...answer("There is one from the last 30 seconds", z.object({ hash })),
+    202: { description: "It's being made", content: inJson(z.object({ jobId: z.string() })) },
+    ...failures,
+  },
+});
+const jobRoute = createRoute({
+  method: "get",
+  path: "/v1/jobs/{id}",
+  summary: "How far a requested report is",
+  request: { params: z.object({ id: z.uuid() }) },
+  responses: { ...answer("OK", jobSchema), ...failures },
+});
+const listRoute = createRoute({
+  method: "get",
+  path: "/v1/reports",
+  summary: "Reports, the newest first",
+  request: { query: z.object({ token: addressInput.optional(), quote: asset.optional(), ...paging }) },
+  responses: { ...answer("OK", pageOf(reportItem)), ...failures },
+});
+const historyRoute = createRoute({
+  method: "get",
+  path: "/v1/tokens/{address}/history",
+  summary: "How a token's reports changed over time",
+  description: `At most ${HISTORY_POINTS} reports, the oldest first, spread evenly over the time since the first one.`,
+  request: { params: byToken, query: z.object({ quote: asset }) },
+  responses: { ...answer("OK", z.object({ items: z.array(historyPoint) })), ...failures },
+});
+const oneRoute = createRoute({
+  method: "get",
+  path: "/v1/reports/{hash}",
+  summary: "One report",
+  request: { params: byHash },
+  responses: { ...answer("OK", reportSchema), ...failures },
+});
+const snapshotRoute = createRoute({
+  method: "get",
+  path: "/v1/reports/{hash}/snapshot",
+  summary: "Every input of a report",
+  description: "The file `kireal-snapshot,1`. Kireal's engine turns it into the result file.",
+  request: { params: byHash },
+  responses: { ...file("The snapshot file"), ...failures },
+});
+const resultRoute = createRoute({
+  method: "get",
+  path: "/v1/reports/{hash}/result",
+  summary: "The report as the engines wrote it",
+  description: "The file `kireal-result,1`. The hash of the report is the keccak256 of these bytes.",
+  request: { params: byHash },
+  responses: { ...file("The result file"), ...failures },
+});
+
+export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): void {
+  const { chain, db, queue, settings } = context;
+  const requests = new RateLimiter(REPORTS_PER_MINUTE);
+
+  const usedToday = memo({ ttlMs: 5_000 }, async () => {
+    const today = sql`date_trunc('day', now(), 'UTC')`;
+    const { rows } = await db.execute<{ used: number }>(sql`select
+      (select count(*) from ${reports} where ${reports.createdAt} >= ${today})::int
+      + (select count(*) from ${reportFailures} where ${reportFailures.at} >= ${today})::int as used`);
+    return rows[0]?.used ?? 0;
+  });
+
+  app.openapi(askRoute, async (c) => {
+    const { address: token } = c.req.valid("param");
+    const { quote } = c.req.valid("json");
+    // Until the site opens, only Kireal's own checks make reports.
+    if (!c.get("signed") && !(await settings()).siteOpen) throw new KirealError("NOT_FOUND");
+    if (!quoteAssets(chain.uniswap).includes(quote) || quoteTokens(chain.uniswap, quote).includes(token)) {
+      throw new KirealError("NO_POOLS", { quote });
+    }
+    c.header("Cache-Control", "no-store");
+    const [fresh] = await db
+      .select({ hash: reports.hash })
+      .from(reports)
+      .where(
+        and(
+          eq(reports.token, token),
+          eq(reports.quote, quote),
+          gt(reports.createdAt, sql`now() - make_interval(secs => ${FRESH_SECONDS})`),
+        ),
+      )
+      .orderBy(desc(reports.blockNumber))
+      .limit(1);
+    if (fresh) return c.json({ hash: fresh.hash }, 200);
+
+    if (!c.get("signed")) requests.take(clientOf(c));
+    if ((await usedToday()) >= context.reportsPerDay) throw new KirealError("REPORTS_BUSY");
+    return c.json({ jobId: await queue.request({ token, quote }) }, 202);
+  });
+
+  app.openapi(jobRoute, async (c) => {
+    const { id } = c.req.valid("param");
+    const job = await queue.find(id);
+    if (!job) throw new KirealError("JOB_NOT_FOUND");
+    c.header("Cache-Control", "no-store");
+    const [stage] = await db.select().from(reportStages).where(eq(reportStages.jobId, id));
+    const blockNumber = stage?.blockNumber === undefined || stage.blockNumber === null ? null : `${stage.blockNumber}`;
+    const say = (part: Pick<Job, "state"> & Partial<Job>) => c.json({ id, blockNumber, hash: null, error: null, ...part }, 200);
+    const failed = (code: Parameters<typeof describeApiError>[0], detail: Parameters<typeof describeApiError>[2] = {}) => {
+      const { message } = describeApiError(code, c.get("requestId"), detail).body.error;
+      const v2Pair = typeof detail.v2Pair === "string" ? (detail.v2Pair as Hex) : null;
+      return say({ state: "failed", error: { code, message, v2Pair } });
+    };
+    if (job.state === "waiting") return say({ state: "queued", blockNumber: null });
+    if (job.state === "running") return say({ state: stage?.stage ?? "reading" });
+    if (job.state === "lost" || !job.outcome) return failed("INTERNAL");
+    if ("hash" in job.outcome) return say({ state: "done", hash: job.outcome.hash });
+    return failed(job.outcome.error.code, job.outcome.error.detail);
+  });
+
+  app.openapi(listRoute, async (c) => {
+    const { token, quote, limit, cursor } = c.req.valid("query");
+    // Postgres keeps microseconds, which a Date would lose.
+    const micros = sql<string>`(extract(epoch from ${reports.createdAt}) * 1000000)::bigint`;
+    const [, time, last] = /^(\d{1,17})-(0x[0-9a-f]{64})$/.exec(cursor ?? "") ?? [];
+    if (cursor !== undefined && last === undefined) throw new KirealError("BAD_REQUEST");
+    const rows = await db
+      .select({
+        hash: reports.hash,
+        token: reports.token,
+        quote: reports.quote,
+        blockNumber: reports.blockNumber,
+        blockTime: reports.blockTime,
+        sellable: reports.sellable,
+        face: reports.face,
+        exitFull: reports.exitFull,
+        exitFullKnown: reports.exitFullKnown,
+        chainCheck: reports.chainCheck,
+        createdAt: reports.createdAt,
+        micros,
+        symbol: sql<string | null>`${reports.meta} ->> 'symbol'`,
+        name: sql<string | null>`${reports.meta} ->> 'name'`,
+        decimals: sql<number>`(${reports.meta} ->> 'decimals')::int`,
+      })
+      .from(reports)
+      .where(
+        and(
+          token && eq(reports.token, token),
+          quote && eq(reports.quote, quote),
+          last === undefined
+            ? undefined
+            : sql`(${reports.createdAt}, ${reports.hash}) < ('epoch'::timestamptz + ${time}::bigint * interval '1 microsecond', ${last})`,
+        ),
+      )
+      .orderBy(desc(reports.createdAt), desc(reports.hash))
+      .limit(limit + 1);
+    const page = rows.slice(0, limit);
+    const end = page.at(-1);
+    c.header("Cache-Control", brief);
+    return c.json(
+      {
+        items: page.map((row) => ({
+          hash: row.hash,
+          token: { address: row.token, symbol: row.symbol, name: row.name, decimals: row.decimals },
+          quote: row.quote,
+          blockNumber: String(row.blockNumber),
+          blockTime: row.blockTime,
+          sellable: String(row.sellable),
+          face: String(row.face),
+          exitFull: row.exitFullKnown ? String(row.exitFull) : null,
+          chainCheck: row.chainCheck,
+          createdAt: unix(row.createdAt),
+        })),
+        nextCursor: rows.length > limit && end ? `${end.micros}-${end.hash}` : null,
+      },
+      200,
+    );
+  });
+
+  app.openapi(historyRoute, async (c) => {
+    const { address: token } = c.req.valid("param");
+    const { quote } = c.req.valid("query");
+    const mine = sql`${reports.token} = ${token} and ${reports.quote} = ${quote}`;
+    const { rows } = await db.execute<{ hash: Hex; time: string; face: string; exit: string | null }>(sql`
+      with ends as (select min(${reports.blockTime}) as first, max(${reports.blockTime}) as last from ${reports} where ${mine})
+      select distinct on (part) ${reports.hash} as hash, ${reports.blockTime} as time, ${reports.face}::text as face,
+        case when ${reports.exitFullKnown} then ${reports.exitFull}::text end as exit,
+        (${reports.blockTime} - ends.first) * ${HISTORY_POINTS} / (ends.last - ends.first + 1) as part
+      from ${reports}, ends where ${mine}
+      order by part, ${reports.blockNumber} desc`);
+    c.header("Cache-Control", brief);
+    return c.json(
+      { items: rows.map(({ hash, time, face, exit }) => ({ hash, blockTime: Number(time), face, exitFull: exit })) },
+      200,
+    );
+  });
+
+  app.openapi(oneRoute, async (c) => {
+    const report = await readReport(db, c.req.valid("param").hash);
+    if (!report) throw new KirealError("REPORT_NOT_FOUND");
+    c.header("Cache-Control", brief);
+    return c.json(report, 200);
+  });
+
+  const files = [
+    [snapshotRoute, reports.snapshotGzip],
+    [resultRoute, reports.resultGzip],
+  ] as const;
+  for (const [route, column] of files) {
+    app.openapi(route, async (c) => {
+      const [row] = await db.select({ gzip: column }).from(reports).where(eq(reports.hash, c.req.valid("param").hash));
+      if (!row) throw new KirealError("REPORT_NOT_FOUND");
+      c.header("Cache-Control", immutable);
+      c.header("Content-Type", "text/plain; charset=utf-8");
+      c.header("Vary", "Accept-Encoding");
+      // It's stored compressed, so almost every reader can have it as it is.
+      const packed = /\bgzip\b(?!\s*;\s*q=0(\.0*)?\s*(,|$))/.test(c.req.header("Accept-Encoding") ?? "");
+      if (packed) c.header("Content-Encoding", "gzip");
+      const bytes = packed ? row.gzip : await decompress(row.gzip);
+      // For the types it's text. Hono would only encode a string.
+      return c.body(new Uint8Array(bytes), 200) as Response as Response & TypedResponse<string, 200, "text">;
+    });
+  }
+}
