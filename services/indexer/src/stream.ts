@@ -96,7 +96,7 @@ export async function follow(stream: Stream, options: FollowOptions): Promise<vo
 
 export async function round(
   stream: Stream,
-  { db, client, log, signal, report }: Omit<FollowOptions, "pollMs" | "retryMs">,
+  { db, client, signal, report }: Pick<FollowOptions, "db" | "client" | "signal" | "report">,
   last: string,
 ): Promise<{ more: boolean; seen: string }> {
   const [safe, head] = await Promise.all([readBlock(client, "safe"), readBlock(client, "latest")]);
@@ -116,20 +116,19 @@ export async function round(
   const next = row?.nextBlock ?? stream.firstBlock;
 
   if (next <= safe.number) {
-    const reading = await stream.read(next, safe.number, false, signal);
-    const after = reading.to + 1n;
-    await db.transaction(async (tx) => {
-      await reading.store(tx, { from: next, to: reading.to });
-      await saveCursor(tx, stream.name, { firstBlock: first, nextBlock: after, headBlock: reading.to });
-    });
-    const behind = safe.number - reading.to;
-    report(stream.name, {
-      state: behind > 0n ? "catching-up" : "live",
-      next: after,
-      safe: safe.number,
-      head: head.number,
-    });
-    if (behind > 0n) log.debug({ stream: stream.name, next: after, safe: safe.number }, "catching up");
+    // The safe block only ever moves forward, so it needn't be asked for again before it's reached.
+    for (let from = next; from <= safe.number; ) {
+      const reading = await stream.read(from, safe.number, false, signal);
+      const range = { from, to: reading.to };
+      from = reading.to + 1n;
+      const cursor = { firstBlock: first, nextBlock: from, headBlock: reading.to };
+      await db.transaction(async (tx) => {
+        await reading.store(tx, range);
+        await saveCursor(tx, stream.name, cursor);
+      });
+      const state = from <= safe.number ? "catching-up" : "live";
+      report(stream.name, { state, next: from, safe: safe.number, head: head.number });
+    }
     return { more: true, seen: "" };
   }
 

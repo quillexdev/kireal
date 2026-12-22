@@ -57,6 +57,28 @@ describe("LogReader", () => {
     }
   });
 
+  it("recovers quickly after a crowded stretch, although the endpoint limits the number of logs", async () => {
+    const clock = { ms: 0 };
+    const asked: number[] = [];
+    // Blocks 2,000 to 2,999 have ten times as many logs as the others, and no answer may have more than 2,000.
+    const logsIn = (from: number, to: number) => {
+      const crowded = Math.max(0, Math.min(to, 2_999) - Math.max(from, 2_000) + 1);
+      return to - from + 1 + crowded * 9;
+    };
+    const getLogs = async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+      asked.push(Number(toBlock - fromBlock + 1n));
+      const logs = logsIn(Number(fromBlock), Number(toBlock));
+      if (logs > 2_000) throw rpcError(-32_000, "logs matched by query exceeds limit of 2000");
+      return Array.from({ length: logs }, () => ({}));
+    };
+    const reader = readerOf([{ client: { getLogs } as never }], clock);
+    const logs = await reader.readAll(query, 0n, 19_999n, signal);
+    expect(logs.length).toBe(20_000 + 9_000);
+    expect(asked.length).toBeLessThan(45);
+    // The last stretch is read with the largest range again.
+    expect(asked.slice(-5, -1)).toEqual([1_600, 1_600, 1_600, 1_600]);
+  });
+
   it("asks for fewer after a timeout and stops growing after a slow answer", async () => {
     const clock = { ms: 0 };
     let first = true;

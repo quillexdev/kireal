@@ -51,8 +51,13 @@ await start("indexer", chainVars, async ({ env, log, life }) => {
     lockStream(contracts.locks, config.poolManagerBlock, reader(), times),
     anchorStream(contracts.reports, config.poolManagerBlock, reader(), times),
   ];
+  const logged = new Map<string, number>();
   const report = (name: string, state: StreamState) => {
-    if (states.get(name)?.state !== state.state) log.info({ stream: name, ...state }, `stream is ${state.state}`);
+    const minutePassed = Date.now() - (logged.get(name) ?? 0) > 60_000;
+    if (states.get(name)?.state !== state.state || (state.state === "catching-up" && minutePassed)) {
+      log.info({ stream: name, ...state }, `stream is ${state.state}`);
+      logged.set(name, Date.now());
+    }
     states.set(name, state);
   };
   const work = [

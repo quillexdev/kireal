@@ -30,17 +30,24 @@ interface Endpoint {
   readonly client: Pick<PublicClient, "getLogs">;
   /** How many blocks to ask for next. */
   range: bigint;
-  /** The largest range worth trying. It drops when the endpoint refuses, and slowly recovers. */
+  /** The largest range worth trying. It drops when the endpoint refuses, and is raised again after a while. */
   ceiling: bigint;
-  successes: number;
+  /** Whether the ceiling was raised and no answer has confirmed it yet. */
+  raised: boolean;
+  /** Answers since the ceiling last moved. */
+  answers: number;
+  /** How many answers it takes before the ceiling is raised. A refusal doubles it. */
+  patience: number;
   failures: number;
   restUntil: number;
 }
 
 const LIGHT_MS = 1_500;
 const LIGHT_LOGS = 5_000;
+/** Some endpoints limit the number of blocks, others the number of logs. The first limit never moves, the second does. */
+const PATIENCE = { least: 4, most: 64 };
 /** An endpoint that rests for longer than this gives way to the next one. */
-const PATIENCE_MS = 5_000;
+const LONG_REST_MS = 5_000;
 
 /** Whether the endpoint is busy or broken. Anything else is about the request itself, and means "too much at once". */
 export function isEndpointTrouble(error: unknown): boolean {
@@ -54,6 +61,8 @@ export function isEndpointTrouble(error: unknown): boolean {
   }
   return true;
 }
+
+const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /**
  * Reads logs in block ranges that adapt to each endpoint: twice as many blocks after a light answer, half as many after
@@ -77,7 +86,9 @@ export class LogReader {
       client,
       range: startRange,
       ceiling: maxRange,
-      successes: 0,
+      raised: false,
+      answers: 0,
+      patience: PATIENCE.least,
       failures: 0,
       restUntil: 0,
     }));
@@ -118,7 +129,9 @@ export class LogReader {
         else {
           endpoint.range = asked / 2n;
           endpoint.ceiling = endpoint.range;
-          endpoint.successes = 0;
+          endpoint.raised = false;
+          endpoint.answers = 0;
+          endpoint.patience = Math.min(endpoint.patience * 2, PATIENCE.most);
         }
       }
     }
@@ -142,19 +155,24 @@ export class LogReader {
 
   /** The first endpoint that is ready soon. If none is, the one that is ready first. */
   private choose(): Endpoint {
-    const soon = this.now() + PATIENCE_MS;
+    const soon = this.now() + LONG_REST_MS;
     const ready = this.endpoints.find((e) => e.restUntil <= soon);
     return ready ?? this.endpoints.reduce((a, b) => (b.restUntil < a.restUntil ? b : a));
   }
   private succeeded(endpoint: Endpoint, asked: bigint, light: boolean): void {
     endpoint.failures = 0;
-    endpoint.successes++;
-    if (endpoint.successes % 50 === 0 && endpoint.ceiling < this.maxRange) endpoint.ceiling *= 2n;
-    if (light && asked === endpoint.range) {
-      const next = endpoint.range * 2n;
-      const limit = endpoint.ceiling < this.maxRange ? endpoint.ceiling : this.maxRange;
-      endpoint.range = next < limit ? next : limit;
+    endpoint.answers++;
+    if (endpoint.raised && asked > endpoint.ceiling / 2n) {
+      // The limit has moved, so look for the next one soon.
+      endpoint.raised = false;
+      endpoint.patience = PATIENCE.least;
     }
+    if (!endpoint.raised && endpoint.answers >= endpoint.patience && endpoint.ceiling < this.maxRange) {
+      endpoint.ceiling = min(endpoint.ceiling * 2n, this.maxRange);
+      endpoint.raised = true;
+      endpoint.answers = 0;
+    }
+    if (light && asked === endpoint.range) endpoint.range = min(endpoint.range * 2n, endpoint.ceiling);
   }
   private rest(endpoint: Endpoint): void {
     endpoint.failures++;
