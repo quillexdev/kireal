@@ -237,7 +237,9 @@ contract KirealLocksInvariantTest is Test {
             assertGe(balance, locks.lockedOf(address(token)), "I1: the contract holds less than it owes");
             assertEq(locks.lockedOf(address(token)), owed[t], "I2: lockedOf isn't the sum of the locks");
             assertEq(
-                balance, handler.deposited(address(token)) - handler.paidOut(address(token)), "I6: tokens left another way"
+                balance,
+                handler.deposited(address(token)) - handler.paidOut(address(token)),
+                "I6: tokens left another way"
             );
         }
     }

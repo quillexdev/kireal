@@ -31,7 +31,17 @@ cpSync(find("@openzeppelin/contracts"), join(deps, "@openzeppelin/contracts"), {
   filter: (source) => !source.endsWith("build") && !source.endsWith(".json"),
 });
 const libraries = join(find("@uniswap/v4-core"), "src/libraries");
-const wanted = ["BitMath", "CustomRevert", "FixedPoint96", "FullMath", "SafeCast", "SqrtPriceMath", "SwapMath", "TickMath", "UnsafeMath"];
+const wanted = [
+  "BitMath",
+  "CustomRevert",
+  "FixedPoint96",
+  "FullMath",
+  "SafeCast",
+  "SqrtPriceMath",
+  "SwapMath",
+  "TickMath",
+  "UnsafeMath",
+];
 mkdirSync(join(deps, "@uniswap/v4-core/src/libraries"), { recursive: true });
 for (const name of wanted) {
   const source = readFileSync(join(libraries, `${name}.sol`), "utf8");

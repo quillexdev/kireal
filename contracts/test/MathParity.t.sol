@@ -86,13 +86,16 @@ contract MathParityTest is Test {
                     if eq(returndatasize(), outputSize) {
                         returndatacopy(add(answer, 32), 0, outputSize)
                         same := eq(
-                            keccak256(add(answer, 32), outputSize), keccak256(add(add(start, inputSize), 32), outputSize)
+                            keccak256(add(answer, 32), outputSize),
+                            keccak256(add(add(start, inputSize), 32), outputSize)
                         )
                     }
                 }
             }
             if (ok != expected) {
-                revert(string.concat(name, ok ? " accepts" : " refuses", " row ", vm.toString(i), ": ", vm.toString(data)));
+                revert(
+                    string.concat(name, ok ? " accepts" : " refuses", " row ", vm.toString(i), ": ", vm.toString(data))
+                );
             }
             if (ok && !same) {
                 revert(string.concat(name, " differs in row ", vm.toString(i), ": ", vm.toString(data)));

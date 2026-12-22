@@ -40,7 +40,10 @@ interface IPoolManager {
 }
 
 interface IStateView {
-    function getSlot0(bytes32 id) external view returns (uint160 sqrtPrice, int24 tick, uint24 protocolFee, uint24 lpFee);
+    function getSlot0(bytes32 id)
+        external
+        view
+        returns (uint160 sqrtPrice, int24 tick, uint24 protocolFee, uint24 lpFee);
     function getLiquidity(bytes32 id) external view returns (uint128);
 }
 
@@ -327,7 +330,9 @@ abstract contract V4Parity is PoolParity {
         (uint256 inBefore, uint256 outBefore) = (_balance(tokenIn), _balance(tokenOut));
         uint256 swaps = hook.swaps();
         SwapParams memory params = SwapParams(zeroForOne, -int256(amount), zeroForOne ? MIN_LIMIT : MAX_LIMIT);
-        swapRouter.swap{value: tokenIn == address(0) ? amount : 0}(key, params, ISwapRouter.TestSettings(false, false), "");
+        swapRouter.swap{value: tokenIn == address(0) ? amount : 0}(
+            key, params, ISwapRouter.TestSettings(false, false), ""
+        );
         assertEq(hook.swaps(), swaps + (key.hooks == address(0) ? 0 : 1), "the hook wasn't called");
         a.used = inBefore - _balance(tokenIn);
         a.out = _balance(tokenOut) - outBefore;

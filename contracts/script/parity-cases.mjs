@@ -39,7 +39,8 @@ function any(r, type) {
   if (type === "bool") return r.chance(0.5);
   if (type === "int24") return BigInt(r.int(-(2 ** 23), 2 ** 23 - 1));
   const bits = BigInt(BITS[type]);
-  if (r.chance(0.04)) return r.pick([0n, 1n, 2n, (1n << bits) - 1n, (1n << bits) - 2n, 1n << (bits - 1n), (1n << (bits - 1n)) - 1n]);
+  if (r.chance(0.04))
+    return r.pick([0n, 1n, 2n, (1n << bits) - 1n, (1n << bits) - 2n, 1n << (bits - 1n), (1n << (bits - 1n)) - 1n]);
   return r.sized(BITS[type]);
 }
 const price = (r) => {
@@ -47,12 +48,23 @@ const price = (r) => {
   if (r.chance(0.2)) return sqrtPriceAtTick(r.int(-887272, 887272)) + r.pick([-1n, 0n, 1n]);
   return MIN_SQRT_PRICE + (r.sized(161, 33) % (MAX_SQRT_PRICE - MIN_SQRT_PRICE));
 };
-const near = (r, from) => (r.chance(0.5) ? price(r) : (from + r.sized(100) * r.pick([1n, -1n]) + (1n << 160n)) % (1n << 160n));
-const fee = (r) => (r.chance(0.05) ? any(r, "uint24") : BigInt(r.pick([0, 1, 100, 500, 3000, 10000, 999_999, 1_000_000, r.int(0, 999_999)])));
+const near = (r, from) =>
+  r.chance(0.5) ? price(r) : (from + r.sized(100) * r.pick([1n, -1n]) + (1n << 160n)) % (1n << 160n);
+const fee = (r) =>
+  r.chance(0.05)
+    ? any(r, "uint24")
+    : BigInt(r.pick([0, 1, 100, 500, 3000, 10000, 999_999, 1_000_000, r.int(0, 999_999)]));
 
 /** A launch curve somewhere in its life, or complete nonsense. */
 function curve(r) {
-  if (r.chance(0.2)) return { x: any(r, "uint256"), y: any(r, "uint256"), k: any(r, "uint256"), feeBps: r.sized(16), x0: any(r, "uint256") };
+  if (r.chance(0.2))
+    return {
+      x: any(r, "uint256"),
+      y: any(r, "uint256"),
+      k: any(r, "uint256"),
+      feeBps: r.sized(16),
+      x0: any(r, "uint256"),
+    };
   const x0 = r.sized(100, 1);
   const y0 = r.sized(150, 1);
   const k = x0 * y0;
@@ -63,13 +75,35 @@ function curve(r) {
 const inputs = {
   mulDiv: (r) => [any(r, "uint256"), any(r, "uint256"), any(r, "uint256")],
   mulDivUp: (r) => [any(r, "uint256"), any(r, "uint256"), any(r, "uint256")],
-  sqrtPriceAtTick: (r) => [BigInt(r.chance(0.05) ? r.pick([-887273, -887272, 887272, 887273]) : r.chance(0.05) ? r.int(-(2 ** 23), 2 ** 23 - 1) : r.int(-887272, 887272))],
-  tickAtSqrtPrice: (r) => [r.chance(0.02) ? r.pick([MIN_SQRT_PRICE - 1n, MIN_SQRT_PRICE, MAX_SQRT_PRICE - 1n, MAX_SQRT_PRICE]) : price(r)],
-  amount0Delta: (r) => { const a = price(r); return [a, near(r, a), any(r, "uint128"), r.chance(0.5)]; },
-  amount1Delta: (r) => { const a = price(r); return [a, near(r, a), any(r, "uint128"), r.chance(0.5)]; },
+  sqrtPriceAtTick: (r) => [
+    BigInt(
+      r.chance(0.05)
+        ? r.pick([-887273, -887272, 887272, 887273])
+        : r.chance(0.05)
+          ? r.int(-(2 ** 23), 2 ** 23 - 1)
+          : r.int(-887272, 887272),
+    ),
+  ],
+  tickAtSqrtPrice: (r) => [
+    r.chance(0.02) ? r.pick([MIN_SQRT_PRICE - 1n, MIN_SQRT_PRICE, MAX_SQRT_PRICE - 1n, MAX_SQRT_PRICE]) : price(r),
+  ],
+  amount0Delta: (r) => {
+    const a = price(r);
+    return [a, near(r, a), any(r, "uint128"), r.chance(0.5)];
+  },
+  amount1Delta: (r) => {
+    const a = price(r);
+    return [a, near(r, a), any(r, "uint128"), r.chance(0.5)];
+  },
   nextSqrtPriceFromInput: (r) => [price(r), any(r, "uint128"), any(r, "uint256"), r.chance(0.5)],
-  swapStep: (r) => { const a = price(r); return [a, near(r, a), any(r, "uint128"), r.chance(0.5) ? r.sized(140) : any(r, "uint256"), fee(r)]; },
-  curveBuy: (r) => { const c = curve(r); return [c.x, c.y, c.k, c.feeBps, r.chance(0.2) ? any(r, "uint256") : r.sized(100)]; },
+  swapStep: (r) => {
+    const a = price(r);
+    return [a, near(r, a), any(r, "uint128"), r.chance(0.5) ? r.sized(140) : any(r, "uint256"), fee(r)];
+  },
+  curveBuy: (r) => {
+    const c = curve(r);
+    return [c.x, c.y, c.k, c.feeBps, r.chance(0.2) ? any(r, "uint256") : r.sized(100)];
+  },
   curveSell: (r) => {
     const c = curve(r);
     const out = c.k / (c.x0 || 1n) - c.y;
@@ -77,7 +111,8 @@ const inputs = {
     return [c.x, c.y, c.k, c.feeBps, c.x0, amount < 0n ? 0n : amount];
   },
   vested: (r) => {
-    if (r.chance(0.2)) return [any(r, "uint256"), any(r, "uint64"), any(r, "uint64"), any(r, "uint64"), any(r, "uint64")];
+    if (r.chance(0.2))
+      return [any(r, "uint256"), any(r, "uint64"), any(r, "uint64"), any(r, "uint64"), any(r, "uint64")];
     const start = BigInt(r.int(1_500_000_000, 1_900_000_000));
     const duration = r.chance(0.05) ? 0n : r.sized(30);
     const cliff = start + r.below(duration + 1n);
@@ -101,8 +136,14 @@ const canonical = {
   "tickAtSqrtPrice(4295128739)": ["tickAtSqrtPrice", 4295128739n],
   "tickAtSqrtPrice(79228162514264337593543950336)": ["tickAtSqrtPrice", 79228162514264337593543950336n],
   "tickAtSqrtPrice(79228162514264337593543950335)": ["tickAtSqrtPrice", 79228162514264337593543950335n],
-  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970341)": ["tickAtSqrtPrice", 1461446703485210103287273052203988822378723970341n],
-  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970342)": ["tickAtSqrtPrice", 1461446703485210103287273052203988822378723970342n],
+  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970341)": [
+    "tickAtSqrtPrice",
+    1461446703485210103287273052203988822378723970341n,
+  ],
+  "tickAtSqrtPrice(1461446703485210103287273052203988822378723970342)": [
+    "tickAtSqrtPrice",
+    1461446703485210103287273052203988822378723970342n,
+  ],
   "mulDiv(M,M-1,M)": ["mulDiv", M, M - 1n, M],
   "mulDivUp(1,1,3)": ["mulDivUp", 1n, 1n, 3n],
   "mulDiv(M,2,1)": ["mulDiv", M, 2n, 1n],
@@ -122,7 +163,11 @@ const canonical = {
   "vested(1000,start 100,cliff 200,duration 1000,t 1099)": ["vested", 1000n, 100n, 200n, 1000n, 1099n],
   "vested(1000,start 100,cliff 200,duration 1000,t 1100)": ["vested", 1000n, 100n, 200n, 1000n, 1100n],
 };
-const labels = { swapStep: ["next", "amountIn", "amountOut", "fee"], curveBuy: ["x", "y", "fee", "out"], curveSell: ["x", "y", "fee", "out"] };
+const labels = {
+  swapStep: ["next", "amountIn", "amountOut", "fee"],
+  curveBuy: ["x", "y", "fee", "out"],
+  curveSell: ["x", "y", "fee", "out"],
+};
 
 /** Inputs, whether the engine accepts them, and its answer. */
 function row(call, values) {
@@ -141,7 +186,8 @@ function row(call, values) {
 function math() {
   const expected = JSON.parse(readFileSync(new URL("functions.json", vectors), "utf8"));
   const missing = expected.filter((v) => !canonical[v.call]).map((v) => v.call);
-  if (missing.length > 0 || expected.length !== Object.keys(canonical).length) throw new Error(`Not covered: ${missing}`);
+  if (missing.length > 0 || expected.length !== Object.keys(canonical).length)
+    throw new Error(`Not covered: ${missing}`);
   // Products just above a multiple of 2^256, where rounding up is what overflows.
   const rounding = [
     [535006138814359n, 432862656469423142931042426214547535783388063929571229938474969n, 2n],
@@ -190,7 +236,12 @@ const MAX_I128 = (1n << 127n) - 1n;
 /** A pool of random positions, and up to four sales one after another with the engine's answers. */
 function pool(seed, kind, spacings) {
   const r = random(seed + (kind === "v3" ? 200_000_000 : 300_000_000));
-  let [lpFee, spacing] = r.pick([[100, 1], [500, 10], [3000, 60], [10000, 200]]);
+  let [lpFee, spacing] = r.pick([
+    [100, 1],
+    [500, 10],
+    [3000, 60],
+    [10000, 200],
+  ]);
   if (r.chance(0.4)) {
     lpFee = r.pick([0, 1, 999_999, r.int(0, 999_999), r.int(0, 50_000)]);
     spacing = r.pick([1, 2, 7, 100, 2000, kind === "v3" ? 16383 : 32767, r.int(1, 1000)]);
@@ -222,7 +273,11 @@ function pool(seed, kind, spacings) {
     else if (at > b) at = b;
     let liquidity = r.sized(100, 10);
     // v4 keeps the amounts of every action in 128 bits.
-    while (kind === "v4" && (amount0Delta(at, b, liquidity, true) > MAX_I128 / 4n || amount1Delta(a, at, liquidity, true) > MAX_I128 / 4n)) liquidity >>= 8n;
+    while (
+      kind === "v4" &&
+      (amount0Delta(at, b, liquidity, true) > MAX_I128 / 4n || amount1Delta(a, at, liquidity, true) > MAX_I128 / 4n)
+    )
+      liquidity >>= 8n;
     if (liquidity === 0n) continue;
     positions.push([lower * spacing, upper * spacing, liquidity]);
     net.set(lower * spacing, (net.get(lower * spacing) ?? 0n) + liquidity);
@@ -240,7 +295,11 @@ function pool(seed, kind, spacings) {
   const native = kind === "v4" && r.chance(0.4);
   const counting = kind === "v4" && r.chance(0.25);
 
-  let state = { sqrtPrice: start, tick, liquidity: ticks.filter((t) => t.tick <= tick).reduce((sum, t) => sum + t.net, 0n) };
+  let state = {
+    sqrtPrice: start,
+    tick,
+    liquidity: ticks.filter((t) => t.tick <= tick).reduce((sum, t) => sum + t.net, 0n),
+  };
   const sales = [];
   for (let n = r.int(1, 4); n > 0; n--) {
     let down = r.chance(0.5);
@@ -267,8 +326,16 @@ function pool(seed, kind, spacings) {
     sales.push([down, amount, sale.used, sale.out, state.sqrtPrice, state.tick, state.liquidity]);
   }
   return [
-    lpFee, spacing, start, ...protocol, native, counting,
-    positions.length, ...positions.flat(), sales.length, ...sales.flat(),
+    lpFee,
+    spacing,
+    start,
+    ...protocol,
+    native,
+    counting,
+    positions.length,
+    ...positions.flat(),
+    sales.length,
+    ...sales.flat(),
   ];
 }
 
@@ -276,7 +343,11 @@ function pools() {
   for (const kind of ["v3", "v4"]) {
     const totals = { sales: 0, used: 0, drained: 0 };
     for (let part = 1; part <= PARTS; part++) {
-      const spacings = new Map([[500, 10], [3000, 60], [10000, 200]]);
+      const spacings = new Map([
+        [500, 10],
+        [3000, 60],
+        [10000, 200],
+      ]);
       const list = [];
       for (let seed = part; seed <= POOLS; seed += PARTS) list.push(pool(seed, kind, spacings));
       writeFileSync(new URL(`pools-${kind}-${part}.bin`, target), words([list.length, ...list.flat()]));
