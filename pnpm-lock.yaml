@@ -432,6 +432,9 @@ importers:
       '@kireal/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@kireal/indexer':
+        specifier: workspace:*
+        version: link:../indexer
       '@kireal/service-shared':
         specifier: workspace:*
         version: link:../_shared

@@ -8,13 +8,15 @@ export interface Request {
   readonly data?: Hex;
   readonly value?: bigint;
   readonly nonce?: number;
+  /** Without it the RPC estimates the gas, which also proves that the transaction works. */
+  readonly gas?: bigint;
 }
 
 /** Room for prices that move between the estimate and the block. On this chain, gas also pays for data on Ethereum. */
 const withRoom = (gas: bigint) => (gas * 13n) / 10n;
 
 /**
- * Sends one transaction and waits until it is in a block. The estimate runs the transaction first, so one that would
+ * Sends one transaction and waits until it is in a block. An estimate runs the transaction first, so one that would
  * fail is never sent and doesn't use up a nonce.
  */
 export async function send(client: PublicClient, wallet: Wallet, request: Request): Promise<TransactionReceipt> {
@@ -22,13 +24,16 @@ export async function send(client: PublicClient, wallet: Wallet, request: Reques
   const account = wallet.account;
   const nonce = request.nonce ?? (await client.getTransactionCount({ address: account.address, blockTag: "pending" }));
   const call = { account, to, value, ...(data === undefined ? {} : { data }) };
-  const [gas, fees] = await Promise.all([client.estimateGas(call), client.estimateFeesPerGas()]);
+  const [gas, fees] = await Promise.all([
+    request.gas ?? client.estimateGas(call).then(withRoom),
+    client.estimateFeesPerGas(),
+  ]);
   const hash = await wallet.sendTransaction({
     to,
     value,
     ...(data === undefined ? {} : { data }),
     nonce,
-    gas: withRoom(gas),
+    gas,
     maxFeePerGas: fees.maxFeePerGas * 2n,
     maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
   });

@@ -1,6 +1,9 @@
+import { acceptance } from "./commands/acceptance.ts";
 import { checkMainnetContracts } from "./commands/check-contracts.ts";
 import { contractsDeploy } from "./commands/contracts-deploy.ts";
 import { idle } from "./commands/idle.ts";
+import { indexRebuild } from "./commands/index-rebuild.ts";
+import { indexSample } from "./commands/index-sample.ts";
 import { infraDeploy } from "./commands/infra-deploy.ts";
 import { preflightRpc } from "./commands/preflight-rpc.ts";
 import { rehearsalFund } from "./commands/rehearsal-fund.ts";
@@ -14,8 +17,11 @@ const PUBLIC: Record<string, (args: readonly string[]) => Promise<boolean>> = {
 };
 /** Commands that belong to one environment. They need its variables, and only the `ops` service has those. */
 const COMMANDS: Record<string, Command> = {
+  acceptance,
   "contracts-deploy": contractsDeploy,
   idle,
+  "index-rebuild": indexRebuild,
+  "index-sample": indexSample,
   "infra-deploy": infraDeploy,
   "rehearsal-fund": rehearsalFund,
   "rehearsal-reset": rehearsalReset,

@@ -20,13 +20,13 @@ export function v4PoolStream(config: ChainConfig, reader: LogReader): Stream {
     query: { address: uniswap.poolManager, events: poolManagerAbi },
     firstBlock: poolManagerBlock,
     reader,
-    replace: (tx, range, logs) => replacePools(tx, range, toRows(logs, config)),
+    replace: (tx, range, logs) => replacePools(tx, range, poolRows(logs, config)),
   });
 }
 
 const lower = <T extends Address | Hex>(value: T) => value.toLowerCase() as T;
 
-function toRows(logs: Logs<typeof poolManagerAbi>, { uniswap }: ChainConfig): (typeof v4Pools.$inferInsert)[] {
+export function poolRows(logs: Logs<typeof poolManagerAbi>, { uniswap }: ChainConfig): (typeof v4Pools.$inferInsert)[] {
   return logs.flatMap(({ args, blockNumber }) => {
     const key = {
       currency0: lower(args.currency0),

@@ -1,16 +1,12 @@
-import { createRpc, LogReader } from "@kireal/chain";
+import { createRpc } from "@kireal/chain";
 import { connect, holdLock, LOCKS, waitForSchema } from "@kireal/db";
 import { chainVars, readChain } from "@kireal/service-shared/env";
 import { serveHealth } from "@kireal/service-shared/health";
 import { beat } from "@kireal/service-shared/heartbeat";
-import { sleep } from "@kireal/service-shared/shutdown";
 import { assertChain, start } from "@kireal/service-shared/start";
-import { anchorStream } from "./anchors.ts";
-import { blockTimes } from "./block-times.ts";
 import { pruneDaily } from "./jobs/prune.ts";
-import { lockStream } from "./locks.ts";
 import { follow, type StreamState } from "./stream.ts";
-import { v4PoolStream } from "./v4-pools.ts";
+import { allStreams } from "./streams.ts";
 
 await start("indexer", chainVars, async ({ env, log, life }) => {
   const { config, contracts } = readChain(env);
@@ -44,13 +40,7 @@ await start("indexer", chainVars, async ({ env, log, life }) => {
   life.onExit("lock", lock.release);
   log.info("indexing");
 
-  const times = blockTimes(client);
-  const reader = () => new LogReader(env.RPC_URLS_A, { sleep });
-  const streams = [
-    v4PoolStream(config, reader()),
-    lockStream(contracts.locks, config.poolManagerBlock, reader(), times),
-    anchorStream(contracts.reports, config.poolManagerBlock, reader(), times),
-  ];
+  const streams = allStreams(config, contracts, client, env.RPC_URLS_A);
   const logged = new Map<string, number>();
   const report = (name: string, state: StreamState) => {
     const minutePassed = Date.now() - (logged.get(name) ?? 0) > 60_000;
