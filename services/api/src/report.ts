@@ -147,7 +147,12 @@ export async function describeReport(row: Row): Promise<Described> {
         engine: { sold: String(size.sold), out: String(size.out), legs },
         quotes: size.quotes.map(({ hook, out }) => ({ pool: hook, out: String(out) })),
         best: { source: size.best.source, pool: size.best.index, out: String(size.best.out) },
-        check: worst(legs.map((leg) => leg.check)),
+        // If the engine sold nothing, the pools were asked whether they really pay nothing.
+        check: worst(
+          legs.length > 0
+            ? legs.map((leg) => leg.check)
+            : checks.filter((leg) => leg.bps === bps).map((leg) => leg.result),
+        ),
       };
     }),
     chainCheck: row.chainCheck,

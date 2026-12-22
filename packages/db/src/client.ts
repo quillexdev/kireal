@@ -38,7 +38,12 @@ export function connect(
   });
   // The pool itself only listens to connections that nobody uses. One that breaks in the middle of a transaction would
   // end the process.
-  pool.on("connect", (client) => client.on("error", onError));
+  let closing = false;
+  pool.on("connect", (client) => client.on("error", (error) => closing || onError(error)));
   pool.on("error", () => {});
-  return { db: drizzle(pool, { schema }), pool, close: () => pool.end() };
+  const close = () => {
+    closing = true;
+    return pool.end();
+  };
+  return { db: drizzle(pool, { schema }), pool, close };
 }

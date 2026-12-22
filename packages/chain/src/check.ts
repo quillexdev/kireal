@@ -25,7 +25,8 @@ export interface CheckResult {
 
 /**
  * Asks Uniswap's own quoters, at the block of the snapshot, what every part of every sale pays. They get the amount
- * that was sold, not the one that was asked for: the v4 quoter refuses what a pool can't absorb.
+ * that was sold, not the one that was asked for: the v4 quoter refuses what a pool can't absorb. If the engine found
+ * that no pool pays anything for a sale, they have to say the same about each pool.
  */
 export async function checkAgainstQuoter(
   c: PublicClient,
@@ -38,7 +39,9 @@ export async function checkAgainstQuoter(
     readonly budget?: RequestBudget;
   },
 ): Promise<CheckResult> {
-  const sales = data.sizes.flatMap(({ bps, legs }) => legs.map((leg) => ({ bps, ...leg })));
+  const sales = data.sizes.flatMap(({ bps, amount, legs }) =>
+    (legs.length > 0 ? legs : unpaid(snapshot.pools, amount)).map((leg) => ({ bps, ...leg })),
+  );
   // A pool that runs dry sells the same amount at several sizes. One answer is enough for all of them.
   const questions = new Map<string, Call<bigint>>();
   for (const { pool: index, sold } of sales) {
@@ -66,6 +69,14 @@ export async function checkAgainstQuoter(
   if (count("match") === legs.length) return { status: "match", legs };
   return { status: count("match") > 0 ? "partial" : "unavailable", legs };
 }
+
+/** What each of these pools takes of this amount without paying for it. */
+const unpaid = (pools: readonly PoolState[], amount: bigint) =>
+  pools.flatMap((state, pool) => {
+    const { used, out } = sell(state, amount);
+    if (out > 0n) throw new Error(`The report has no sale of ${amount}, but pool ${pool} pays for it`);
+    return used > 0n ? [{ pool, sold: used, out }] : [];
+  });
 
 function compare(
   answer: Answer<bigint> | undefined,

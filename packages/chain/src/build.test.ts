@@ -167,7 +167,7 @@ function choose(
   const quoted: { pool: HookedPool; out: bigint }[] = [];
   for (const { id, zeroForOne, hooked } of pools) {
     const pool = world.state(id, zeroForOne);
-    const { sqrtPrice, liquidity, ticks, fee } = pool;
+    const { sqrtPrice, fee } = pool;
     const skip = (reason: SkipReason) => skipped.push({ id, reason });
     if (sqrtPrice === 0n) continue;
     if (hooked) {
@@ -176,7 +176,7 @@ function choose(
       else quoted.push({ pool: found, out: largest(found.quotes.values()) });
     } else if (sqrtPrice === MIN_SQRT_PRICE) skip("EDGE_PRICE");
     else if (fee >= 1_000_000n) skip("FULL_FEE");
-    else if (liquidity === 0n && ticks.length === 0) skip("NO_LIQUIDITY");
+    else if (sell(pool, 1n).used === 0n) skip("NO_LIQUIDITY");
     else exact.push({ pool, out: sell(pool, sellable).out });
   }
   const best = <P extends { id: Address }>(list: { pool: P; out: bigint }[]): P[] => {
@@ -453,6 +453,30 @@ describe("the pools of a snapshot", () => {
     const second = await build({ budget });
     expect(second).toEqual(first);
     expect(parseSnapshot(first.bytes).pools).toEqual([world.state(real, false)]);
+  });
+
+  it("are left out if nobody buys there yet, whichever way the price is written", async () => {
+    // A launch: the tokens are for sale from this price on, and nobody has paid anything into the pool. For USDG the
+    // token is currency0, so the price is at the end of a range that Uniswap counts as active.
+    for (const { quote, other, tick, range, further } of [
+      { quote: "ETH", other: weth, tick: TICK, range: [-6_000, 0], further: [3_000, 6_000] },
+      { quote: "USDG", other: usdg, tick: -300_000, range: [0, 6_000], further: [-6_000, -3_000] },
+    ] as const) {
+      const at = ([lower, upper]: readonly [number, number]) => ({ lower: tick + lower, upper: tick + upper });
+      const launch = { spacing: 60, sqrtPrice: sqrtPriceAtTick(tick), positions: [{ ...at(range), liquidity: 10n ** 24n }] };
+      const { world, build } = setup();
+      const id = world.addV3(TOKEN, other, 3000, launch);
+      expect(world.state(id, quote === "USDG").liquidity > 0n).toBe(quote === "USDG");
+      expect(await errorOf(build({ quote }))).toEqual({ code: "NO_POOLS", quote, v2Pair: null, refused: 0 });
+
+      // With a buyer further on, the price only has to get there.
+      const positions = [...launch.positions, { ...at(further), liquidity: 10n ** 20n }];
+      const second = setup();
+      const kept = second.world.addV3(TOKEN, other, 3000, { ...launch, positions });
+      const { bytes, meta } = await second.build({ quote });
+      expect(parseSnapshot(bytes).pools).toEqual([second.world.state(kept, quote === "USDG")]);
+      expect(meta.skipped).toEqual([]);
+    }
   });
 
   it("are left out for one of six reasons, and each one is said", async () => {

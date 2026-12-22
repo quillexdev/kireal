@@ -40,7 +40,9 @@ function usable(pools: readonly OpenPool[], looks: readonly (Look | null)[], ski
       return [];
     }
     const { state, end } = seen;
-    if (end === null && state.liquidity === 0n && state.ticks.length === 0) {
+    const empty = state.liquidity === 0n && state.ticks.length === 0;
+    // A price at the very end of a range still has the liquidity of that range, but no buyer.
+    if (end === null && (empty || sell(state, 1n).used === 0n)) {
       skip(pool.id, "NO_LIQUIDITY");
       return [];
     }

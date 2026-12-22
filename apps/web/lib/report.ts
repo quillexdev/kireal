@@ -79,15 +79,20 @@ export interface CheckView {
   readonly tone: "ok" | "warn" | "danger" | "muted";
   readonly text: string;
 }
+/** One answer of Uniswap's quoter for each part of each sale, or for a whole sale that no pool pays for. */
+const checksOf = ({ sizes }: Report) =>
+  sizes.flatMap(({ engine, check }) =>
+    engine.legs.length > 0 ? engine.legs.map((leg) => leg.check) : check === null ? [] : [check],
+  );
 /** What Uniswap's quoter said about a report. */
 export function checkOf(report: Report): CheckView {
-  const legs = report.sizes.flatMap(({ engine }) => engine.legs);
-  const answered = legs.filter(({ check }) => check !== "unavailable").length;
+  const checks = checksOf(report);
+  const answered = checks.filter((check) => check !== "unavailable").length;
   switch (report.chainCheck) {
     case "match":
       return { tone: "ok", text: "Matches Uniswap's quoter" };
     case "partial":
-      return { tone: "warn", text: `Matches where the quoter could answer (${answered} of ${legs.length})` };
+      return { tone: "warn", text: `Matches where the quoter could answer (${answered} of ${checks.length})` };
     case "differs":
       return {
         tone: "danger",

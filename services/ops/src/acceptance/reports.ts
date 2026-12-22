@@ -156,7 +156,7 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
     await Promise.all(
       report.sizes.map(async ({ bps, amount, engine, check }) => {
         equal(amount, String((BigInt(report.sellable) * BigInt(bps)) / 10_000n), `amount at ${bps} bps`);
-        equal(check, engine.legs.length > 0 ? "match" : null, `check at ${bps} bps`);
+        equal(check, pools.length > 0 ? "match" : null, `check at ${bps} bps`);
         let [sold, out] = [0n, 0n];
         for (const leg of engine.legs) {
           const pool = known[leg.pool];
@@ -560,7 +560,15 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
         const lonely = market.token({ supply: SUPPLY });
         const stuck = market.token({ supply: SUPPLY });
         market.v3({ token: stuck, quoteToken: weth, ...MIDDLE, positions: WIDE });
+        // All of these are for sale from the pool's price on, and nobody has bought any yet.
+        const launched = market.token({ supply: SUPPLY, side: ["before", weth] });
+        const launch = { token: launched, quoteToken: weth, positions: [{ from: -6_000, to: 0, tokens: SUPPLY / 2n }] };
+        const launches = [market.v3({ ...launch, ...LOW }), market.v4({ ...launch, ...LOW })];
         await market.build();
+        for (const pool of launches) {
+          const { sold, out } = await trySwap(market, pool, SUPPLY / 100n, await client.getBlockNumber());
+          equal([sold, out], [0n, 0n], `a sale to the new pool ${pool.id}`);
+        }
         const left = await balanceOf(client, stuck, wallet.account.address);
         await approve(client, wallet, stuck, contracts.locks, left);
         const now = await clock.now();
@@ -579,6 +587,7 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
           odd: await refusal(odd),
           lonely: await refusal(lonely),
           stuck: await refusal(stuck),
+          launched: await refusal(launched),
           nonsense: await refusal("0x1234"),
           weth: await refusal(weth),
         };
@@ -590,6 +599,7 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
             odd: "BAD_DECIMALS",
             lonely: "NO_POOLS",
             stuck: "NOTHING_SELLABLE",
+            launched: "NO_POOLS",
             nonsense: "BAD_REQUEST",
             weth: "NO_POOLS",
           },

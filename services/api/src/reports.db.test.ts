@@ -1,7 +1,7 @@
-import { gunzipSync, inflateSync } from "node:zlib";
+import { gunzipSync, gzipSync, inflateSync } from "node:zlib";
 import { anchors, reports } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
-import { type Address, type Hex, keccak256 } from "@kireal/engine";
+import { type Address, computeReport, type Hex, keccak256, SIZES } from "@kireal/engine";
 import type { ReportMeta, StoredLeg } from "@kireal/service-shared/report";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
@@ -206,6 +206,26 @@ describe("a report", () => {
     ]);
     // The engine computed nothing in S4, so there was nothing to check.
     expect((await one(HASHES.S4)).sizes.map(({ check }) => check)).toEqual(Array(8).fill(null));
+  });
+
+  it("shows what Uniswap's quoter said about pools that pay nothing", async () => {
+    // S1 without anybody who buys: its pool still has a price, but no liquidity behind it.
+    const text = new TextDecoder().decode(vector("S1.snapshot"));
+    const bought = ",1000000000000000000000,10000,200,1\ni,-887200,1000000000000000000000\nend,2\n";
+    expect(text).toContain(bought);
+    const snapshot = new TextEncoder().encode(text.replace(bought, ",0,10000,200,0\nend,1\n"));
+    const { hash: reportHash, result } = computeReport(snapshot);
+    await database.db.insert(reports).values(
+      vectorRow("S1", {
+        hash: reportHash,
+        snapshotGzip: gzipSync(snapshot),
+        resultGzip: gzipSync(result),
+        checks: [...SIZES.map((bps) => leg(bps, 0, "match")).slice(0, 7), leg(10_000, 0, "differs")],
+      }),
+    );
+    const { sizes } = await one(reportHash);
+    expect(sizes.map(({ engine }) => engine)).toEqual(Array(8).fill({ sold: "0", out: "0", legs: [] }));
+    expect(sizes.map(({ check }) => check)).toEqual([...Array(7).fill("match"), "differs"]);
   });
 
   it("has its oldest anchors, the first one first, and counts all of them", async () => {

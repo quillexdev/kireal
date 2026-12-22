@@ -261,6 +261,31 @@ describe("the check of a report", () => {
     await expect(check()).rejects.toThrow();
   });
 
+  it("also asks about pools that take the tokens and pay nothing", async () => {
+    // A price like any other, and so little behind it that not even one unit comes out.
+    const dust = (world: FakeUniswap, v4: V4Pool[]) => {
+      world.addV3(TOKEN, weth, 3000, market(3n));
+      v4.push(v4Of(world, market(2n, { reach: 600 })));
+    };
+    const { world, snapshot, data, check, asked } = await setup(dust);
+    expect(data.face).toBeGreaterThan(10n ** 20n);
+    expect(legsOf(data)).toEqual([]);
+    const { status, legs } = await check();
+    expect(status).toBe("match");
+    const pays = { result: "match", quoted: 0n, reason: null };
+    expect(legs).toEqual(data.sizes.flatMap(({ bps }) => [0, 1].map((pool) => ({ bps, pool, ...pays }))));
+    // Both run dry at once, so there is one question about each.
+    expect(asked).toHaveLength(2);
+
+    world.quotes.set(snapshot.pools[1]?.id as Hex, () => 1n);
+    const other = await check();
+    expect(other.status).toBe("differs");
+    expect(other.legs[1]).toEqual({ bps: 10, pool: 1, result: "differs", quoted: 1n, reason: null });
+    // A report without sales belongs only to a snapshot in which nothing pays.
+    const rich = { ...snapshot, pools: snapshot.pools.map((pool) => ({ ...pool, liquidity: 10n ** 24n })) };
+    await expect(check({}, undefined, rich)).rejects.toThrow(/pool 0 pays for it$/);
+  });
+
   it("isn't needed when the engine priced nothing, because every quote is already Uniswap's own", async () => {
     const { world, data, check } = await setup((world, v4) => {
       const hooks = `0x${"c0".repeat(18)}0080` as const;

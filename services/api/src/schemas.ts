@@ -97,7 +97,10 @@ export const reportSchema = z
         }),
         quotes: z.array(z.object({ pool: z.int(), out: amount })),
         best: z.object({ source: z.enum(["engine", "hook", "none"]), pool: z.int().nullable(), out: amount }),
-        check: legCheck.nullable().openapi({ description: "Null if the engine sold nothing at this size" }),
+        check: legCheck.nullable().openapi({
+          description:
+            "The worst check of its legs. Without legs, whether Uniswap's quoter agrees that no pool pays anything. Null if every pool has a hook.",
+        }),
       }),
     ),
     chainCheck,
