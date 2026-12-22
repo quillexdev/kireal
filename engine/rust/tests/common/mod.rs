@@ -1,4 +1,5 @@
 //! Random numbers that repeat with the same seed.
+#![allow(dead_code)] // Each test file uses its own part of this.
 use kireal_engine::u256::U256;
 
 pub struct Random(u64);
@@ -21,10 +22,10 @@ impl Random {
     pub fn sized(&mut self, bits: u32) -> U256 {
         let count = self.below(bits as u64 + 1) as u32;
         let mut limbs = [0; 4];
-        for i in 0..4 {
+        for (i, limb) in limbs.iter_mut().enumerate() {
             let from = 64 * i as u32;
             if count > from {
-                limbs[i] = self.word() >> (64 - (count - from).min(64));
+                *limb = self.word() >> (64 - (count - from).min(64));
             }
         }
         U256 { limbs }
@@ -33,9 +34,10 @@ impl Random {
     pub fn edges(&mut self) -> U256 {
         const EDGES: [u64; 7] = [0, 1, 2, (1 << 63) - 1, 1 << 63, u64::MAX - 1, u64::MAX];
         let mut limbs = [0; 4];
-        for i in 0..=self.below(4) as usize {
+        let used = self.below(4) as usize + 1;
+        for limb in limbs.iter_mut().take(used) {
             let n = self.below(8) as usize;
-            limbs[i] = if n < 7 { EDGES[n] } else { self.word() };
+            *limb = if n < EDGES.len() { EDGES[n] } else { self.word() };
         }
         U256 { limbs }
     }

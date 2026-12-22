@@ -12,28 +12,32 @@ const SECONDS = 3;
 const MEBIBYTES = 512;
 const binary = process.argv[2];
 
-/** Ticks from one end of the price range to the other. The supply is larger than what all pools can absorb. */
+/**
+ * Every pool starts at a high price, seen from the token being sold, and has ticks down to the end of the range. Even
+ * the smallest size is more than all of them can absorb. A higher start or more supply would overflow the face value.
+ */
 function heaviest() {
   const r = random(500_000_000);
   const rows = [];
+  const step = 69;
   for (let n = 0; n < MAX_POOLS; n++) {
     const down = n % 2 === 0;
     const kind = n < MAX_POOLS / 2 ? "v3" : "v4";
-    const tick = down ? 887_270 : -887_270;
-    const step = Math.floor(1_774_500 / MAX_TICKS);
+    const tick = down ? 500_000 : -500_000;
     const id = `0x${String(n + 1).padStart(kind === "v3" ? 40 : 64, "0")}`;
     rows.push(
       `p,${kind},${id},${down ? 1 : 0},${sqrtPriceAtTick(tick) + 1n},${tick},${1n << 100n},3000,1,${MAX_TICKS}`,
     );
+    const lowest = down ? -885_000 : 885_000 - (MAX_TICKS - 1) * step;
     for (let i = 0; i < MAX_TICKS; i++) {
-      // Each pair of ticks takes away what the pair before it added.
+      // One of each pair of ticks takes away what the other one added.
       const net = (1n << 90n) + r.bits(20);
-      rows.push(`i,${-887_265 + i * step},${i % 2 === 0 ? net : -net}`);
+      rows.push(`i,${lowest + i * step},${i % 2 === 0 ? net : -net}`);
     }
   }
-  const zeros = "0".repeat(40);
   const head = ["kireal-snapshot,1", "chain,4663", "block,1,1700000000", `token,0x${"1".repeat(40)},18`];
-  return `${[...head, `quote,0x${zeros},18`, `supply,${1n << 200n}`, ...rows, `end,${rows.length}`].join("\n")}\n`;
+  const quote = `quote,0x${"0".repeat(40)},18`;
+  return `${[...head, quote, `supply,${1n << 180n}`, ...rows, `end,${rows.length}`].join("\n")}\n`;
 }
 
 const folder = mkdtempSync(join(tmpdir(), "heaviest-"));
