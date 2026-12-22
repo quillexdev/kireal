@@ -38,13 +38,13 @@ afterEach(() => vi.unstubAllEnvs());
 
 /** The program from the release, with a copy that stays on this computer. Whatever has another hash isn't used. */
 async function releasedEngine(): Promise<string> {
-  const { url, sha256 } = release.engine;
+  const { sha256 } = release.engine;
   const kept = join(tmpdir(), `kireal_engine-${sha256}`);
   for (const path of [kept, "/work/engine/kireal_engine"]) {
     if (existsSync(path) && (await sha256Of(path)) === sha256) return path;
   }
   const fresh = join(folder, "kireal_engine");
-  execFileSync(process.execPath, [here("../fetch-engine.mjs"), url, sha256, fresh]);
+  execFileSync(process.execPath, [here("../fetch-engine.mjs"), here("../../../engine/release.json"), fresh]);
   renameSync(fresh, kept);
   return kept;
 }
