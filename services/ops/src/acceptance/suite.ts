@@ -12,7 +12,7 @@ export interface CaseResult {
 
 /** The cases of one suite in docs/12. A failure doesn't stop the others, so one run shows everything that is wrong. */
 export class Suite {
-  readonly results: CaseResult[] = [];
+  private readonly done: CaseResult[] = [];
   constructor(
     readonly name: string,
     private readonly log: Log,
@@ -25,7 +25,7 @@ export class Suite {
     const started = performance.now();
     const done = (passed: boolean, detail: string) => {
       const result = { id, title, passed, detail: detail.slice(0, 1_000), ms: Math.round(performance.now() - started) };
-      this.results.push(result);
+      this.done.push(result);
       this.log[passed ? "info" : "error"]({ suite: this.name, ...result }, passed ? "case passed" : "case failed");
     };
     try {
@@ -36,6 +36,10 @@ export class Suite {
     }
   }
 
+  /** In the order of their IDs. Cases may run at the same time. */
+  get results(): readonly CaseResult[] {
+    return this.done.toSorted((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
+  }
   get passed(): boolean {
     return this.results.length > 0 && this.results.every((result) => result.passed);
   }

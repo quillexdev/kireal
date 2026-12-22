@@ -1,10 +1,12 @@
 import { locksSuite } from "../acceptance/locks.ts";
+import { reportsSuite } from "../acceptance/reports.ts";
 import { Suite } from "../acceptance/suite.ts";
 import type { Command, OpsContext } from "../context.ts";
 
 /** The suites of docs/12 that run against a deployed environment. */
 const SUITES: Readonly<Record<string, (suite: Suite, context: OpsContext) => Promise<void>>> = {
   locks: locksSuite,
+  reports: reportsSuite,
 };
 
 /** acceptance <suite...>: runs suites one after another. All of them run, even if one fails. */

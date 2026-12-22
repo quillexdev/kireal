@@ -9,6 +9,7 @@
     "build": "node ../../scripts/bundle.mjs src/main.ts dist/main.js"
   },
   "dependencies": {
+    "@kireal/api": "workspace:*",
     "@kireal/chain": "workspace:*",
     "@kireal/db": "workspace:*",
     "@kireal/engine": "workspace:*",

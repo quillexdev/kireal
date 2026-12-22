@@ -15,6 +15,8 @@ export const opsVars = {
   ...secondSourceVars,
   ...walletVars,
   PUBLIC_API_URL: variable.url,
+  /** Signs requests to the API, so that it knows them. */
+  INTERNAL_HMAC_SECRET: z.string().min(32),
   WEB_URL: variable.url,
   EXPLORER_URL: variable.url.optional(),
   EXPLORER_API_URL: variable.url.optional(),
