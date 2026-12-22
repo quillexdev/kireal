@@ -118,8 +118,9 @@ export class LogReader {
       try {
         const { address, events, args } = query;
         const wanted = args ? { event: events[0], args } : { events };
-        const blocks = { fromBlock: from, toBlock: last, strict: true };
-        const logs = (await endpoint.client.getLogs({ address, ...wanted, ...blocks } as GetLogsParameters)) as Logs<E>;
+        // viem's types can't express that either form is possible.
+        const parameters = { address, ...wanted, fromBlock: from, toBlock: last, strict: true } as unknown;
+        const logs = (await endpoint.client.getLogs(parameters as GetLogsParameters)) as unknown as Logs<E>;
         const light = this.now() - started < LIGHT_MS && logs.length < LIGHT_LOGS;
         this.succeeded(endpoint, last - from + 1n, light);
         return { logs, to: last };

@@ -9,7 +9,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 const argv = process.argv.slice(2);
 let at = "",
@@ -53,8 +53,9 @@ if (!query) {
 for (const [i, text] of pass.entries()) {
   if (!text?.startsWith("@")) continue;
   const [name, ...rest] = text.slice(1).split(" ");
-  const script = Buffer.from(readFileSync(name, "utf8").replaceAll("\r\n", "\n")).toString("base64");
-  pass[i] = `F=$(mktemp); echo ${script} | base64 -d > $F; bash $F ${rest.join(" ")}; C=$?; rm $F; exit $C`;
+  // Compressed, because Windows only allows about 8,000 characters in a command.
+  const script = gzipSync(readFileSync(name, "utf8").replaceAll("\r\n", "\n"), { level: 9 }).toString("base64");
+  pass[i] = `F=$(mktemp); echo ${script} | base64 -d | gunzip > $F; bash $F ${rest.join(" ")}; C=$?; rm $F; exit $C`;
 }
 const payload = Buffer.from(JSON.stringify(pass)).toString("base64url");
 const args = [
