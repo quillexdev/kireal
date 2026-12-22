@@ -1,5 +1,6 @@
 // Runs checks on the workbench from this computer. Nothing runs here except the SSH connection.
 //   node scripts/wb.mjs "<command>" ["<command>" ...]       on HEAD, all at the same time
+//   node scripts/wb.mjs @<script.sh> ...                    runs a script from this computer; "@file args" passes them
 //   node scripts/wb.mjs --at <ref> "<command>" ...
 //   node scripts/wb.mjs --detach "<command>" ...            prints JOB:<id>
 //   node scripts/wb.mjs status <job> | log <job> [lines] [n] | list | stop <job>
@@ -49,6 +50,12 @@ if (!query) {
   const i = pass.findIndex((x, n) => !x.startsWith("--") && pass[n - 1] !== "--timeout");
   pass.splice(i, 0, head);
 }
+for (const [i, text] of pass.entries()) {
+  if (!text?.startsWith("@")) continue;
+  const [name, ...rest] = text.slice(1).split(" ");
+  const script = Buffer.from(readFileSync(name, "utf8").replaceAll("\r\n", "\n")).toString("base64");
+  pass[i] = `F=$(mktemp); echo ${script} | base64 -d > $F; bash $F ${rest.join(" ")}; C=$?; rm $F; exit $C`;
+}
 const payload = Buffer.from(JSON.stringify(pass)).toString("base64url");
 const args = [
   "ssh",
@@ -77,7 +84,7 @@ child.on("close", () => {
       if (difference.length > 0) execFileSync("git", ["apply", "--whitespace=nowarn", "-"], { input: difference });
       text = text.replace(patch[0], difference.length > 0 ? "Applied the difference here." : "Nothing to change.");
     }
-    const all = text.split("\n");
+    const all = text.split("\n").map((line) => (line.length > 400 ? `${line.slice(0, 400)}...` : line));
     const code = /^EXIT:(\d+)$/.exec(all.at(-1) ?? "");
     if (all.length > lines) console.log(`... ${all.length - lines} earlier lines in ${file}`);
     console.log(all.slice(-lines).join("\n"));

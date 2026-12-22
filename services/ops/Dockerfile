@@ -23,6 +23,7 @@ COPY services/_shared/package.json services/_shared/
 COPY services/ops/package.json services/ops/
 COPY contracts/package.json contracts/
 RUN pnpm install --frozen-lockfile --filter kireal --filter "@kireal/ops..." --filter @kireal/contracts
+COPY tsconfig.base.json ./
 COPY scripts/bundle.mjs scripts/
 COPY engine/vectors engine/vectors
 COPY packages packages
