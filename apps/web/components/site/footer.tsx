@@ -12,7 +12,8 @@ const PAGES = [
   ["Security", "/security"],
   ["Status", "/status"],
   ["Verify", "/verify"],
-  ["API", "/docs/api"],
+  // Routes with a variable part have no type of their own here.
+  ["API", "/docs/api" as Route],
 ] as const satisfies readonly (readonly [string, Route])[];
 const LEGAL = [
   ["Terms", "/terms"],

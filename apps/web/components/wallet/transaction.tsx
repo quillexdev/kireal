@@ -37,7 +37,7 @@ export function useTransaction() {
       setState({ at: "simulating" });
       const { address: account } = getConnection(config);
       const client = getPublicClient(config, { chainId: chain.id });
-      if (!account) throw new Refused("Connect a wallet to continue.");
+      if (!account || !client) throw new Refused("Connect a wallet to continue.");
       const { request } = await client.simulateContract({ ...call, account });
       const [gas, price, balance] = await Promise.all([
         client.estimateContractGas({ ...call, account }),

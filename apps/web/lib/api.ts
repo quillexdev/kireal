@@ -1,5 +1,6 @@
 import type { Job, Lock, LockDetail, Report, ReportItem, Status, Token, TokenRef } from "@kireal/api/schemas";
-import { type Address, type ApiCode, type Hex, isApiCode } from "@kireal/engine/errors";
+import { type ApiCode, isApiCode } from "@kireal/engine/errors";
+import type { Address, Hex } from "@kireal/engine/types";
 import { ApiError } from "./errors";
 import { site } from "./site";
 
