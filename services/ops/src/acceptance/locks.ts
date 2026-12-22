@@ -1,24 +1,30 @@
-import { chainCursors, locks as lockTable } from "@kireal/db";
+import { lockDetail, type Report, tokenSchema } from "@kireal/api/schemas";
+import { erc20Abi } from "@kireal/chain";
+import { chainCursors } from "@kireal/db";
 import { type Address, vested } from "@kireal/engine";
 import { locksAbi, reportsAbi } from "@kireal/engine/abi";
 import { sleep } from "@kireal/service-shared/shutdown";
-import { asc, eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { bytesToHex, parseEther, type TransactionReceipt, zeroAddress } from "viem";
 import type { OpsContext } from "../context.ts";
+import { Api } from "../lib/api.ts";
 import { refusalOf, write } from "../lib/calls.ts";
 import { chainClock } from "../lib/clock.ts";
 import { costOf, topUp } from "../lib/funding.ts";
 import { infraAddress } from "../lib/infra.ts";
 import { createLocks, readLock, releaseLock, type Schedule } from "../lib/locks.ts";
+import { Market } from "../lib/market.ts";
 import { approve, balanceOf, mint } from "../lib/test-tokens.ts";
 import type { Wallet } from "../lib/wallets.ts";
 import { ensure, equal, type Suite } from "./suite.ts";
 
 const HOUR = 3_600n;
 const DAY = 24n * HOUR;
+/** What the pool of L7 holds: 0.00001 ETH. */
+const POOL = 10n ** 13n;
 const addressOf = (wallet: Wallet) => wallet.account.address.toLowerCase() as Address;
 
-/** docs/12 section 3: L1 to L5 and L8. Every number is compared with the engine, down to the smallest unit. */
+/** docs/12 section 3. Every number is compared with the engine, down to the smallest unit. L6 needs a browser. */
 export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
   const { client, contracts, database, life, wallets } = context;
   const { locks, reports } = contracts;
@@ -27,9 +33,10 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
   const infra = addressOf(wallets.testInfra);
   const plain = infraAddress(infra, "plainToken");
   const clock = await chainClock(context);
+  const api = new Api(context);
 
   const gasPrice = await client.getGasPrice();
-  await topUp(context, creator, costOf(40_000_000n, gasPrice));
+  await topUp(context, creator, costOf(60_000_000n, gasPrice) + 2n * POOL);
   for (const wallet of [alice, bob, stranger]) await topUp(context, wallet, costOf(2_000_000n, gasPrice));
 
   /** Gives the creator tokens that KirealLocks may take. */
@@ -44,7 +51,7 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
   const refusedRelease = (id: bigint, from = stranger) =>
     refusalOf(client, from, { address: locks, abi: locksAbi, functionName: "release", args: [id] });
 
-  /** Waits until the indexer has read a block, then returns its rows for these locks. */
+  /** Waits until the indexer has read a block, then asks the API about these locks. */
   const indexed = async ({ blockNumber }: TransactionReceipt, ids: readonly bigint[]) => {
     const deadline = Date.now() + 60_000;
     for (;;) {
@@ -53,11 +60,7 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
       ensure(Date.now() < deadline, `The indexer didn't reach block ${blockNumber} within a minute`);
       await sleep(500, life.signal);
     }
-    return database.db
-      .select()
-      .from(lockTable)
-      .where(inArray(lockTable.id, [...ids]))
-      .orderBy(asc(lockTable.id));
+    return Promise.all(ids.map((id) => api.get(`/v1/locks/${id}`, lockDetail)));
   };
   const now = await clock.now();
   const schedule = (values: Partial<Schedule>): Schedule => ({
@@ -93,8 +96,14 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
       equal(ids.length, count, "events");
       equal(await balanceOf(client, token, locks), balance + sum, "tokens in KirealLocks");
       equal(await lockedOf(token), owed + sum, "lockedOf");
-      const rows = await indexed(receipt, ids);
-      equal(rows.length, count, "rows of the indexer");
+      const shown = await indexed(receipt, ids);
+      const { timestamp } = await client.getBlock({ blockNumber: receipt.blockNumber });
+      const about = { address: token, abi: erc20Abi } as const;
+      const [symbol, name, decimals] = await Promise.all([
+        client.readContract({ ...about, functionName: "symbol" }),
+        client.readContract({ ...about, functionName: "name" }),
+        client.readContract({ ...about, functionName: "decimals" }),
+      ]);
       for (const [i, { amount, start, cliff, ...rest }] of schedules.entries()) {
         const { released, total, ...onChain } = await readLock(client, locks, ids[i] as bigint);
         const wanted = { token, creator: addressOf(creator), start, cliff, ...rest };
@@ -102,26 +111,40 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
         for (const [key, value] of Object.entries(lower)) Object.assign(onChain, { [key]: value.toLowerCase() });
         equal({ ...onChain }, wanted, `lock ${ids[i]} on the chain`);
         equal([total, released], [amount, 0n], `amounts of lock ${ids[i]}`);
-        const row = rows[i];
+        const { asOf, ...lock } = shown[i] as (typeof shown)[number];
+        const { beneficiary, duration, transferable } = rest;
+        const [created, now] = [Number(timestamp), BigInt(asOf)];
+        ensure(now >= timestamp, "The API answers with a time before the lock");
         equal(
-          row && { ...row, createdAt: null },
+          lock,
           {
-            id: ids[i] as bigint,
-            token,
+            id: String(ids[i]),
+            token: { address: token, symbol, name, decimals },
             creator: wanted.creator,
-            beneficiary: rest.beneficiary,
+            beneficiary,
             pendingBeneficiary: null,
-            total: amount,
-            released: 0n,
-            startAt: Number(start),
-            cliffAt: Number(cliff),
-            duration: Number(rest.duration),
-            transferable: rest.transferable,
+            total: String(amount),
+            released: "0",
+            vested: String(vested(amount, start, cliff, duration, now)),
+            start: Number(start),
+            cliff: Number(cliff),
+            duration: Number(duration),
+            end: Number(start + duration),
+            transferable,
+            createdAt: created,
             createdTx: receipt.transactionHash,
-            createdBlock: receipt.blockNumber,
-            createdAt: null as never,
+            events: [
+              {
+                kind: "created",
+                account: beneficiary,
+                amount: String(amount),
+                tx: receipt.transactionHash,
+                at: created,
+              },
+            ],
+            eventCount: 1,
           },
-          `row of lock ${ids[i]}`,
+          `lock ${ids[i]} in the API`,
         );
       }
       gas.push(`${count}: ${receipt.gasUsed} gas`);
@@ -182,8 +205,17 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
     equal(last.paid, total, "everything at the end");
     ({ paid } = await release(middle, schedules[0], paid));
     equal(paid, total, "everything from the lock that was released in the middle");
-    const rows = await indexed(last.receipt, [waiting]);
-    equal(rows[0]?.released, total, "released according to the indexer");
+    const [shown] = await indexed(last.receipt, [waiting]);
+    equal([shown?.released, shown?.vested], [String(total), String(total)], "released according to the API");
+    equal(
+      shown?.events.map(({ kind, amount }) => [kind, amount]),
+      [
+        ["released", String(total - atCliff.paid)],
+        ["released", String(atCliff.paid)],
+        ["created", String(total)],
+      ],
+      "the history in the API",
+    );
     return seen.join(", ");
   });
 
@@ -229,17 +261,30 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
     equal(await refusalOf(client, bob, accept(movable)), "NotBeneficiary", "accepting without an offer");
     const offered = await write(client, alice, offer(movable, addressOf(bob)));
     equal((await pendingOf(movable)).toLowerCase(), addressOf(bob), "who the lock is offered to");
-    equal((await indexed(offered, [movable]))[0]?.pendingBeneficiary, addressOf(bob), "the offer in the indexer");
+    equal((await indexed(offered, [movable]))[0]?.pendingBeneficiary, addressOf(bob), "the offer in the API");
     equal(await refusalOf(client, stranger, accept(movable)), "NotBeneficiary", "somebody else accepts");
     const withdrawn = await write(client, alice, offer(movable, zeroAddress));
-    equal((await indexed(withdrawn, [movable]))[0]?.pendingBeneficiary, null, "the withdrawn offer in the indexer");
+    equal((await indexed(withdrawn, [movable]))[0]?.pendingBeneficiary, null, "the withdrawn offer in the API");
     equal(await refusalOf(client, bob, accept(movable)), "NotBeneficiary", "accepting a withdrawn offer");
     await write(client, alice, offer(movable, addressOf(bob)));
     const accepted = await write(client, bob, accept(movable));
-    const [row] = await indexed(accepted, [movable]);
-    equal([row?.beneficiary, row?.pendingBeneficiary], [addressOf(bob), null], "the new beneficiary in the indexer");
+    const [moved] = await indexed(accepted, [movable]);
+    equal([moved?.beneficiary, moved?.pendingBeneficiary], [addressOf(bob), null], "the new beneficiary in the API");
     const paid = await releaseLock(client, stranger, locks, movable);
     equal([paid.beneficiary, paid.amount], [addressOf(bob), amount], "who the release paid");
+    const [after] = await indexed(paid.receipt, [movable]);
+    equal(
+      after?.events.map(({ kind, account }) => [kind, account]),
+      [
+        ["released", addressOf(bob)],
+        ["transferred", addressOf(bob)],
+        ["offered", addressOf(bob)],
+        ["offered", zeroAddress],
+        ["offered", addressOf(bob)],
+        ["created", addressOf(alice)],
+      ],
+      "the history in the API",
+    );
     return "offered, withdrawn, offered again, accepted and paid to the new beneficiary";
   });
 
@@ -254,6 +299,80 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
     equal(refusal, "UnsupportedToken", "creating a lock");
     equal(await balances(), before, "balances");
     return "UnsupportedToken";
+  });
+
+  await t.test("L7", "locked tokens leave the report, and the next 90 days show when they come back", async () => {
+    const market = new Market(context, creator);
+    const supply = parseEther("1000000");
+    const token = market.token({ supply });
+    market.wrap(2n * POOL);
+    const position = { from: -6_000, to: 120_000, quote: POOL };
+    market.v3({ token, quoteToken: market.infra.weth, fee: 3_000, spacing: 60, positions: [position] });
+    await market.build();
+    const before = await api.report(token, "ETH");
+
+    const schedules = [
+      // Has its cliff in five days, and ends in thirty.
+      schedule({ amount: supply / 2n, start: now - 10n * DAY, cliff: now + 5n * DAY, duration: 40n * DAY }),
+      // Pays something every day, and ends after the 90 days.
+      schedule({ amount: supply / 5n + 1n, start: now, cliff: now, duration: 200n * DAY }),
+      // Has ended. Nobody has released it, but its tokens can be sold at any time.
+      schedule({ amount: supply / 10n, start: now - 3n * DAY, cliff: now - 3n * DAY, duration: DAY }),
+    ];
+    const sum = (values: readonly bigint[]) => values.reduce((total, value) => total + value, 0n);
+    const total = sum(schedules.map(({ amount }) => amount));
+    const vestedBy = (time: bigint) => sum(schedules.map((s) => vested(s.amount, s.start, s.cliff, s.duration, time)));
+    await approve(client, creator, token, locks, total);
+    const { ids, receipt } = await createLocks(client, creator, locks, token, schedules);
+    await indexed(receipt, ids);
+
+    // A report that is seconds old is given out again. So this asks until there is one from after the locks.
+    let after: Report;
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      after = await api.report(token, "ETH");
+      if (BigInt(after.blockNumber) >= receipt.blockNumber) break;
+      ensure(Date.now() < deadline, "There was no report from after the locks within 90 seconds");
+      await sleep(3_000, life.signal);
+    }
+    const { timestamp } = await client.getBlock({ blockNumber: BigInt(after.blockNumber) });
+    const locked = total - vestedBy(timestamp);
+    equal(BigInt(before.sellable) - BigInt(after.sellable), locked, "how much less can be sold");
+    equal(
+      after.excluded.find(({ address }) => address === locks),
+      { address: locks, reason: "lock", amount: String(locked) },
+      "the row about locks",
+    );
+    equal(
+      before.excluded.filter(({ address }) => address === locks).length,
+      0,
+      "rows about locks before there were any",
+    );
+    const { start, duration } = schedules[1] as Schedule;
+    equal([before.lockedUntil, after.lockedUntil], [null, Number(start + duration)], "when the last token vests");
+    const everything = (report: Report) => BigInt(report.sizes.at(-1)?.engine.out ?? 0);
+    ensure(everything(after) < everything(before), "Selling less should pay less");
+
+    const shown = await api.get(`/v1/tokens/${token}`, tokenSchema);
+    const asOf = BigInt(shown.asOf);
+    equal(
+      shown.locks,
+      { count: 3, active: 3, total: String(total), vested: String(vestedBy(asOf)), released: "0" },
+      "the token's locks",
+    );
+    const end = asOf + 90n * DAY;
+    const wanted: { day: number; amount: string }[] = [];
+    let seen = vestedBy(asOf);
+    for (let day = asOf - (asOf % DAY); day <= end; day += DAY) {
+      const lastSecond = day + DAY - 1n;
+      const now = vestedBy(lastSecond < end ? lastSecond : end);
+      if (now > seen) wanted.push({ day: Number(day), amount: String(now - seen) });
+      seen = now;
+    }
+    ensure(wanted.length > 85, `Only ${wanted.length} days have something`);
+    equal(shown.unlocks, wanted, "what vests on each of the next 90 days");
+    equal(shown.reports.ETH?.hash, after.hash, "the newest report on the token's page");
+    return `${before.sellable} could be sold, now ${after.sellable}`;
   });
 
   await t.test("L8", "two wallets anchor the same report, and the first one stays first", async () => {
