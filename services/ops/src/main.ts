@@ -3,6 +3,7 @@ import { contractsDeploy } from "./commands/contracts-deploy.ts";
 import { idle } from "./commands/idle.ts";
 import { infraDeploy } from "./commands/infra-deploy.ts";
 import { preflightRpc } from "./commands/preflight-rpc.ts";
+import { rehearsalFund } from "./commands/rehearsal-fund.ts";
 import { rehearsalReset } from "./commands/rehearsal-reset.ts";
 import { type Command, runWithContext } from "./context.ts";
 
@@ -16,6 +17,7 @@ const COMMANDS: Record<string, Command> = {
   "contracts-deploy": contractsDeploy,
   idle,
   "infra-deploy": infraDeploy,
+  "rehearsal-fund": rehearsalFund,
   "rehearsal-reset": rehearsalReset,
 };
 

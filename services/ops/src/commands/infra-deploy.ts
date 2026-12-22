@@ -1,13 +1,27 @@
 import { checkContracts } from "@kireal/chain";
+import type { Address } from "@kireal/engine";
+import type { PublicClient } from "viem";
 import type { Command } from "../context.ts";
-import { infraSteps } from "../lib/infra.ts";
+import { costOf, topUp } from "../lib/funding.ts";
+import { type InfraStep, infraSteps } from "../lib/infra.ts";
 import { send } from "../lib/send.ts";
+
+/** The two hooks go through a contract that may not exist yet, so their gas can't be estimated beforehand. */
+const HOOK_GAS = 1_500_000n;
+
+async function gasFor(client: PublicClient, account: Address, steps: readonly InfraStep[]): Promise<bigint> {
+  const each = await Promise.all(
+    steps.map(({ to, data }) => (to === null ? client.estimateGas({ account, to, data }) : HOOK_GAS)),
+  );
+  return each.reduce((sum, gas) => sum + gas, 0n);
+}
 
 /**
  * Puts Uniswap's own contracts, test tokens and two hooks on a test network (docs/10 section 3). It continues with the
  * first nonce that hasn't been used. Mainnet has the real ones, so it refuses to run there.
  */
-export const infraDeploy: Command = async ({ env, log, chain, client, wallets }) => {
+export const infraDeploy: Command = async (context) => {
+  const { env, log, chain, client, wallets } = context;
   if (env.APP_ENV === "production" || chain.chainId === 4663) throw new Error("This is only for test networks");
   const wallet = wallets.testInfra;
   if (!wallet) throw new Error("There is no TestInfra wallet here");
@@ -15,6 +29,11 @@ export const infraDeploy: Command = async ({ env, log, chain, client, wallets })
   const steps = infraSteps(env.CONTRACTS_DIR, owner, chain.uniswap.weth);
 
   const first = await client.getTransactionCount({ address: owner });
+  const left = steps.filter((step) => step.nonce >= first);
+  if (left.length > 0) {
+    const [needed, gasPrice] = await Promise.all([gasFor(client, owner, left), client.getGasPrice()]);
+    await topUp(context, wallet, costOf(needed, gasPrice));
+  }
   let gas = 0n;
   for (const { nonce, name, address, to, data } of steps) {
     if (nonce >= first) {
