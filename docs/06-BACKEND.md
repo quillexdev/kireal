@@ -148,7 +148,7 @@ stateDiagram-v2
    **Berubah:** setiap kuotasi harus terbukti terbayar oleh penjualan percobaan (D-40, D-42).
 5. Ulangi langkah 3–4 di RPC B. Bandingkan byte snapshot. Bila RPC B tidak tersedia, lanjut dengan `sources: 1` dan tampilkan keterangannya.
    **Berubah:** batas waktu dan jumlah permintaan ada di D-49 dan D-50.
-6. Jalankan mesin A (TypeScript) dan mesin B (proses anak, batas 10 detik dan 512 MiB). Byte harus identik.
+6. Jalankan mesin A (TypeScript) dan mesin B (proses anak, batas 10 detik dan 512 MiB). Byte harus identik. **Berubah:** batasnya 20 detik untuk masing-masing mesin (D-94).
 7. **Chain check:** untuk setiap baris `l`, tanyakan jumlah yang **terjual** (bukan yang diminta) ke `QuoterV2` (v3) atau `V4Quoter` (v4) di blok `B`.
    - Semua sama → `match`.
    - Ada yang berbeda → `differs`. Laporan **tetap disimpan** dengan tanda jelas, dan alarm menyala.

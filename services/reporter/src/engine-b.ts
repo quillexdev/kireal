@@ -4,7 +4,8 @@ import { readFile } from "node:fs/promises";
 import { ENGINE_EXIT, isEngineCode } from "@kireal/engine";
 import { type Engine, EngineTimeout } from "./engine-a.ts";
 
-const TIMEOUT_MS = 10_000;
+/** With four of the heaviest reports at once, two cores need 10 seconds. */
+const TIMEOUT_MS = 20_000;
 const MEMORY_KB = 512 * 1_024;
 /** A result has at most 150 short lines. */
 const MAX_OUTPUT = 1 << 20;

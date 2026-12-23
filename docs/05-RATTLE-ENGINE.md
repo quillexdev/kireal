@@ -207,4 +207,4 @@ Setiap build menghasilkan `verdict.json`:
 
 ## 8. Uji kesamaan
 
-Di `workbench`: vektor kanonik, 10.000 snapshot acak, 200 snapshot rusak (kode galat harus sama), dan satu snapshot terberat: 8 pool dengan 20.000 tick masing-masing. Target snapshot terberat: ≤ 3 detik dan ≤ 512 MiB di reporter.
+Di `workbench`: vektor kanonik, 10.000 snapshot acak, 200 snapshot rusak (kode galat harus sama), dan satu snapshot terberat: 8 pool dengan 20.000 tick masing-masing. Target snapshot terberat: ≤ 3 detik dan ≤ 512 MiB di reporter. `node scripts/heaviest.mjs <env>` mengukurnya di container itu, sendirian dan empat sekaligus (D-94).
