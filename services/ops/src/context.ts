@@ -57,15 +57,16 @@ export type Command = (context: OpsContext, args: readonly string[]) => Promise<
 
 /**
  * Runs one command with everything it needs, keeps a record of it, and ends the process with its result. With
- * `asksNode`, it looks first whether there is a node, and whether that belongs to the right network.
+ * `asksNode`, it looks first whether there is a node, and whether that belongs to the right network. A service `goesOn`
+ * until somebody ends it. Any other command has failed then.
  */
 export function runWithContext(
   name: string,
   command: Command,
   args: readonly string[],
-  { asksNode = false } = {},
+  { asksNode = false, goesOn = false } = {},
 ): Promise<void> {
-  return start("ops", opsVars, async ({ env, log, life }) => {
+  const run = async ({ env, log, life }: Pick<OpsContext, "env" | "log" | "life">) => {
     const { config, contracts } = readChain(env);
     const client = createRpc(env.RPC_URLS_A);
     const database = connect(env.DATABASE_URL, {
@@ -77,15 +78,16 @@ export function runWithContext(
     const wallets = readWallets(env, config);
     const alarms = new Alarms(env.APP_ENV, log, database.db, env.ALERT_WEBHOOK_URL);
     const context: OpsContext = { env, log, life, chain: config, contracts, client, database, alarms, wallets };
-    const run = async () => {
+    const work = async () => {
       if (asksNode) await findNode(context, name);
       return command(context, args);
     };
-    const { passed, summary } = await recorded(context, name, run, args);
+    const { passed, summary } = await recorded(context, name, work, args);
     log.info({ command: name, passed, summary: jsonValue(summary) }, passed ? "passed" : "failed");
     if (passed) await life.stop(`${name} is done`);
     else await life.stop(`${name} failed`, new Error(`${name} failed`));
-  });
+  };
+  return start("ops", opsVars, run, { goesOn });
 }
 
 async function findNode({ chain, client }: OpsContext, name: string): Promise<void> {

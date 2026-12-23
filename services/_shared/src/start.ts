@@ -11,11 +11,12 @@ export interface Context<T extends z.ZodRawShape> {
   readonly life: Life;
 }
 
-/** Starts a service: reads its variables, then runs it until something ends the process. */
+/** Starts a service: reads its variables, then runs it until something ends the process. A command doesn't go on. */
 export async function start<T extends z.ZodRawShape>(
   service: string,
   vars: T,
   run: (context: Context<T>) => Promise<void>,
+  { goesOn = true } = {},
 ): Promise<void> {
   let env: Context<T>["env"];
   try {
@@ -27,7 +28,7 @@ export async function start<T extends z.ZodRawShape>(
   }
   const { APP_ENV, APP_COMMIT, LOG_LEVEL } = env as z.output<z.ZodObject<typeof serviceVars>>;
   const log = createLog({ service, env: APP_ENV, commit: APP_COMMIT, level: LOG_LEVEL });
-  const life = createLife(log);
+  const life = createLife(log, { goesOn });
   log.info("starting");
   try {
     await run({ env, log, life });

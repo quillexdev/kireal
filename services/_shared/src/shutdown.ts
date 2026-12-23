@@ -12,8 +12,11 @@ export interface Life {
   stop(reason: string, error?: unknown): Promise<void>;
 }
 
-/** Handles the end of a process: a signal, a fatal error, or its own decision. */
-export function createLife(log: Log): Life {
+/**
+ * Handles the end of a process: a signal, a fatal error, or its own decision. A service goes on until a signal ends it.
+ * Without `goesOn`, a signal comes before the work is done, and the exit code has to say so.
+ */
+export function createLife(log: Log, { goesOn = true } = {}): Life {
   const controller = new AbortController();
   const tasks: { name: string; work: () => unknown }[] = [];
   let stopping: Promise<void> | undefined;
@@ -41,8 +44,9 @@ export function createLife(log: Log): Life {
     stopping ??= run(reason, error);
     return stopping;
   };
-  process.on("SIGTERM", () => void stop("SIGTERM"));
-  process.on("SIGINT", () => void stop("SIGINT"));
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.on(signal, () => void stop(signal, goesOn ? undefined : new Error("It was ended before it was done")));
+  }
   process.on("uncaughtException", (error) => void stop("uncaught exception", error));
   process.on("unhandledRejection", (error) => void stop("unhandled rejection", error));
   return {

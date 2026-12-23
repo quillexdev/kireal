@@ -262,7 +262,8 @@ async function ready(name, url, isRight = ({ ok }) => ok) {
  * somebody else than its visitors there, so it carries a mark here.
  */
 function startEdge() {
-  const server = createServer((incoming, outgoing) => {
+  // The API promises to keep a connection for 65 seconds, and this passes the promise on.
+  const server = createServer({ keepAliveTimeout: 70_000 }, (incoming, outgoing) => {
     const { [FROM_SITE]: isSite, ...given } = incoming.headers;
     const headers = { ...given, "x-real-ip": isSite ? "192.0.2.1" : incoming.socket.remoteAddress };
     const { method, url: path } = incoming;

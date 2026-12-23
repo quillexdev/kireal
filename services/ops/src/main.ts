@@ -83,7 +83,7 @@ const service = find(SERVICES, name);
 const asking = find(WITH_NODE, name);
 const command = asking ?? find(WITHOUT_NODE, name);
 
-if (service) await runWithContext(name, service, args);
+if (service) await runWithContext(name, service, args, { goesOn: true });
 else if (!open && !command) {
   const names = Object.keys({ ...PUBLIC, ...SERVICES, ...WITH_NODE, ...WITHOUT_NODE }).sort();
   console.error(`Unknown command "${name}". Commands: ${names.join(", ")}`);

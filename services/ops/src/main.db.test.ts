@@ -273,8 +273,13 @@ describe("a command with arguments", () => {
     expect(await runs()).toMatchObject([{ command: "lock-audit", passed: false, summary: { error } }]);
   });
 
-  it("ends with 1 if it has failed, and with 64 if it doesn't exist", async () => {
+  it("ends with 1 if it has failed or was ended too early, and with 64 if it doesn't exist", async () => {
     expect((await bySsh("launch-reset", "T9")).code).toBe(1);
+    const dump = slowDump();
+    const backup = await start({}, ["backup"]);
+    await dump.hasBegun();
+    backup.terminate();
+    expect(await backup.exit).toBe(1);
     const { code, said } = await bySsh("statsu");
     expect(code).toBe(64);
     await vi.waitFor(() => expect(said()).toContain('Unknown command "statsu"'));
