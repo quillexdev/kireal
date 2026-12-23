@@ -15,11 +15,12 @@ export interface QueryState<T> {
   /** How many questions failed so far, each after all of its tries. */
   readonly errorUpdateCount: number;
 }
-export interface QueryOptions<T> {
+/** `P` is `T` too. With a name of its own, TypeScript can find out what `T` is by looking at what `queryFn` returns. */
+export interface QueryOptions<T, P = T> {
   /** Must have a JSON text of its own. */
   readonly queryKey: readonly unknown[];
   /** The signal says that nobody waits for the answer any more. */
-  readonly queryFn: (context: { readonly signal: AbortSignal; readonly previous: T | undefined }) => Promise<T>;
+  readonly queryFn: (context: { readonly signal: AbortSignal; readonly previous: P | undefined }) => Promise<T>;
   readonly enabled?: boolean | undefined;
   /** What the server already knew. It counts as new, unless `initialDataUpdatedAt` says something else. */
   readonly initialData?: T | undefined;
@@ -218,7 +219,8 @@ export interface QueryResult<T> extends QueryState<T> {
   readonly setData: (change: (data: T | undefined) => T) => void;
 }
 
-export function useQuery<T>(options: QueryOptions<T>): QueryResult<T> {
+export function useQuery<T, P = T>(asked: QueryOptions<T, P>): QueryResult<T> {
+  const options = asked as unknown as QueryOptions<T>;
   const { enabled = true, staleTime = STALE_AFTER, refetchInterval = false } = options;
   const query = queryOf(options);
   const state = useSyncExternalStore(query.subscribe, query.current, query.current);
