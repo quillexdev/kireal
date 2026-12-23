@@ -32,3 +32,4 @@ export {
 } from "./ticks.ts";
 export type * from "./types.ts";
 export { vested } from "./vesting.ts";
+export { type ReportView, viewOf } from "./view.ts";

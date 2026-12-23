@@ -2,7 +2,7 @@ import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { hookChangesSwaps } from "@kireal/chain";
 import { anchors, type Database, reports } from "@kireal/db";
-import { type Address, type Hex, parseResult, parseSnapshot, SIZES } from "@kireal/engine";
+import { type Address, type Hex, parseResult, parseSnapshot, viewOf } from "@kireal/engine";
 import { checkedLeg, reportMeta, type StoredLeg } from "@kireal/service-shared/report";
 import { and, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -84,13 +84,9 @@ export const unix = (time: Date) => Math.floor(time.getTime() / 1000);
 /** Puts the two files of a report and what is stored next to them into one readable form. */
 export async function describeReport(row: Row): Promise<Described> {
   const snapshotFile = await decompress(row.snapshotGzip);
-  const snapshot = parseSnapshot(snapshotFile);
-  const data = parseResult(await decompress(row.resultGzip));
+  const view = viewOf(parseSnapshot(snapshotFile), parseResult(await decompress(row.resultGzip)));
   const meta = reportMeta.parse(row.meta);
   const checks = z.array(checkedLeg).parse(row.checks);
-  const { token, quote } = snapshot;
-  const price = (pool: { readonly sqrtPrice: bigint; readonly zeroForOne: boolean }) =>
-    spotPrice(pool, token.decimals, quote.decimals);
   const keyOf = (id: Hex) => {
     const key = meta.v4Pools.find((pool) => pool.id === id);
     if (!key) throw new Error(`The report doesn't say what pool ${id} is`);
@@ -98,61 +94,30 @@ export async function describeReport(row: Row): Promise<Described> {
   };
 
   return {
+    ...view,
     hash: row.hash,
-    snapshotHash: row.snapshotHash,
-    token: { address: row.token, symbol: meta.symbol, name: meta.name, decimals: token.decimals },
-    quote: { asset: row.quote, decimals: quote.decimals },
-    blockNumber: String(row.blockNumber),
+    token: { ...view.token, symbol: meta.symbol, name: meta.name },
     blockHash: meta.blockHash as Hex,
-    blockTime: row.blockTime,
-    supply: String(snapshot.supply),
-    sellable: String(data.sellable),
-    face: String(data.face),
-    reference: data.reference,
-    excluded: snapshot.excluded.map((held) => ({ ...held, amount: String(held.amount) })),
     lockedUntil: meta.lockedUntil,
-    pools: snapshot.pools.map((pool, index) => {
+    pools: view.pools.map((pool) => {
       const hook = pool.kind === "v4" ? (keyOf(pool.id).hooks as Address) : null;
-      return {
-        index,
-        kind: pool.kind,
-        id: pool.id,
-        feePips: Number(pool.fee),
-        spotPrice: price(pool),
-        hook: hook !== null && BigInt(hook) !== 0n && !hookChangesSwaps(hook) ? hook : null,
-      };
+      return { ...pool, hook: hook !== null && BigInt(hook) !== 0n && !hookChangesSwaps(hook) ? hook : null };
     }),
-    hookedPools: snapshot.hooked.map((pool, index) => {
+    hookedPools: view.hookedPools.map((pool) => {
       const { hooks, fee, tickSpacing } = keyOf(pool.id);
-      return {
-        index,
-        id: pool.id,
-        spotPrice: price(pool),
-        hook: hooks as Address,
-        feePips: fee === DYNAMIC_FEE ? null : fee,
-        tickSpacing,
-      };
+      return { ...pool, hook: hooks as Address, feePips: fee === DYNAMIC_FEE ? null : fee, tickSpacing };
     }),
-    sizes: SIZES.map((bps, i) => {
-      const size = data.sizes[i];
-      if (size?.bps !== bps) throw new Error(`The report has no sale of ${bps} bps`);
-      const legs = size.legs.map(({ pool, sold, out }) => {
-        const checked = checks.find((leg) => leg.bps === bps && leg.pool === pool);
-        return { pool, sold: String(sold), out: String(out), check: checked?.result ?? "unavailable" };
-      });
+    sizes: view.sizes.map((size) => {
+      const asked = checks.filter((leg) => leg.bps === size.bps);
+      const legs = size.engine.legs.map((leg) => ({
+        ...leg,
+        check: asked.find(({ pool }) => pool === leg.pool)?.result ?? "unavailable",
+      }));
       return {
-        bps,
-        amount: String(size.amount),
-        faceValue: String(size.faceValue),
-        engine: { sold: String(size.sold), out: String(size.out), legs },
-        quotes: size.quotes.map(({ hook, out }) => ({ pool: hook, out: String(out) })),
-        best: { source: size.best.source, pool: size.best.index, out: String(size.best.out) },
+        ...size,
+        engine: { ...size.engine, legs },
         // If the engine sold nothing, the pools were asked whether they really pay nothing.
-        check: worst(
-          legs.length > 0
-            ? legs.map((leg) => leg.check)
-            : checks.filter((leg) => leg.bps === bps).map((leg) => leg.result),
-        ),
+        check: worst(legs.length > 0 ? legs.map((leg) => leg.check) : asked.map((leg) => leg.result)),
       };
     }),
     chainCheck: row.chainCheck,
@@ -173,18 +138,4 @@ function worst(results: readonly StoredLeg["result"][]): StoredLeg["result"] | n
   if (results.length === 0) return null;
   if (results.includes("differs")) return "differs";
   return results.includes("unavailable") ? "unavailable" : "match";
-}
-
-const Q192 = 1n << 192n;
-/** One whole token in whole units of the quote asset, rounded down to 18 decimal places. Only for display. */
-export function spotPrice(
-  { sqrtPrice, zeroForOne }: { readonly sqrtPrice: bigint; readonly zeroForOne: boolean },
-  tokenDecimals: number,
-  quoteDecimals: number,
-): string {
-  const square = sqrtPrice * sqrtPrice;
-  const [over, under] = zeroForOne ? [square, Q192] : [Q192, square];
-  const scaled = (over * 10n ** BigInt(18 + tokenDecimals)) / (under * 10n ** BigInt(quoteDecimals));
-  const digits = String(scaled).padStart(19, "0");
-  return `${digits.slice(0, -18)}.${digits.slice(-18)}`;
 }

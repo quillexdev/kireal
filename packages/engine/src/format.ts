@@ -51,6 +51,7 @@ function significant(value: bigint, decimals: number, digits: number): string {
 export function formatRatio(part: bigint, whole: bigint): string | null {
   if (whole <= 0n || part < 0n) return null;
   if (part === 0n) return "0%";
+  if (part === whole) return "100%";
   const hundredths = (part * 10_000n) / whole;
   if (hundredths === 0n) return "<0.01%";
   if (hundredths >= 1000n) {

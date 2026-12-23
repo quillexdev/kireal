@@ -164,7 +164,8 @@ describe("a token", () => {
       .values([vectorRow("S1", at(500n, 1)), vectorRow("S3", at(900n, 9)), vectorRow("S7", at(700n, 0))]);
     const { quotes, reports: newest } = await show(app, TOKEN);
     expect([quotes, newest.ETH?.hash, newest.USDG]).toEqual([["ETH"], HASHES.S3, null]);
-    expect(newest.ETH).toMatchObject({ blockNumber: "900", quote: { asset: "ETH" }, sizes: { length: 8 } });
+    // What it says about itself comes from its files, which all have the same block here.
+    expect(newest.ETH).toMatchObject({ blockNumber: "123456", quote: { asset: "ETH" }, sizes: { length: 8 } });
   });
 });
 
