@@ -12,11 +12,19 @@ Run 1. This file is enough for a new session to continue. Details per step are i
   `backend-findings`: services, jobs, autopilot, commands, contracts. `website-findings`: frame and texts, tools, report
   pages, and the browser suite with the missing flows (W7, W8, W10, L6). Each group has an author and a fresh reviewer.
   Their lists are in `.run/fix/`, only on this computer. If they were interrupted, read `git status` and `git diff`:
-  whatever is there was made by them, and has to be reviewed before it's committed
+  whatever is there was made by them, and has to be reviewed before it's committed. `services` and `commands` are written
+- **Review of the contracts (S11, point 1):** a third workflow, `attack-the-contracts`, only reads and runs scratch tests.
+  Two of its three reviewers were stopped by Anthropic's safeguards for cyber security, before they could report. They
+  aren't started again in other words. `reports/run-1/S11.md` has to say which part nobody has tried. The questions of
+  docs/03 section 10 are answered from the code and its tests
 - **Proved so far, all at `c79acc2` on temporary systems:** `reports`, `locks`, `api`, `content`, `lock-audit`,
   `recompute-audit`, `backup`, `restore-test`, and `web` except W9, W9-token and W12-motion, whose repairs are being made
-- **Next action:** integrate both workflows in small commits, write their facts into the documents (from D-94 on), run
+- **Proved at `daee6fc`:** the runbook for a lost database (`scripts/try-restore.mjs`). **At `805dab2`:** the heaviest
+  snapshot takes 1.8 s alone and at most 10 s if four are made at once, in the reporter's own container (D-94)
+- **Next action:** integrate both workflows in small commits, write their facts into the documents (from D-95 on), run
   every suite on a temporary system, look at every picture, write `reports/run-1/S8.md`
+- **After the group `contracts` is done:** two more checks in `KirealLocks`. A release has to take tokens out of the
+  contract, and a token that the contract already has too little of can't be locked. Then all tests of S3 again
 - **Held back:** deployments. In this session `railway up` and production deployments on Vercel need the owner's own word,
   so the deployed rehearsal is older than `main`, and the suites of `main` can't pass against it. Everything is checked on
   temporary systems instead (D-85). S9 to S12 need the deployments
@@ -69,6 +77,9 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 - All of Kireal on the workbench, from the code of a checkout, with a chain and a database of its own (D-85):
   `node scripts/wb.mjs --timeout 600 "node scripts/system.mjs --out <name> 'ops acceptance reports locks' 'ops acceptance web:W5'"`,
   then `node scripts/wb.mjs get out/<name> <folder>` for the logs and pictures. Two of them can run at the same time
+- Losing a database and bringing it back, on a temporary system: the comment at the top of `scripts/try-restore.mjs`
+- The heaviest snapshot in the reporter's own container: `node scripts/heaviest.mjs <env>`. It uses a worker's file from
+  here if one is given
 - Deploying the website: `node scripts/vercel.mjs variables <env>`, then in the same clean copy
   `vercel deploy --prod --yes --project <kireal-rehearsal|kireal-staging|kireal> --scope quillexdev`
 - Commands in `ops`: `node scripts/ops.mjs <env> <command> [args]`. The command goes on if the connection breaks
