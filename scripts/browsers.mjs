@@ -1,7 +1,9 @@
 // Opens the website in the browsers of docs/08 section 13 that the suite "web" doesn't have: Firefox, and the engine of
 // Safari on a computer, a phone and a tablet. It visits every page and does there what people do. It only reads.
 //   node scripts/wb.mjs --lines 200 --timeout 900 "node scripts/browsers.mjs <environment> [device,...] [pages|flows]"
-// Pictures go to /work/browsers/<environment> on the workbench.
+// It can also be a command of scripts/system.mjs, which says with WEB_URL and API_URL where its website is. That only
+// works in Firefox, because Safari's engine wants https there, and that website doesn't have it. Pictures go to
+// browsers/<environment> in DATA_DIR, or in /work on the workbench.
 import { mkdirSync } from "node:fs";
 import { devices, firefox, webkit } from "@playwright/test";
 import { placeOf } from "./variables.mjs";
@@ -14,8 +16,9 @@ const DEVICES = {
   ipad: [webkit, devices["iPad Mini"]],
 };
 const [environment = "rehearsal", chosen = Object.keys(DEVICES).join(), part = "all"] = process.argv.slice(2);
-const { api, web } = placeOf(environment);
-const pictures = `/work/browsers/${environment}`;
+const place = placeOf(environment);
+const { API_URL: api = place.api, WEB_URL: site = place.web, DATA_DIR = "/work" } = process.env;
+const pictures = `${DATA_DIR}/browsers/${environment}`;
 mkdirSync(pictures, { recursive: true });
 
 const ask = async (path) => {
@@ -27,15 +30,20 @@ const [config, reports, locks, sitemap] = await Promise.all([
   ask("/v1/config"),
   ask("/v1/reports?limit=20"),
   ask("/v1/locks?limit=1"),
-  fetch(`${web}/sitemap.xml`).then((response) => response.text()),
+  fetch(`${site}/sitemap.xml`).then((response) => response.text()),
 ]);
 const [report] = reports.items;
 const [lock] = locks.items;
 if (!report) throw new Error("There is no report yet, so there's nothing to look at.");
 const symbol = reports.items.find((one) => /^[A-Za-z0-9]{2,12}$/.test(one.token.symbol ?? ""))?.token.symbol;
+const known = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => new URL(url));
+if (known.length === 0) throw new Error(`${site}/sitemap.xml names no page.`);
+// The website knows its own address. The owner's domain is only in owner.env, which the workbench doesn't have.
+const [{ origin: web }] = known;
 const paths = [
-  ...[...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => new URL(url).pathname),
-  "/launch",
+  ...known.map(({ pathname }) => pathname),
+  // Production hides this page and answers 404.
+  ...(environment === "production" ? [] : ["/launch"]),
   `/r/${report.hash}`,
   `/t/${report.token.address}`,
   ...(lock ? [`/locks/${lock.id}`] : []),
@@ -71,7 +79,7 @@ async function look(device) {
     const page = await context.newPage();
     const troubles = [];
     page.on("console", (message) => {
-      // Safari says about /verify that it isn't isolated from other sites, which nothing there needs.
+      // Safari's engine says about every page that it isn't isolated from other sites. Nothing here needs that.
       const isTrouble =
         ["error", "warning"].includes(message.type()) && !message.text().includes("cross-origin isolated");
       if (isTrouble && !quiet) troubles.push(`${message.type()}: ${message.text().slice(0, 300)}`);
@@ -79,7 +87,9 @@ async function look(device) {
     page.on("pageerror", (error) => troubles.push(`error: ${error.message.slice(0, 300)}`));
     let detail;
     try {
-      await page.goto(web + path, { waitUntil: "load", timeout: 45_000 });
+      const answer = await page.goto(web + path, { waitUntil: "load", timeout: 45_000 });
+      // Firefox says 304 about a page that it has seen before, if the server only confirms that it's still the same.
+      if (![200, 304].includes(answer?.status())) throw new Error(`The page answers ${answer?.status()}.`);
       detail = await run(page);
     } catch (error) {
       troubles.push(error.message.split("\n")[0].slice(0, 300));

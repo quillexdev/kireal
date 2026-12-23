@@ -1,14 +1,19 @@
 // Brings the Railway project to the shape described in docs/11, and changes nothing that already matches.
 //   node scripts/railway.mjs limits              what one replica can get on the current plan
 //   node scripts/railway.mjs setup [env...]      services, settings, domains, volumes and sizes
-//   node scripts/railway.mjs variables <env> <service...>   before a deployment; the commit is HEAD
+//   node scripts/railway.mjs variables <env> <service...> --from <folder>
+//                                                before a deployment. The folder is the clean copy that is deployed, and
+//                                                its commit becomes APP_COMMIT. Only the rehearsal can do without it:
+//                                                then it's the commit of the folder where this runs
 //   node scripts/railway.mjs wait <env> <service...>        until their newest deployments have ended
 //   node scripts/railway.mjs status              one line per service and environment
 // It talks to Railway through the signed-in CLI. Secrets go through stdin and are never printed.
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { placeOf, sharedWith, variablesOf } from "./variables.mjs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { placeOf, remarksOn, sharedWith, variablesOf } from "./variables.mjs";
 
 const PROJECT = "46142c2d-4c88-4e1d-ad3e-34aa581cfbe8";
 const REGION = "iad";
@@ -263,10 +268,23 @@ async function currentVariables(envId, serviceId) {
   );
   return d.variables;
 }
+/** The commit that the services will say they run. It has to be the one that is really deployed. */
+function commitOf(env, copy) {
+  const folder = resolve(copy ?? ".");
+  const git = (...args) => execFileSync("git", ["-C", folder, ...args], { encoding: "utf8" }).trim();
+  if (copy !== undefined) {
+    if (git("rev-parse", "--show-prefix") !== "") throw new Error(`${folder} is only a part of a copy`);
+    if (git("status", "--porcelain") !== "") throw new Error(`${folder} has changes that belong to no commit`);
+  } else if (env !== "rehearsal") throw new Error(`${env} needs --from <folder>, the clean copy that is deployed`);
+  const commit = git("rev-parse", "HEAD");
+  console.log(`APP_COMMIT is ${commit}, the commit of ${folder}`);
+  return commit;
+}
 /** Applies scripts/variables.mjs. Wallets and other variables that aren't listed there stay as they are. */
-async function setVariables(env, names) {
+async function setVariables(env, names, copy) {
+  for (const remark of remarksOn(env)) console.log(remark);
+  const commit = commitOf(env, copy);
   const { envs, services } = await project();
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   for (const name of names) {
     const id = services[name].id;
     const wanted = variablesOf(env, name, commit);
@@ -333,17 +351,18 @@ async function status() {
   }
 }
 
-const [command, ...rest] = process.argv.slice(2);
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { from: { type: "string" } } });
+const [command, ...rest] = positionals;
 if (command === "setup") await setup(rest);
 else if (command === "status") await status();
-else if (command === "variables" && rest.length > 1) await setVariables(rest[0], rest.slice(1));
+else if (command === "variables" && rest.length > 1) await setVariables(rest[0], rest.slice(1), values.from);
 else if (command === "wait" && rest.length > 1) await wait(rest[0], rest.slice(1));
 else if (command === "limits") {
   const { envs, services } = await project();
   console.log(JSON.stringify(await limits(envs.production, services.Postgres.id)));
 } else {
   console.error(
-    "Usage: railway.mjs <limits | setup [env...] | variables <env> <service...> | wait <env> <service...> | status>",
+    "Usage: railway.mjs <limits | setup [env...] | variables <env> <service...> --from <folder> | wait <env> <service...> | status>",
   );
   process.exit(1);
 }

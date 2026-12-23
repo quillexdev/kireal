@@ -1,9 +1,9 @@
-// The variables of the website in its three Vercel projects (docs/14 section 5). Run it before a deployment.
+// The variables of the website in its three Vercel projects (docs/11 sections 5 and 7). Run it before a deployment.
 //   node scripts/vercel.mjs variables <rehearsal|staging|production>
 // Then, from a clean copy of the commit:  vercel deploy --prod --yes --project <project>
 // It talks to Vercel and Railway through the signed-in CLIs. The one secret goes from there to here and never on screen.
 import { spawnSync } from "node:child_process";
-import { siteVariablesOf } from "./variables.mjs";
+import { remarksOn, siteVariablesOf } from "./variables.mjs";
 
 const PROJECTS = { rehearsal: "kireal-rehearsal", staging: "kireal-staging", production: "kireal" };
 const [command, env] = process.argv.slice(2);
@@ -28,6 +28,7 @@ function previewSecret() {
   return secret;
 }
 
+for (const remark of remarksOn(env)) console.log(remark);
 const target = ["production"];
 const wanted = [
   ...Object.entries(siteVariablesOf(env)).map(([key, value]) => ({ key, value, type: "plain", target })),

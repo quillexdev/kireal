@@ -1,11 +1,22 @@
 // The variables of every service (docs/11 section 7), except secrets. `railway.mjs variables` applies them.
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 
-const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const read = (path) => JSON.parse(readFileSync(join(ROOT, path), "utf8"));
 
+/** The folder that the owner works in. A clean copy that git made for a deployment still belongs to its repository. */
+function mainFolder() {
+  const question = ["-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"];
+  const { status, stdout } = spawnSync("git", question, { encoding: "utf8" });
+  // The copies on the workbench have no repository, and no file of the owner either.
+  return status === 0 ? dirname(stdout.trim()) : ROOT;
+}
 /** What the owner may add (docs/00). Git ignores the file, and an empty value means that there is none. */
-const OWNER_FILE = new URL("../owner.env", import.meta.url);
+const OWNER_FILE = join(mainFolder(), "owner.env");
 const owner = existsSync(OWNER_FILE) ? parseEnv(readFileSync(OWNER_FILE, "utf8")) : {};
 
 /** Measured in S1 (reports/run-1/S1.md): the first list is the main source, the second one confirms it. */
@@ -57,7 +68,30 @@ const PLACES = {
     rpc: "https://kireal-chain-rehearsal.up.railway.app",
   },
 };
-export const placeOf = (env) => PLACES[env];
+/** Where the parts of an environment are. The owner's domain, if there is one, is the address of production's website. */
+export function placeOf(env) {
+  const place = PLACES[env];
+  if (!place) throw new Error(`There is no ${env} environment`);
+  return env === "production" && owner.CUSTOM_DOMAIN ? { ...place, web: addressOf(owner.CUSTOM_DOMAIN) } : place;
+}
+/** A domain can be written with https:// or without it. */
+function addressOf(domain) {
+  const [, name] =
+    /^(?:https:\/\/)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9])\/?$/i.exec(domain) ?? [];
+  if (!name) throw new Error("CUSTOM_DOMAIN in owner.env has to be a domain, such as kireal.example");
+  return `https://${name.toLowerCase()}`;
+}
+/** What a person should know before the variables of an environment are set. */
+export function remarksOn(env) {
+  const { web } = placeOf(env);
+  const reason = owner.CUSTOM_DOMAIN ? "as CUSTOM_DOMAIN in owner.env says" : "because owner.env has no CUSTOM_DOMAIN";
+  return [
+    ...(existsSync(OWNER_FILE)
+      ? []
+      : [`There's no ${OWNER_FILE}, so no nodes, alarms or domain of the owner are used.`]),
+    ...(env === "production" ? [`The website's address is ${web}, ${reason}.`] : []),
+  ];
+}
 
 function chainVariables(env) {
   const known = read("deployments/environments.json")[env];
@@ -91,7 +125,7 @@ function chainVariables(env) {
 
 /** Variables by service. A null value means a secret that `railway.mjs` creates once and keeps. */
 export function variablesOf(env, service, commit) {
-  const { api, web } = PLACES[env];
+  const { api, web } = placeOf(env);
   const base = { APP_ENV: env, APP_COMMIT: commit, PORT: "8080" };
   // Railway fills in the reference, so the password never passes through this computer.
   const backend = { ...base, DATABASE_URL: `\${{Postgres.DATABASE_URL}}`, ...chainVariables(env) };
@@ -130,7 +164,7 @@ export function variablesOf(env, service, commit) {
 }
 /** The variables of the website (docs/11 section 7). Browsers get all of them, so there is no secret among them. */
 export function siteVariablesOf(env) {
-  const { network, api, web, rpc } = PLACES[env];
+  const { network, api, web, rpc } = placeOf(env);
   const { CHAIN_ID, RPC_URLS_A, EXPLORER_URL } = NETWORKS[network];
   const { math, locks, reports } = read("deployments/environments.json")[env];
   return {
