@@ -152,7 +152,8 @@ Jangan menulis kata audit di halaman ini, baik mengklaim maupun menyangkal.
 | `BAD_DECIMALS` | `This token reports an unusual number of decimals, so we can't read it.` |
 | `NO_POOLS` | `This token isn't in a Uniswap pool yet, so there's nothing to measure.` **Berubah:** D-38 dan D-47 |
 | `NOTHING_SELLABLE` | `Every token is burned, locked or already in the pools.` |
-| `TOO_MANY_TICKS`, `TOO_MANY_CALLS` | `This token's pools are too large to read in one go.` |
+| `TOO_MANY_TICKS` | `This token's pools are too large to read in one go.` |
+| `TOO_MANY_CALLS` (teks sendiri, karena kunci bisa jadi sebabnya) | `This token has too many pools or locks to read in one go.` |
 | `ENGINES_DISAGREE` | `Our two engines didn't agree, so we didn't publish a report. We've been notified.` |
 | `SOURCES_DISAGREE` | `Our two data sources didn't match. Try again in a moment.` |
 | `REPORT_TIMEOUT`, `UPSTREAM_UNAVAILABLE` | `The network is slow to answer. Try again in a moment.` |

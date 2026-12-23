@@ -11,7 +11,7 @@ const ERRORS = {
   NO_POOLS: [422, "We found no Uniswap v3 or v4 pool that buys this token for {quote}, so there's nothing to measure."],
   NOTHING_SELLABLE: [422, "Every token is burned, locked or already in the pools."],
   TOO_MANY_TICKS: [422, "This token's pools are too large to read in one go."],
-  TOO_MANY_CALLS: [422, "This token's pools are too large to read in one go."],
+  TOO_MANY_CALLS: [422, "This token has too many pools or locks to read in one go."],
   ENGINES_DISAGREE: [500, "Our two engines didn't agree, so we didn't publish a report. We've been notified."],
   SOURCES_DISAGREE: [503, "Our two data sources didn't match. Try again in a moment."],
   REPORT_TIMEOUT: [504, "The network is slow to answer. Try again in a moment."],

@@ -128,7 +128,7 @@ Programs should use `code`. The `message` is for people, and its words can chang
 | `NO_POOLS` | 422 | Kireal found no Uniswap v3 or v4 pool that buys this token for this asset. The `message` says whether there are pools that refuse every sale, and whether some may still be missing |
 | `NOTHING_SELLABLE` | 422 | Every token is burned, locked or already in the pools |
 | `TOO_MANY_TICKS` | 422 | The token's pools have too many price steps to read |
-| `TOO_MANY_CALLS` | 422 | Reading the token's pools would take too many requests |
+| `TOO_MANY_CALLS` | 422 | Reading the token's pools and locks would take too many requests |
 | `ENGINES_DISAGREE` | 500 | The two engines got different results, so nothing was published |
 | `SOURCES_DISAGREE` | 503 | The two sources gave different data. Try again |
 | `REPORT_TIMEOUT` | 504 | The report wasn't ready in time. Try again |

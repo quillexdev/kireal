@@ -21,7 +21,6 @@ export class ApiError extends Error {
 // docs/08 section 11. These are the texts that people read, whatever the API's own ones say. Only for NO_POOLS, the API
 // knows more: whether there is a pool that refuses every sale, or whether the index is still incomplete.
 const NO_TOKEN = "There's no token at this address.";
-const TOO_LARGE = "This token's pools are too large to read in one go.";
 const SLOW = "The network is slow to answer. Try again in a moment.";
 const TEXTS: Partial<Record<ApiCode, string>> = {
   NOT_ERC20: NO_TOKEN,
@@ -30,8 +29,8 @@ const TEXTS: Partial<Record<ApiCode, string>> = {
   BAD_SUPPLY: "This token reports an unusual supply, so we can't read it.",
   NO_POOLS: "We found no Uniswap v3 or v4 pool that buys this token, so there's nothing to measure.",
   NOTHING_SELLABLE: "Every token is burned, locked or already in the pools.",
-  TOO_MANY_TICKS: TOO_LARGE,
-  TOO_MANY_CALLS: TOO_LARGE,
+  TOO_MANY_TICKS: "This token's pools are too large to read in one go.",
+  TOO_MANY_CALLS: "This token has too many pools or locks to read in one go.",
   ENGINES_DISAGREE: "Our two engines didn't agree, so we didn't publish a report. We've been notified.",
   SOURCES_DISAGREE: "Our two data sources didn't match. Try again in a moment.",
   REPORT_TIMEOUT: SLOW,

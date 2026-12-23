@@ -40,8 +40,8 @@ remove it. The site doesn't promise anything listed here.
 - **Why:** a report reads every lock of its token from both sources, and has 30 seconds and 400 requests for everything.
   Locks can't be deleted, and anybody can create one, even for a single unit of a token.
 - **Effect:** somebody could stop new reports for a token on purpose, with about 800 transactions that need 8 billion gas
-  together. The page would say that the token has too many locks. Reports that exist already stay, and can still be
-  computed again. These numbers are calculated, not tried.
+  together. The page would say that the token has too many pools or locks to read in one go. Reports that exist already
+  stay, and can still be computed again. These numbers are calculated, not tried.
 - **Remedy:** take the terms of older locks, which never change, from Kireal's own index, and only compare their sum with
   the contract.
 

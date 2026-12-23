@@ -322,7 +322,7 @@ describe("a job", () => {
       NO_POOLS: noPools("USDG").message,
       NOTHING_SELLABLE: "Every token is burned, locked or already in the pools.",
       TOO_MANY_TICKS: "This token's pools are too large to read in one go.",
-      TOO_MANY_CALLS: "This token's pools are too large to read in one go.",
+      TOO_MANY_CALLS: "This token has too many pools or locks to read in one go.",
       ENGINES_DISAGREE: "Our two engines didn't agree, so we didn't publish a report. We've been notified.",
       SOURCES_DISAGREE: "Our two data sources didn't match. Try again in a moment.",
       REPORT_TIMEOUT: "The network is slow to answer. Try again in a moment.",
