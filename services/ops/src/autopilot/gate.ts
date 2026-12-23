@@ -32,20 +32,28 @@ export const itemOf = (id: GateId, passed: boolean, detail: string): GateItem =>
 });
 export const UNCHECKED: readonly GateItem[] = (Object.keys(LABELS) as GateId[]).map((id) => itemOf(id, false, ""));
 
+const commit = z.string().regex(/^[0-9a-f]{40}$/);
+const provedSchema = z.object({
+  passed: z.boolean(),
+  detail: z.string().min(1),
+  /** The commands in `ops_runs` that prove it. The command `evidence` writes them. */
+  runs: z
+    .array(z.object({ id: z.number().int(), commit, startedAt: z.iso.datetime(), finishedAt: z.iso.datetime() }))
+    .optional(),
+});
 /** What was proved before the launch, and where everybody can read it. The command `gate-evidence` stores it. */
 export const evidenceSchema = z.object({
-  commit: z.string().regex(/^[0-9a-f]{40}$/),
-  items: z.object(
-    Object.fromEntries(
-      ["rehearsal", "live", "contracts", "review", "backup"].map((id) => [
-        id,
-        z.object({ passed: z.boolean(), detail: z.string().min(1) }),
-      ]),
-    ) as Record<EvidenceId, z.ZodObject<{ passed: z.ZodBoolean; detail: z.ZodString }>>,
-  ),
+  commit,
+  items: z.object({
+    rehearsal: provedSchema,
+    live: provedSchema,
+    contracts: provedSchema,
+    review: provedSchema,
+    backup: provedSchema,
+  }),
 });
 export type Evidence = z.infer<typeof evidenceSchema>;
-type EvidenceId = "rehearsal" | "live" | "contracts" | "review" | "backup";
+type EvidenceId = keyof Evidence["items"];
 const EVIDENCE_KEY = "gate_evidence";
 
 export async function storeEvidence({ database: { db } }: OpsContext, evidence: Evidence): Promise<void> {
