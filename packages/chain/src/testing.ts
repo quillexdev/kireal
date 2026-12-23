@@ -169,6 +169,7 @@ export class FakeChain {
 
   private async answer({ method, params }: { method: string; params: readonly unknown[] }): Promise<unknown> {
     if (method === "eth_chainId") return "0xb626";
+    if (method === "eth_blockNumber") return toHex(this.block);
     if (method === "eth_getLogs") return this.logsFor(params[0] as LogFilter);
     const at = params[method === "eth_getBlockByNumber" ? 0 : 1] as Hex | "latest";
     const block = at === "latest" ? this.block : hexToBigInt(at);

@@ -1,6 +1,6 @@
 import type { Queries } from "@kireal/db";
-import { alarms } from "@kireal/db/schema";
-import { sql } from "drizzle-orm";
+import { alarmMessages, alarms } from "@kireal/db/schema";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { jsonValue } from "./json.ts";
 import type { Log } from "./log.ts";
 
@@ -25,12 +25,13 @@ const LEVELS = {
 export type AlarmName = keyof typeof LEVELS;
 type Detail = Readonly<Record<string, unknown>>;
 
-/** The same alarm goes to the webhook again only after this long. */
-const QUIET_MS = 15 * 60_000;
+/** The same alarm about the same thing goes to the webhook again only after this long. */
+const QUIET_MINUTES = 15;
 
 /** Tells people about trouble: in the log, in the database, and through a webhook if there is one. */
 export class Alarms {
-  private readonly sent = new Map<AlarmName, number>();
+  /** When this process sent what. It only counts while the database doesn't answer. */
+  private readonly sent = new Map<string, number>();
 
   constructor(
     private readonly where: string,
@@ -39,10 +40,13 @@ export class Alarms {
     private readonly webhook: string | undefined,
   ) {}
 
-  /** It never fails. A process that ends right afterwards has to wait for it. */
-  async raise(name: AlarmName, detail: Detail): Promise<void> {
+  /**
+   * It never fails. A process that ends right afterwards has to wait for it. `about` is what the alarm is about, such as
+   * a step or a job. Each of them has a quiet time of its own.
+   */
+  async raise(name: AlarmName, detail: Detail, about = ""): Promise<void> {
     this.log.error({ alarm: name, severity: LEVELS[name], ...detail }, "alarm");
-    await Promise.all([this.keep(name, detail), this.send(name, detail)]);
+    await Promise.all([this.keep(name, detail), this.send(name, detail, about)]);
   }
 
   private async keep(name: AlarmName, detail: Detail): Promise<void> {
@@ -54,9 +58,42 @@ export class Alarms {
       .catch((err) => this.log.warn({ err }, "couldn't store an alarm"));
   }
 
-  private async send(name: AlarmName, detail: Detail): Promise<void> {
-    if (!this.webhook || Date.now() - (this.sent.get(name) ?? 0) < QUIET_MS) return;
-    this.sent.set(name, Date.now());
+  /**
+   * Whether it's time to tell people again. Only one of all processes gets a yes, and the database remembers it, so a
+   * service that starts over and over doesn't repeat itself either.
+   */
+  private async claim(name: AlarmName, about: string): Promise<boolean> {
+    const key = `${name} ${about}`;
+    const isQuiet = Date.now() - (this.sent.get(key) ?? 0) < QUIET_MINUTES * 60_000;
+    // Before anything is awaited, so that two alarms in the same moment don't both see that nothing was sent.
+    if (!isQuiet) this.sent.set(key, Date.now());
+    try {
+      const claimed = await this.db
+        .insert(alarmMessages)
+        .values({ name, about })
+        .onConflictDoUpdate({
+          target: [alarmMessages.name, alarmMessages.about],
+          set: { sentAt: sql`now()` },
+          setWhere: lt(alarmMessages.sentAt, sql`now() - make_interval(mins => ${QUIET_MINUTES})`),
+        })
+        .returning({ name: alarmMessages.name });
+      return claimed.length > 0;
+    } catch {
+      return !isQuiet;
+    }
+  }
+  /** Nobody heard it, so the next one may try again at once. */
+  private async release(name: AlarmName, about: string): Promise<void> {
+    this.sent.delete(`${name} ${about}`);
+    try {
+      await this.db.delete(alarmMessages).where(and(eq(alarmMessages.name, name), eq(alarmMessages.about, about)));
+    } catch {
+      // Then the next message about this has to wait until the quiet time is over.
+    }
+  }
+
+  private async send(name: AlarmName, detail: Detail, about: string): Promise<void> {
+    if (!this.webhook || !(await this.claim(name, about))) return;
     const facts = Object.entries(detail).map(([key, value]) => `${key}: ${String(value)}`);
     const text = `[${LEVELS[name]}] ${name} in ${this.where}. ${facts.join(", ")}`.slice(0, 1_500);
     try {
@@ -69,8 +106,8 @@ export class Alarms {
       });
       if (!response.ok) throw new Error(`The webhook answered ${response.status}`);
     } catch (err) {
-      this.sent.delete(name);
       this.log.warn({ err }, "couldn't send an alarm");
+      await this.release(name, about);
     }
   }
 }

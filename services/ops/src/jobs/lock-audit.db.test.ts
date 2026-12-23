@@ -8,7 +8,7 @@ import { jsonValue } from "@kireal/service-shared/json";
 import { eq } from "drizzle-orm";
 import { getAddress, pad, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
-import { lockAudit } from "./lock-audit.ts";
+import { lockAudit, shortTokens } from "./lock-audit.ts";
 import { LOCKS, type TestContext, testContext } from "./testing.ts";
 
 const START = 1_800_000_000;
@@ -426,6 +426,31 @@ describe("a difference", () => {
       await moveTo(BLOCK + 1n);
     };
     expect(await audit()).toMatchObject({ passed: true, summary: { block: BLOCK, locks: 2 } });
+  });
+});
+
+describe("short tokens", () => {
+  it("are those of which the contract has less than it owes, all at one block", async () => {
+    const [whole, more, short, silent, paid] = [0xd1, 0xd2, 0xd3, 0xd4, 0xd5].map(account) as Address[];
+    const all = [whole, more, short, silent].map((token, i) => lock(i + 1, { token: token as Address }));
+    const { contracts } = test.chain;
+    contracts.set(LOCKS, locksWith(all));
+    for (const [token, balance] of [
+      [whole, 700n],
+      [more, 701n],
+      [short, 699n],
+      [paid, 0n],
+    ] as const) {
+      contracts.set(token as Address, tokenWith(balance));
+    }
+    const refuses = () => {
+      throw new Revert();
+    };
+    contracts.set(silent as Address, contract(erc20Abi, { balanceOf: refuses }));
+    const tokens = [whole, more, short, silent, paid] as Address[];
+    expect(await shortTokens(test.context, tokens)).toEqual([short, silent]);
+    expect(blocks()).toEqual([1_000n]);
+    expect(await shortTokens(test.context, [])).toEqual([]);
   });
 });
 

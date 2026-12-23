@@ -28,7 +28,7 @@ const LEVELS: Record<AlarmName, string> = {
 };
 const NAMES = Object.keys(LEVELS) as AlarmName[];
 
-/** Takes everything. What the real one stores is tested next to this file. */
+/** Takes every alarm, but doesn't know what was sent before. The real database is tested next to this file. */
 const db = { insert: () => ({ values: () => ({ onConflictDoUpdate: async () => {} }) }) } as unknown as Queries;
 
 const closing: (() => void)[] = [];
@@ -113,7 +113,7 @@ describe("alarms", () => {
     expect(got[0]?.body.content).toMatch(/^\[medium\] BACKUP_FAILED in production\. message: xxx/);
   });
 
-  it("are sent once in 15 minutes, each name for itself, but always logged", async () => {
+  it("are sent once in 15 minutes, each name for itself, but always logged, also without the database", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-10T12:00:00Z") });
     const { url, names } = await webhook();
     const { errors, log } = lines();

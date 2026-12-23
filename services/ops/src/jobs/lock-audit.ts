@@ -112,6 +112,29 @@ function compare(after: bigint, context: OpsContext): Promise<Comparison | null>
   );
 }
 
+/**
+ * Which of these tokens the contract has less of than it owes, at one block. A token that doesn't say how much of it the
+ * contract has is one of them, because nobody can know that everything is still there.
+ */
+export async function shortTokens(
+  { chain, client, contracts }: Pick<OpsContext, "chain" | "client" | "contracts">,
+  tokens: readonly Address[],
+): Promise<readonly Address[]> {
+  const budget = new RequestBudget(Number.POSITIVE_INFINITY);
+  const reader = new BlockReader(client, await client.getBlockNumber(), budget);
+  const [debts, balances] = await Promise.all([
+    reader.all(tokens.map((token) => ask(contracts.locks, locksAbi, "lockedOf", [token]))),
+    reader.limited(
+      chain.uniswap.multicall,
+      tokens.map((token) => ask(token, erc20Abi, "balanceOf", [contracts.locks], BALANCE_GAS)),
+    ),
+  ]);
+  return tokens.filter((_, i) => {
+    const [owed, has] = [debts[i] as bigint, balances[i]];
+    return owed > 0n && !(has?.ok && has.value >= owed);
+  });
+}
+
 const lower = (address: Address) => address.toLowerCase() as Address;
 
 /** The rows that one transaction sees, next to the contract at one block. */

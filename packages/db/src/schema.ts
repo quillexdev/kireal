@@ -180,6 +180,17 @@ export const alarms = pgTable("alarms", {
   lastAt: time("last_at").notNull().defaultNow(),
 });
 
+/** When each alarm last went to the webhook, by what it was about. */
+export const alarmMessages = pgTable(
+  "alarm_messages",
+  {
+    name: text("name").notNull(),
+    about: text("about").notNull(),
+    sentAt: time("sent_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.name, table.about] })],
+);
+
 export const heartbeats = pgTable("heartbeats", {
   service: text("service").primaryKey(),
   version: text("version").notNull(),
