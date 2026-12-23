@@ -174,17 +174,19 @@ export async function readAgain(
       });
     const reader = new BlockReader(client, block, budget);
     const { all, listed } = await findLocks(reader, locks, token.address, listLocks);
-    const { bytes } = await (listed
+    const built = await (listed
       ? build(listed).catch((error) => {
           // The contract knows how much of the token it holds, so it notices when the list leaves out a lock.
           if (error instanceof KirealError && error.code === "INTERNAL") return build(all);
           throw error;
         })
       : build(all));
+    // There can be several nodes behind one address.
+    if (built.blockHash !== blockHash) throw new NodeProblem("OTHER_BLOCK");
 
     enter("comparing");
-    if (sameBytes(bytes, snapshot)) return { status: "same" };
-    return { status: "differs", differences: compare(linesOf(snapshot), linesOf(bytes)) };
+    if (sameBytes(built.bytes, snapshot)) return { status: "same" };
+    return { status: "differs", differences: compare(linesOf(snapshot), linesOf(built.bytes)) };
   } catch (error) {
     const problem = nodeProblem(error);
     if (!problem && error instanceof KirealError) return { status: "impossible", code: error.code };

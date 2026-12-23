@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import { reportFailures, reportStages, reports, tokens } from "@kireal/db";
+import { type ChainCheck, reportFailures, reportStages, reports, tokens } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import { type Address, KirealError, MAX_U256 } from "@kireal/engine";
 import { checkedLeg, reportMeta } from "@kireal/service-shared/report";
@@ -74,6 +74,42 @@ describe("a stored report", () => {
     const rows = await database.db.select().from(reports);
     expect(rows.map(({ meta }) => reportMeta.parse(meta).requests)).toEqual([1]);
     expect(await database.db.select().from(tokens)).toHaveLength(1);
+  });
+
+  it("takes over a check that knows more if it's made again, and nothing else", async () => {
+    const { db } = database;
+    /** Makes the same report, with a check that can be told apart by the reason of its only leg. */
+    const store = async (status: ChainCheck, turn: number) => {
+      const legs = [{ bps: 10, pool: 0, result: "match", quoted: 1n, reason: `check ${turn}` }] as const;
+      await storeReport(db, ETH_REPORT, { ...finished("S2", { requests: turn }), check: { status, legs } });
+      const [row] = await db.select().from(reports);
+      const { chainCheck, checks, ...rest } = row as NonNullable<typeof row>;
+      return { check: [chainCheck, z.array(checkedLeg).parse(checks)[0]?.reason], rest };
+    };
+    // The first check, the second one, and which of them stays.
+    const cases: [ChainCheck, ChainCheck, 1 | 2][] = [
+      ["unavailable", "unavailable", 1],
+      ["unavailable", "partial", 2],
+      ["unavailable", "match", 2],
+      ["unavailable", "differs", 2],
+      ["partial", "unavailable", 1],
+      ["partial", "partial", 1],
+      ["partial", "match", 2],
+      ["partial", "differs", 2],
+      ["match", "unavailable", 1],
+      ["match", "partial", 1],
+      ["match", "differs", 1],
+      ["differs", "unavailable", 1],
+      ["differs", "partial", 1],
+      ["differs", "match", 1],
+    ];
+    for (const [first, second, stays] of cases) {
+      const before = await store(first, 1);
+      const after = await store(second, 2);
+      expect(after.check, `${first}, then ${second}`).toEqual([stays === 1 ? first : second, `check ${stays}`]);
+      expect(after.rest).toEqual(before.rest);
+      await db.delete(reports);
+    }
   });
 
   it("keeps the token's row up to date, but not what the indexer knows about it", async () => {

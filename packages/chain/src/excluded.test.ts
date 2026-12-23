@@ -82,6 +82,45 @@ describe("the supply that nobody can sell", () => {
     }
   });
 
+  it("is never more than what the contract has, because some tokens can take balances away", async () => {
+    // Of what it owes, 500 haven't vested. The others can be released and sold at any moment.
+    const paid = { ...HALF, released: 300n };
+    for (const [lock, balance, left] of [
+      [HALF, 1_000n, 500n],
+      [HALF, 5_000n, 500n],
+      [HALF, 999n, 499n],
+      [HALF, 501n, 1n],
+      [HALF, 500n, 0n],
+      [HALF, 1n, 0n],
+      [HALF, 0n, 0n],
+      [paid, 700n, 500n],
+      [paid, 699n, 499n],
+      [paid, 201n, 1n],
+      [paid, 200n, 0n],
+    ] as const) {
+      const { rows, lockedUntil, requests } = await read({ balances: { [LOCKS]: balance }, locks: [lock] });
+      expect(rows, `${balance} left`).toEqual(left === 0n ? [] : [lockRow(left)]);
+      expect(lockedUntil, `${balance} left`).toBe(left === 0n ? null : NOW + HOUR);
+      expect(new Set(requests.map(({ block }) => block))).toEqual(new Set([3n]));
+    }
+  });
+
+  it("comes from all locks of the token together if the contract has less than it owes", async () => {
+    const [early, late] = [HALF, { ...HALF, total: 90n, start: NOW + 5n }];
+    // It owes 1,090, and 500 of them are due. Whatever is missing comes off the other 590.
+    const locks = [early, { ...HALF, token: OTHER }, late];
+    for (const [missing, left] of [
+      [0n, 590n],
+      [1n, 589n],
+      [589n, 1n],
+      [590n, 0n],
+      [1_090n, 0n],
+    ] as const) {
+      const { rows } = await read({ balances: { [LOCKS]: 1_090n - missing }, locks });
+      expect(rows, `${missing} missing`).toEqual(left === 0n ? [] : [lockRow(left)]);
+    }
+  });
+
   it("includes a lock that is too new for the index, and not those of other tokens", async () => {
     const locks = [HALF, { ...HALF, token: OTHER }, { ...HALF, total: 40n }, { ...HALF, token: OTHER }];
     const first = await read({ locks, known: { ids: [1n], next: 2n } });

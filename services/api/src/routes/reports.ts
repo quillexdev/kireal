@@ -26,7 +26,7 @@ const REPORTS_PER_MINUTE = 6;
 const HISTORY_POINTS = 200;
 
 const immutable = "public, max-age=31536000, immutable";
-/** Lists change with every report. A report itself never does, but new anchors are added to it. */
+/** Lists change with every report. A report itself never does, but its anchors, its check and a correction can. */
 const brief = "public, max-age=10";
 
 const byHash = z.object({ hash: hashInput });

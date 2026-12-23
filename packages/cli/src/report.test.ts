@@ -106,6 +106,7 @@ ${hash}
         }),
       }),
     );
+    world.balances.set(environments.production.locks as Address, 2n * 10n ** 23n);
     // Half of the lock has vested.
     expect((await call("report", TOKEN, "--rpc", world.rpc)).out).toContain("Not counted   200,500 TEST");
   });

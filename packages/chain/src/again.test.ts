@@ -98,6 +98,11 @@ function world() {
   });
   const lock = (...locks: { token: Address; total: bigint }[]) => {
     now.locks = locks.map((one) => ({ ...one, released: 0n }));
+    const own = locks.filter(({ token }) => token === TOKEN);
+    now.balances.set(
+      LOCKS,
+      own.reduce((sum, { total }) => sum + total, 0n),
+    );
     fake.contracts.set(LOCKS, lockContract);
   };
 
@@ -209,6 +214,15 @@ describe("the node", () => {
     expect(await problemOf(read({ ...published, blockHash: fake.hashOf(1n) }))).toBe("OTHER_BLOCK");
     fake.block = 800n;
     await expect(read(published)).rejects.toMatchObject({ code: "BEHIND", said: "800" });
+  });
+
+  it("has to have the same block all the time, also if somebody else answers for it later", async () => {
+    const { fake, read, publish } = world();
+    const published = await publish();
+    let looks = 0;
+    const hashes = [published.blockHash, fake.hashOf(1n)] as const;
+    fake.hashOf = () => hashes[looks++ === 0 ? 0 : 1];
+    expect(await problemOf(read(published))).toBe("OTHER_BLOCK");
   });
 
   it("may have forgotten the block, or only what the contracts held", async () => {

@@ -1,12 +1,22 @@
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
-import { type Database, reportFailures, reportStages, reports, tokens } from "@kireal/db";
+import { type ChainCheck, type Database, reportFailures, reportStages, reports, tokens } from "@kireal/db";
 import { type KirealError, keccak256 } from "@kireal/engine";
 import { jsonValue } from "@kireal/service-shared/json";
 import type { StoredLeg } from "@kireal/service-shared/report";
+import { inArray } from "drizzle-orm";
 import { EnginesDisagree, type FinishedReport, type ReportRequest, type Stage } from "./pipeline.ts";
 
 const compress = promisify(gzip);
+
+/** What a new check of the same report may replace: only one that knows less. A difference that was found stays. */
+const KNOWS_LESS: Readonly<Record<ChainCheck, ChainCheck[]>> = {
+  unavailable: [],
+  partial: ["unavailable"],
+  match: ["unavailable", "partial"],
+  differs: ["unavailable", "partial"],
+  quoted: [],
+};
 
 /** Publishes a report. Two requests at the same block give the same report, and only one row. */
 export async function storeReport(db: Database, { quote }: ReportRequest, report: FinishedReport): Promise<void> {
@@ -45,7 +55,11 @@ export async function storeReport(db: Database, { quote }: ReportRequest, report
         checks,
         meta,
       })
-      .onConflictDoNothing({ target: reports.hash });
+      .onConflictDoUpdate({
+        target: reports.hash,
+        set: { chainCheck: check.status, checks },
+        setWhere: inArray(reports.chainCheck, KNOWS_LESS[check.status]),
+      });
     await tx
       .insert(tokens)
       .values({ address: snapshot.token.address, ...token })

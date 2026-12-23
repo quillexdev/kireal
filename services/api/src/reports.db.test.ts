@@ -272,6 +272,21 @@ describe("a report", () => {
     expect(await one(HASHES.S5)).toEqual(before);
   });
 
+  it("shows a better check as soon as there is one, also if somebody has just read it", async () => {
+    const again = hash(0xa6a1);
+    await database.db.insert(reports).values(vectorRow("S1", { hash: again, chainCheck: "unavailable", checks: [] }));
+    const checksOf = ({ chainCheck, sizes }: Report) => [chainCheck, new Set(sizes.map(({ check }) => check))];
+    const before = await one(again);
+    expect(checksOf(before)).toEqual(["unavailable", new Set(["unavailable"])]);
+    const checks = SIZES.map((bps) => leg(bps, 0, "match"));
+    await database.db.update(reports).set({ chainCheck: "match", checks }).where(eq(reports.hash, again));
+    const after = await one(again);
+    expect(checksOf(after)).toEqual(["match", new Set(["match"])]);
+    const numbers = ({ sizes }: Report) => sizes.map(({ amount, best }) => [amount, best]);
+    expect(numbers(after)).toEqual(numbers(before));
+    await database.db.delete(reports).where(eq(reports.hash, again));
+  });
+
   it("is found by its hash in capital letters too, but not by anything else", async () => {
     expect(await one(upper(HASHES.S1))).toEqual(await one(HASHES.S1));
     const missing = { status: 404, code: "REPORT_NOT_FOUND", message: "This report doesn't exist." };

@@ -374,7 +374,8 @@ describe("a snapshot", () => {
     add(market(10n ** 20n), { hooks: HOOK });
     world.addV2(TOKEN, weth, { token: 1n, other: 1n });
     world.addLocks(LOCKS, [{ token: TOKEN, total: 5n, start: 0n, duration: 2_000_000_000n }]);
-    await build({ locks: { contract: LOCKS, ids: [], next: 1n } });
+    const { blockHash } = await build({ locks: { contract: LOCKS, ids: [], next: 1n } });
+    expect(blockHash).toBe(world.chain.hashOf(BLOCK));
     expect(world.chain.requests.length).toBeGreaterThan(10);
     expect(new Set(world.chain.requests.map(({ block }) => block))).toEqual(new Set([BLOCK]));
   });

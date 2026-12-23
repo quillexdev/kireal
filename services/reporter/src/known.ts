@@ -34,7 +34,7 @@ export async function readKnown(
             and(eq(v4Pools.currency1, token), inArray(v4Pools.currency0, others)),
           ),
         )
-        // The oldest pools count first (docs/16, D-40).
+        // The oldest pools count first (docs/16, D-42).
         .orderBy(v4Pools.blockNumber, v4Pools.id);
       const [ids] = await tx
         .select({

@@ -209,7 +209,11 @@ class Source {
   }
 
   private contracts(block: bigint): Readonly<Record<Address, FakeContract>> {
-    const balances: Readonly<Record<Address, bigint>> = { [DEAD]: this.burned(block), [v3.id]: pooled };
+    const balances: Readonly<Record<Address, bigint>> = {
+      [DEAD]: this.burned(block),
+      [v3.id]: pooled,
+      [LOCKS]: locked,
+    };
     const { timestamp, supply } = world;
     const words = bitmap(v3);
     const is = (one: Address, other: string) => one === other.toLowerCase();
@@ -477,6 +481,28 @@ describe.concurrent("a report", () => {
     const error = await failure(always.make());
     expect(error).toMatchObject({ code: "SOURCES_DISAGREE", detail: { block: String(SECOND) } });
     expect(always.a.latest).toEqual([FIRST, SECOND]);
+  });
+
+  it("starts over if a source has replaced the block by the time it's read", async () => {
+    for (const [which, changes] of [
+      ["a", { b: null }],
+      ["a", {}],
+      ["b", {}],
+    ] as const) {
+      const sources = setup(changes);
+      let answers = 0;
+      sources[which].hashOf = (block) => word(block === FIRST && answers++ > 0 ? 1n : block);
+      expect(await sources.make()).toMatchObject({ snapshot: { block: SECOND }, meta: { blockHash: word(SECOND) } });
+      expect(sources.a.latest).toEqual([FIRST, SECOND]);
+      expect(sources.warnings).toEqual([AGAIN]);
+    }
+    // One that does this every time gets no report, also if there is nobody else to compare it with.
+    const { a, engines, make } = setup({ b: null });
+    let answers = 0;
+    a.hashOf = (block) => word(answers++ % 2 === 0 ? block : 1n);
+    expect(await failure(make())).toMatchObject({ code: "SOURCES_DISAGREE", detail: { block: String(SECOND) } });
+    expect(a.latest).toEqual([FIRST, SECOND]);
+    expect(engines.a).not.toHaveBeenCalled();
   });
 
   it("isn't tried again if both sources see the same problem", async () => {
@@ -769,5 +795,18 @@ describe.concurrent("the check of a report", () => {
     expect(check.status).toBe("differs");
     expect(check.legs.every(({ result }) => result === "differs")).toBe(true);
     expect(asked(b)).toBe(0);
+  });
+
+  it("doesn't take another block at the same height for a difference", async () => {
+    const { a, warnings, make } = setup();
+    let replaced = false;
+    a.before = ({ quotes, block }) => {
+      if (quotes) replaced = block === FIRST;
+    };
+    a.quote = (out) => (replaced ? out + 1n : out);
+    a.hashOf = (block) => word(replaced && block === FIRST ? 1n : block);
+    expect(await make()).toMatchObject({ snapshot: { block: SECOND }, check: { status: "match" } });
+    expect(a.latest).toEqual([FIRST, SECOND]);
+    expect(warnings).toEqual([AGAIN]);
   });
 });

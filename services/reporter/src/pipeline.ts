@@ -158,8 +158,13 @@ async function attempt(
   onStage("reading", block.number);
   const { locks, ...found } = await known(request, block.number);
   const { v4Pools, percent } = await withNewest(found);
-  const build = (client: PublicClient, budget: RequestBudget) =>
-    buildSnapshot(client, { ...request, block: block.number, config: chain, v4Pools, locks, budget });
+  const build = async (client: PublicClient, budget: RequestBudget) => {
+    const wanted = { ...request, block: block.number, config: chain, v4Pools, locks, budget };
+    const built = await buildSnapshot(client, wanted);
+    // A source can be several nodes, and the one that answers now may have another block at this height.
+    if (built.blockHash !== block.hash) throw new KirealError("SOURCES_DISAGREE", { block: String(block.number) });
+    return built;
+  };
   const reading = outcome(build(a, budget));
   const [first, second] = await Promise.all([reading, b ? confirmInTime(b, block, build, budget, reading) : null]);
   if (b && second === null) log.warn({ ...request, block: block.number }, "the second source has no answer");
@@ -181,8 +186,17 @@ async function attempt(
   const computed = performance.now();
 
   onStage("checking", block.number);
-  const ask = (client: PublicClient) =>
-    checkAgainstQuoter(client, snapshot, data, { contracts: chain.uniswap, v4Pools: meta.v4Pools, budget });
+  const ask = async (client: PublicClient) => {
+    const options = { contracts: chain.uniswap, v4Pools: meta.v4Pools, budget };
+    const check = await checkAgainstQuoter(client, snapshot, data, options);
+    // The quoters only got the block's number. Another block at this height would look like a difference.
+    if (check.status === "differs") {
+      budget.spend();
+      const { hash } = await readBlock(client, block.number);
+      if (hash !== block.hash) throw new KirealError("SOURCES_DISAGREE", { block: String(block.number) });
+    }
+    return check;
+  };
   let check = await ask(a);
   // Nodes drop old state after a while. The other source had this block a moment ago.
   if (b && second !== null && check.status === "unavailable") check = await ask(b);

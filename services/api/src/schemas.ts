@@ -41,7 +41,7 @@ export type TokenRef = z.infer<typeof tokenRef>;
 
 export const chainCheck = z.enum(["match", "differs", "partial", "quoted", "unavailable"]).openapi({
   description:
-    "What Uniswap's quoter says about the engine's numbers. quoted: every pool has a hook, so all numbers are its own.",
+    "What Uniswap's quoter says about the engine's numbers. quoted: every pool has a hook, so all numbers are its own. If the same report is made again, partial and unavailable can be replaced by a better answer.",
 });
 export const legCheck = z.enum(["match", "differs", "unavailable"]);
 

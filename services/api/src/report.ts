@@ -12,12 +12,13 @@ const decompress = promisify(gunzip);
 const MAX_ANCHORS = 20;
 /** The bit pattern that v4 uses for "the hook decides the fee". */
 const DYNAMIC_FEE = 0x800000;
-/** Reports never change, so the ones that people look at right now are kept. What is added later isn't part of this. */
+/** The numbers of a report never change, so the reports that people look at right now are kept. */
 const KEPT = 200;
 const kept = new Map<Hex, Described>();
 /** Reports that are being read. A link that many people open at once is only read for the first one. */
 const reading = new Map<Hex, Promise<Described | null>>();
 
+/** Without what is added later. */
 type Described = Omit<Report, "correction" | "anchors" | "anchorCount">;
 type Row = typeof reports.$inferSelect;
 
@@ -59,8 +60,16 @@ export async function readReport(db: Database, hash: Hex): Promise<Report | null
       .orderBy(desc(anchors.first), anchors.blockNumber, anchors.logIndex)
       .limit(MAX_ANCHORS),
     db.select({ count: count() }).from(anchors).where(mine),
-    db.select({ correction: reports.correction }).from(reports).where(eq(reports.hash, hash)),
+    db
+      .select({ correction: reports.correction, chainCheck: reports.chainCheck })
+      .from(reports)
+      .where(eq(reports.hash, hash)),
   ]);
+  // If the same report is made again, its check can get better. Nothing else that is kept here ever changes.
+  if (own && own.chainCheck !== report.chainCheck) {
+    kept.delete(hash);
+    return readReport(db, hash);
+  }
   return {
     ...report,
     correction: own?.correction ?? null,

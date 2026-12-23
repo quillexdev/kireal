@@ -35,29 +35,51 @@ export async function readExcluded(
   const places = [
     ...[ETH, DEAD].map((address) => ({ address, reason: "burn" as const })),
     ...pools.map((address) => ({ address, reason: "pool" as const })),
+    ...(locks ? [{ address: locks.contract, reason: "lock" as const }] : []),
   ];
-  const [balances, locked] = await Promise.all([
+  const [balances, owed] = await Promise.all([
     readBalances(
       reader,
       token,
       places.map(({ address }) => address),
     ),
-    locks ? stillLocked(reader, token, timestamp, locks) : NOTHING,
+    locks ? readOwed(reader, token, timestamp, locks) : NOTHING,
   ]);
-  const rows: ExcludedRow[] = places.map((place, i) => ({ ...place, amount: balances[i] as bigint }));
-  if (locks) rows.push({ address: locks.contract, reason: "lock", amount: locked.amount });
-  return { rows: rows.filter(({ amount }) => amount > 0n), lockedUntil: locked.until };
+  const rows = places
+    .map((place, i): ExcludedRow => {
+      const balance = balances[i] as bigint;
+      return { ...place, amount: place.reason === "lock" ? stillLocked(owed, balance) : balance };
+    })
+    .filter(({ amount }) => amount > 0n);
+  return { rows, lockedUntil: rows.some(({ reason }) => reason === "lock") ? owed.until : null };
 }
 
-const NOTHING: { readonly amount: bigint; readonly until: bigint | null } = { amount: 0n, until: null };
+/** What KirealLocks still owes of a token, by its own books. */
+interface Owed {
+  /** The part that hasn't vested yet. */
+  readonly unvested: bigint;
+  /** The part that has vested, and that nobody has released yet. */
+  readonly due: bigint;
+  /** When the last of it vests. Null if everything has. */
+  readonly until: bigint | null;
+}
+const NOTHING: Owed = { unvested: 0n, due: 0n, until: null };
 
-/** The sum of what hasn't vested yet. Tokens that have vested can be sold, whether or not they were released. */
-async function stillLocked(
+/**
+ * How much of the unvested part is really there. Some tokens can take balances away, and then the contract has less than
+ * it owes. Whatever is due can be released and sold at any moment, so only what is left after that counts as locked.
+ */
+function stillLocked({ unvested, due }: Owed, balance: bigint): bigint {
+  const left = balance > due ? balance - due : 0n;
+  return left < unvested ? left : unvested;
+}
+
+async function readOwed(
   reader: BlockReader,
   token: Address,
   timestamp: bigint,
   { contract, ids, next }: KnownLocks,
-): Promise<typeof NOTHING> {
+): Promise<Owed> {
   const [[count = 0n], [held = 0n]] = await Promise.all([
     reader.all([ask(contract, locksAbi, "lockCount", [])]),
     reader.all([ask(contract, locksAbi, "lockedOf", [token])]),
@@ -71,10 +93,14 @@ async function stillLocked(
   const found = own.reduce((sum, lock) => sum + lock.total - lock.released, 0n);
   if (found !== held)
     throw new KirealError("INTERNAL", { token, lockedHere: String(found), lockedThere: String(held) });
-  return own.reduce((sum, { total, start, cliff, duration }) => {
+  let unvested = 0n;
+  let until: bigint | null = null;
+  for (const { total, start, cliff, duration } of own) {
     const left = total - vested(total, start, cliff, duration, timestamp);
-    if (left === 0n) return sum;
+    if (left === 0n) continue;
+    unvested += left;
     const end = start + duration;
-    return { amount: sum.amount + left, until: sum.until !== null && sum.until > end ? sum.until : end };
-  }, NOTHING);
+    if (until === null || end > until) until = end;
+  }
+  return { unvested, due: held - unvested, until };
 }

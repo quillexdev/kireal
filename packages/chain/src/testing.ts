@@ -431,6 +431,8 @@ export class FakeUniswap {
   private readonly v3 = new Map<string, { readonly address: Address; readonly fee: number; readonly market: Market }>();
   private readonly v4 = new Map<Hex, { readonly market: Market; readonly fees: { protocol: number; lp: number } }>();
   private readonly pairs = new Map<string, Address>();
+  /** What each lock contract owes of a token. */
+  private readonly owed = new Map<Address, (token: Address) => bigint>();
 
   constructor(readonly contracts: UniswapContracts = MAINNET.uniswap) {
     this.chain = new FakeChain(contracts.multicall);
@@ -466,7 +468,7 @@ export class FakeUniswap {
     };
   }
 
-  /** `balances` can still change after this. */
+  /** `balances` can still change after this. A lock contract that isn't in there has exactly what it owes. */
   addToken(
     address: Address,
     token: {
@@ -482,12 +484,16 @@ export class FakeUniswap {
       useGas(SLOT_GAS);
       return value;
     };
+    const balanceOf = (account: Address) => {
+      const holder = account.toLowerCase() as Address;
+      return read(balances[holder] ?? this.owed.get(holder)?.(address) ?? 0n);
+    };
     const work = contract(erc20Abi, {
       symbol: () => read(symbol),
       name: () => read(name),
       decimals: () => read(decimals),
       totalSupply: () => read(supply),
-      balanceOf: (account: Address) => read(balances[account.toLowerCase() as Address] ?? 0n),
+      balanceOf,
     });
     this.chain.contracts.set(address, work);
   }
@@ -561,10 +567,13 @@ export class FakeUniswap {
 
   /** The first lock has the ID 1, as in KirealLocks. */
   addLocks(address: Address, locks: readonly FakeLock[]): void {
-    const held = (token: Address) => locks.filter((lock) => lock.token === token.toLowerCase());
+    const own = (token: Address) => locks.filter((lock) => lock.token === token.toLowerCase());
+    const lockedOf = (token: Address) =>
+      own(token).reduce((sum, { total, released = 0n }) => sum + total - released, 0n);
+    this.owed.set(address, lockedOf);
     const work = contract(locksAbi, {
       lockCount: () => BigInt(locks.length),
-      lockedOf: (token: Address) => held(token).reduce((sum, { total, released = 0n }) => sum + total - released, 0n),
+      lockedOf,
       getLock: (id: bigint) => {
         useGas(6 * SLOT_GAS);
         const lock = locks[Number(id) - 1];

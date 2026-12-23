@@ -1,4 +1,12 @@
-import { type Address, KirealError, MAX_SQRT_PRICE, MIN_SQRT_PRICE, PIPS, writeSnapshot } from "@kireal/engine";
+import {
+  type Address,
+  type Hex,
+  KirealError,
+  MAX_SQRT_PRICE,
+  MIN_SQRT_PRICE,
+  PIPS,
+  writeSnapshot,
+} from "@kireal/engine";
 import type { PublicClient } from "viem";
 import { v2FactoryAbi, v2PairAbi } from "./abis.ts";
 import { byId, type Skip, type SkippedPool, type SkipReason } from "./choose.ts";
@@ -66,12 +74,15 @@ export interface SnapshotMeta {
   /** When the last token in Kireal's locks vests, in Unix seconds. */
   readonly lockedUntil: number | null;
 }
+export interface BuiltSnapshot {
+  readonly bytes: Uint8Array;
+  readonly meta: SnapshotMeta;
+  /** Which block the node had at this height. Everything else is only read by the block's number. */
+  readonly blockHash: Hex;
+}
 
 /** Reads everything that a report about selling `token` for `quote` needs, at one block (docs/04 section 2). */
-export async function buildSnapshot(
-  c: PublicClient,
-  r: SnapshotRequest,
-): Promise<{ bytes: Uint8Array; meta: SnapshotMeta }> {
+export async function buildSnapshot(c: PublicClient, r: SnapshotRequest): Promise<BuiltSnapshot> {
   const { token, quote } = r;
   const { chainId, uniswap } = r.config;
   const others = quoteTokens(uniswap, quote);
@@ -79,7 +90,7 @@ export async function buildSnapshot(
   if (others.length === 0 || others.includes(token)) throw new KirealError("NO_POOLS", { quote });
 
   const reader = new BlockReader(c, r.block, r.budget);
-  const [{ timestamp }, info, v3Pools, v4Pools, v2] = await Promise.all([
+  const [{ hash: blockHash, timestamp }, info, v3Pools, v4Pools, v2] = await Promise.all([
     reader.header(),
     readToken(reader, token),
     findV3Pools(reader, uniswap, token),
@@ -166,6 +177,7 @@ export async function buildSnapshot(
       v2,
       lockedUntil: lockedUntil === null ? null : Number(lockedUntil),
     },
+    blockHash,
   };
 }
 
