@@ -32,7 +32,7 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 | S1 Workbench and chain facts | Passed      | `reports/run-1/S1.md`                          |
 | S2 Engine                    | Passed      | `reports/run-1/S2.md`                          |
 | S3 Contracts                 | Passed      | `reports/run-1/S3.md`                          |
-| S4 Second engine             | Passed      | `reports/run-1/S4.md`, release `engine-v1.0.0` |
+| S4 Second engine             | Passed      | `reports/run-1/S4.md`, release `engine-v1.0.1` |
 | S5 Data and indexer          | Passed      | `reports/run-1/S5.md`                          |
 | S6 Reporter                  | Passed      | `reports/run-1/S6.md`                          |
 | S7 API                       | Passed      | `reports/run-1/S7.md`                          |

@@ -1,12 +1,12 @@
 {
   "level": "rust",
-  "version": "1.0.0",
-  "engineSha256": "5ed9f8bc3d3ccf77f4d56f1e08094039c8f2930dfe15260eb936820a39ca073f",
-  "sourceCommit": "67d8ec32609a9401bb93cf127419845102befc28",
+  "version": "1.0.1",
+  "engineSha256": "dcde330309ab6512b40a3477c315e98a74e977a8e6b823c38af17642fc78c9db",
+  "sourceCommit": "eed30a6d5a9c93b4d7a783edd7c524c002452ad7",
   "rattleCommit": null,
   "axioms": [],
   "provedAt": null,
-  "testedAt": "2026-12-22T17:19:09.464Z",
+  "testedAt": "2026-12-23T11:14:20.664Z",
   "properties": [
     {
       "id": "E1",
@@ -30,7 +30,7 @@
       "id": "E4",
       "statement": "A sale matches Uniswap step by step",
       "status": "tested",
-      "evidence": "20,000 random reports, the same as the first engine, which matched Uniswap's own contracts in 1,049 sales"
+      "evidence": "20,000 random snapshots, of which 16,545 gave the same report as the first engine, and the others the same refusal. The first engine matched Uniswap's own contracts in 1,049 sales"
     },
     {
       "id": "E5",
@@ -40,9 +40,9 @@
     },
     {
       "id": "E6",
-      "statement": "Prices rise with every tick, and each price leads back to its tick",
+      "statement": "Prices rise with every tick, and every price below the last one leads back to its tick",
       "status": "tested",
-      "evidence": "all 1,774,545 ticks"
+      "evidence": "all 1,774,545 ticks, and the way back for the 1,774,544 below the last one, whose price no pool can reach"
     },
     {
       "id": "C1",
