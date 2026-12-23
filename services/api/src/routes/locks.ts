@@ -9,6 +9,8 @@ import { unix } from "../report.ts";
 import { lockDetail, lockSchema, pageOf } from "../schemas.ts";
 
 const MAX_EVENTS = 100;
+/** Counting stops here. Somebody can offer the same lock a million times. */
+const MAX_COUNTED = 10_000;
 /** The contract counts locks in a uint256, and the database in a bigint. */
 const lockId = z.string().regex(/^[1-9]\d{0,17}$/);
 
@@ -77,6 +79,7 @@ export function lockRoutes(app: OpenAPIHono<AppEnv>, { db, head, settings, token
     if (!lockId.safeParse(text).success) throw new KirealError("LOCK_NOT_FOUND");
     const id = BigInt(text);
     const mine = eq(lockEvents.lockId, id);
+    const counted = db.select({ id: lockEvents.lockId }).from(lockEvents).where(mine).limit(MAX_COUNTED);
     const [{ time }, [lock], events, [total]] = await Promise.all([
       head(),
       db.select().from(locks).where(eq(locks.id, id)),
@@ -86,7 +89,7 @@ export function lockRoutes(app: OpenAPIHono<AppEnv>, { db, head, settings, token
         .where(mine)
         .orderBy(desc(lockEvents.blockNumber), desc(lockEvents.logIndex))
         .limit(MAX_EVENTS),
-      db.select({ count: count() }).from(lockEvents).where(mine),
+      db.select({ count: count() }).from(counted.as("counted")),
     ]);
     if (!lock) throw new KirealError("LOCK_NOT_FOUND");
     // A token that can't be read any more doesn't make its locks unreadable.

@@ -109,7 +109,7 @@ Baris `reports` tidak pernah diubah atau dihapus. Migrasi yang mengubah format m
 1. **Pool v4:** semua event `Initialize` di `PoolManager` sejak blok deploy-nya, disimpan bila salah satu sisinya ETH, WETH, atau USDG.
 2. **Locks dan Reports:** event ketiga kontrak Kireal.
 3. Rentang blok **menyesuaikan diri**: mulai 10.000, kalikan dua bila ringan, bagi dua bila RPC menolak. Batas antar-penyedia berkisar 100 sampai 100.000 blok, sebagian membatasi ukuran jawaban.
-4. Log dan kursor ditulis dalam satu transaksi. Baris di atas blok aman ditandai dan dibaca ulang bila hash blok berubah. **Berubah:** semuanya dibaca ulang dan diganti di setiap putaran (D-32).
+4. Log dan kursor ditulis dalam satu transaksi. Baris di atas blok aman ditandai dan dibaca ulang bila hash blok berubah. **Berubah:** semuanya dibaca ulang di setiap putaran (D-32), bagian demi bagian, dan diganti mulai dari blok pertama yang isinya berubah. Node yang menghilangkan event dari blok yang masih sama tidak dipercaya, kunci yang nomornya terlewat dibaca ulang, dan indexer berhenti sebelum volume database penuh (D-110).
 5. Sebelum riwayat pool v4 selesai dibaca, laporan tetap berjalan dengan pool v3, dan menyebutkan: `Still indexing Uniswap v4 pools ({percent}%). Some pools may be missing.`
 
 ### 3.4 Curve launchpad

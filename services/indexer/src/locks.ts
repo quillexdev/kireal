@@ -2,10 +2,10 @@ import { ETH, type LogReader, type Logs } from "@kireal/chain";
 import { type LockEventKind, lockEvents, locks, type Queries } from "@kireal/db";
 import type { Address, Hex } from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
-import { and, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, gte, inArray, lt, lte, sql } from "drizzle-orm";
 import type { AbiEvent } from "viem";
 import type { BlockTimes } from "./block-times.ts";
-import { chunks, eventStream, type Range, type Stream } from "./stream.ts";
+import { chunks, eventStream, LeftOut, type Range, type Stream } from "./stream.ts";
 
 const events = locksAbi.filter((item) => item.type === "event") as Extract<(typeof locksAbi)[number], AbiEvent>[];
 type LockLogs = Logs<typeof events>;
@@ -45,6 +45,20 @@ async function replaceLocks(
   const within = (column: typeof lockEvents.blockNumber | typeof locks.createdBlock) =>
     and(gte(column, from), to === null ? undefined : lte(column, to));
   const timeOf = (hash: Hex) => times.get(hash) as Date;
+
+  // The contract numbers its locks one after another, so it shows if a node has left one out.
+  const [before] = await tx
+    .select({ id: locks.id, block: locks.createdBlock })
+    .from(locks)
+    .where(lt(locks.createdBlock, from))
+    .orderBy(desc(locks.id))
+    .limit(1);
+  let newest = before ?? { id: 0n, block: 0n };
+  for (const { eventName, args, blockNumber } of logs) {
+    const isNew = eventName === "LockCreated";
+    if (isNew && args.lockId === newest.id + 1n) newest = { id: args.lockId, block: blockNumber };
+    else if (isNew || args.lockId > newest.id) throw new LeftOut(`Lock ${newest.id + 1n} is missing`, newest.block);
+  }
 
   const removed = await tx
     .delete(lockEvents)

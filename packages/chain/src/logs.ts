@@ -53,6 +53,8 @@ const LIGHT_LOGS = 5_000;
 const PATIENCE = { least: 4, most: 64 };
 /** An endpoint that rests for longer than this gives way to the next one. */
 const LONG_REST_MS = 5_000;
+/** How long the others are asked instead of an endpoint that has left something out. */
+const DISTRUST_MS = 60_000;
 
 /** Whether the endpoint is busy or broken. Anything else is about the request itself, and means "too much at once". */
 export function isEndpointTrouble(error: unknown): boolean {
@@ -109,7 +111,8 @@ export class LogReader {
   /**
    * Reads from `from` up to at most `to`, and says how far it got. `isFinal` is for whoever never asks about these
    * blocks again: then the endpoint also has to have the last of them. Some answer for blocks that they don't know yet,
-   * as if nothing had happened there.
+   * as if nothing had happened there. Whoever finds out that events are missing calls `distrust`, and then the others are
+   * asked for a while, if there are any.
    */
   async read<const E extends readonly AbiEvent[]>(
     query: LogQuery<E>,
@@ -117,7 +120,7 @@ export class LogReader {
     to: bigint,
     signal: AbortSignal,
     { isFinal = false } = {},
-  ): Promise<{ logs: Logs<E>; to: bigint }> {
+  ): Promise<{ logs: Logs<E>; to: bigint; distrust: () => void }> {
     if (from > to) throw new RangeError(`There are no blocks from ${from} to ${to}`);
     for (;;) {
       signal.throwIfAborted();
@@ -141,7 +144,10 @@ export class LogReader {
           continue;
         }
         this.succeeded(endpoint, last - from + 1n, light);
-        return { logs, to: last };
+        const distrust = () => {
+          if (this.endpoints.length > 1) endpoint.restUntil = this.now() + DISTRUST_MS;
+        };
+        return { logs, to: last, distrust };
       } catch (error) {
         const asked = last - from + 1n;
         if (isEndpointTrouble(error) || asked === 1n) this.rest(endpoint);

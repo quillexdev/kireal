@@ -1,7 +1,7 @@
 import { createRpc, LogReader } from "@kireal/chain";
 import { connect, holdLock, LOCKS, waitForSchema } from "@kireal/db";
 import { Alarms } from "@kireal/service-shared/alarms";
-import { chainVars, readChain, variable } from "@kireal/service-shared/env";
+import { chainVars, readChain, variable, volumeVars } from "@kireal/service-shared/env";
 import { serveHealth } from "@kireal/service-shared/health";
 import { beat } from "@kireal/service-shared/heartbeat";
 import { sleep } from "@kireal/service-shared/shutdown";
@@ -12,7 +12,7 @@ import { pruneDaily } from "./jobs/prune.ts";
 import { follow, type StreamState } from "./stream.ts";
 import { allStreams } from "./streams.ts";
 
-const vars = { ...chainVars, ALERT_WEBHOOK_URL: variable.url.optional() };
+const vars = { ...chainVars, ...volumeVars, ALERT_WEBHOOK_URL: variable.url.optional() };
 
 await start("indexer", vars, async ({ env, log, life }) => {
   const { config, contracts } = readChain(env);
@@ -59,8 +59,9 @@ await start("indexer", vars, async ({ env, log, life }) => {
   // One event in the whole history of a chain, so the ranges can be as long as an RPC allows.
   const reader = new LogReader(env.RPC_URLS_A, { sleep, maxRange: 10_000_000n });
   const fees = { client, reader, factory: config.uniswap.v3Factory, signal };
+  const options = { db, client, log, signal, report, volumeBytes: env.DATABASE_VOLUME_BYTES };
   const work = [
-    ...streams.map((stream) => follow(stream, { db, client, log, signal, report })),
+    ...streams.map((stream) => follow(stream, options)),
     beat(db, "indexer", () => ({ streams: Object.fromEntries(states) }), log, signal),
     followLockTokens(db, client, log, signal),
     watchFeeTiers(fees, new Alarms(env.APP_ENV, log, db, env.ALERT_WEBHOOK_URL), log),

@@ -35,7 +35,31 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 
 **RPC bermasalah:** pindah ke cadangan, turunkan jumlah pekerjaan bersamaan (`REPORT_CONCURRENCY` di `reporter`, bawaan 4), tampilkan keadaan di `/status`.
 
-**`DATABASE_FULL`:** laporan baru berhenti sendiri di 90%. Perbesar volume, lalu naikkan `DATABASE_VOLUME_BYTES` di `api`, `reporter`, dan `ops`. Paket Hobby memberi paling banyak 5 GB per volume (D-23), jadi pemilik harus menaikkan paket Railway lebih dulu. Baris `reports` tidak boleh dihapus (`06` §2).
+**`DATABASE_FULL`:** laporan baru berhenti sendiri di 90%, dan indexer di 95% termasuk log Postgres sendiri (`The database's volume is almost full` di log-nya, D-110). Yang sudah ada tetap bisa dibaca. Perbesar volume, lalu naikkan `DATABASE_VOLUME_BYTES` di `api`, `indexer`, `reporter`, dan `ops`. Paket Hobby memberi paling banyak 5 GB per volume (D-23), jadi pemilik harus menaikkan paket Railway lebih dulu. Baris `reports` tidak boleh dihapus (`06` §2).
+
+Bila `lock_events` yang memenuhinya, seseorang sengaja menawarkan kunci yang sama berulang kali (`KNOWN_LIMITS.md`). Tawaran yang sudah diganti hanya bagian dari riwayat di halaman kunci itu, jadi dalam keadaan darurat boleh dibuang dengan `psql` di container `Postgres`:
+
+```sql
+begin;
+lock table lock_events in access exclusive mode;
+create temporary table kept on commit drop as
+  select e.* from lock_events e
+  join (
+    select lock_id, max(array[block_number, log_index]) filter (where kind <> 'released') as newest
+    from lock_events group by lock_id
+  ) l on l.lock_id = e.lock_id
+  where e.kind <> 'offered' or array[e.block_number, e.log_index] = l.newest;
+truncate lock_events;
+insert into lock_events select * from kept;
+commit;
+```
+
+Sesudahnya `ops index-rebuild` menyebut aliran `locks` berbeda. Itu benar, karena chain masih menyimpan semuanya.
+
+**`INDEXER_LAG`:** alarmnya menyebut bagian dan alasannya. Bila sumber A yang tertinggal, tukar urutan `RPC_URLS_A`. Bila satu bagian berhenti maju, sebabnya ada di log `indexer`:
+- `The database's volume is almost full`: lihat `DATABASE_FULL`.
+- `Events of block N are missing`, berulang selama beberapa menit: semua node di `RPC_URLS_A` menyangkal event yang pernah diberikan salah satunya. Periksa blok itu di explorer. Bila event-nya memang tidak ada, mulai ulang `indexer`: ia lalu melupakan jawaban lama dan membaca ulang semua blok yang belum final.
+- `Lock N is missing`, berulang: tidak ada node di sana yang memberikan kunci itu. Tambahkan node lain ke `RPC_URLS_A`.
 
 **`NEW_FEE_TIER`:** tambahkan tingkat fee itu ke `KNOWN_FEES` di `packages/chain/src/pools-v3.ts` dan ujinya. Daftar itu ikut dibangun ke setiap bagian yang membaca pool, jadi deploy ulang `reporter`, `api`, `indexer`, dan situs, lalu terbitkan versi baru CLI. Bila hanya `reporter` yang diperbarui, `Check the inputs too` dan `kireal check` menyebut laporan yang benar sebagai berbeda. Sampai saat itu, laporan tidak melihat pool dengan fee tersebut.
 

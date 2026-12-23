@@ -7,6 +7,7 @@ import hookedPools from "../migrations/0004_hooked_pools.sql";
 import corrections from "../migrations/0005_corrections.sql";
 import alarmMessages from "../migrations/0006_alarm_messages.sql";
 import anchorBlocks from "../migrations/0007_anchor_blocks.sql";
+import lastingEvents from "../migrations/0008_lasting_events.sql";
 import { LOCKS } from "./lock.ts";
 
 /** Migrations only go forward. A released file never changes, and each one works with the previous version's code. */
@@ -18,6 +19,7 @@ export const MIGRATIONS: readonly { readonly version: number; readonly name: str
   { version: 5, name: "corrections", sql: corrections },
   { version: 6, name: "alarm_messages", sql: alarmMessages },
   { version: 7, name: "anchor_blocks", sql: anchorBlocks },
+  { version: 8, name: "lasting_events", sql: lastingEvents },
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

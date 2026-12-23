@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ETH, LogReader, MAINNET, v4PoolId } from "@kireal/chain";
 import { anchors, chainCursors, lockEvents, locks, v4Pools } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
@@ -6,11 +7,11 @@ import type { Log } from "@kireal/service-shared/log";
 import { wantedStreams } from "@kireal/service-shared/progress";
 import { asc, eq } from "drizzle-orm";
 import { keccak256, type PublicClient, toHex } from "viem";
-import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { anchorStream } from "./anchors.ts";
 import { blockTimes } from "./block-times.ts";
 import { lockStream } from "./locks.ts";
-import { round, type Stream, type StreamState } from "./stream.ts";
+import { follow, LeftOut, NOTHING, round, type Seen, type Stream, type StreamState } from "./stream.ts";
 import { allStreams } from "./streams.ts";
 import { v4PoolStream } from "./v4-pools.ts";
 
@@ -19,6 +20,8 @@ const log = { info() {}, warn() {}, debug() {} } as unknown as Log;
 const LOCKS = `0x${"10".repeat(20)}` as Address;
 const REPORTS = `0x${"20".repeat(20)}` as Address;
 const { poolManager, weth } = MAINNET.uniswap;
+/** Room for everything. */
+const LARGE = 1e15;
 
 /** Repeatable random numbers. */
 function randomFrom(seed: number) {
@@ -52,7 +55,6 @@ class FakeChain {
   /** Contracts have code from this block on. */
   deployed = 0;
   private count = 0;
-  private nextLock = 1n;
 
   constructor(private readonly random: Random) {
     this.mine(1);
@@ -61,15 +63,19 @@ class FakeChain {
   mine(count: number, carried: readonly (readonly Event[])[] = []) {
     const waiting = [...carried];
     for (let i = 0; i < count; i++) {
-      const number = BigInt(this.blocks.length);
       const events: Event[] = [];
-      if (number >= this.deployed) {
-        while (waiting.length > 0 && this.random(2)) events.push(...(waiting.shift() as Event[]));
-        for (let n = this.random(3); n > 0; n--) events.push(...this.act());
-      }
-      const hash = keccak256(toHex(`block ${number} ${this.count++}`));
-      this.blocks.push({ number, hash, timestamp: 1_800_000_000n + number, events });
+      if (this.add(events) < this.deployed) continue;
+      while (waiting.length > 0 && this.random(2)) events.push(...(waiting.shift() as Event[]));
+      // Locks are numbered in their order, so nothing new gets ahead of what is still waiting.
+      if (waiting.length === 0) for (let n = this.random(3); n > 0; n--) events.push(...this.act());
     }
+  }
+  /** Adds a block, and says which one it is. */
+  add(events: readonly Event[]): number {
+    const number = this.blocks.length;
+    const hash = keccak256(toHex(`block ${number} ${this.count++}`));
+    this.blocks.push({ number: BigInt(number), hash, timestamp: 1_800_000_000n + BigInt(number), events });
+    return number;
   }
   /** Replaces the newest blocks. Their transactions may come back in other blocks, in the same order. */
   replace(depth: number) {
@@ -104,10 +110,11 @@ class FakeChain {
         const key = { currency0, currency1, fee: 3000, tickSpacing: 60, hooks: account(this.random(300)) };
         return [event(poolManager, "Initialize", { id: v4PoolId(key), ...key, sqrtPriceX96: 1n, tick: 0 })];
       }
-      case 1:
-        return Array.from({ length: 1 + this.random(3) }, () =>
+      case 1: {
+        const last = this.state().length;
+        return Array.from({ length: 1 + this.random(3) }, (_, i) =>
           event(LOCKS, "LockCreated", {
-            lockId: this.nextLock++,
+            lockId: BigInt(last + 1 + i),
             token: account(this.random(5)),
             beneficiary: account(this.random(9)),
             creator: account(this.random(9)),
@@ -118,6 +125,7 @@ class FakeChain {
             transferable: true,
           }),
         );
+      }
       case 2: {
         const all = this.state();
         const lock = all[this.random(all.length)];
@@ -171,6 +179,35 @@ class FakeChain {
   } as unknown as PublicClient;
 }
 
+/** Locks of one token, and what happens to them. */
+const created = (lockId: bigint, transaction = `lock ${lockId}`): Event => ({
+  address: LOCKS,
+  eventName: "LockCreated",
+  args: {
+    ...{ lockId, token: account(1), beneficiary: account(2), creator: account(3), total: 1n },
+    ...{ start: 1_700_000_000n, cliff: 1_700_000_000n, duration: 3_600n, transferable: false },
+  },
+  transactionHash: keccak256(toHex(transaction)),
+});
+const offered = (lockId: bigint, to: number): Event => ({
+  address: LOCKS,
+  eventName: "BeneficiaryTransferStarted",
+  args: { lockId, from: account(2), to: account(to) },
+  transactionHash: keccak256(toHex(`offer ${lockId} ${to}`)),
+});
+const released = (lockId: bigint, amount: bigint): Event => ({
+  address: LOCKS,
+  eventName: "LockReleased",
+  args: { lockId, beneficiary: account(2), amount },
+  transactionHash: keccak256(toHex(`release ${lockId} ${amount}`)),
+});
+const anchored = (report: bigint): Event => ({
+  address: REPORTS,
+  eventName: "ReportAnchored",
+  args: { reportHash: toHex(report, { size: 32 }), token: account(1), by: account(2), l2Block: 7n, first: true },
+  transactionHash: keccak256(toHex(`anchor ${report}`)),
+});
+
 /** The rules of KirealLocks, applied to the events one after another. */
 function expectedLocks(blocks: readonly Block[]) {
   const all = new Map<unknown, { id: bigint; beneficiary: unknown; pendingBeneficiary: unknown; released: bigint }>();
@@ -196,8 +233,8 @@ beforeEach(async () => {
 });
 afterEach(() => database.close());
 
-function streamsOf(chain: FakeChain, startRange = 7n): Stream[] {
-  const reader = () => new LogReader([], { clients: [chain.client], startRange, maxRange: 50n });
+function streamsOf(chain: FakeChain, startRange = 7n, maxRange = 50n): Stream[] {
+  const reader = () => new LogReader([], { clients: [chain.client], startRange, maxRange });
   const times = blockTimes(chain.client);
   return [
     v4PoolStream({ ...MAINNET, poolManagerBlock: 0n }, reader()),
@@ -206,26 +243,52 @@ function streamsOf(chain: FakeChain, startRange = 7n): Stream[] {
   ];
 }
 class Indexer {
-  private readonly seen = new Map<string, string>();
+  private readonly seen = new Map<string, Seen>();
   readonly states = new Map<string, StreamState>();
+  /** What the streams said when their node had left something out. */
+  readonly leftOut: string[] = [];
+  volumeBytes = LARGE;
   constructor(
     private readonly chain: FakeChain,
     private readonly target: TestDatabase,
     readonly streams = streamsOf(chain),
   ) {}
 
-  /** Lets every stream run until it has nothing left to do. */
+  /** Lets every stream run until it has nothing left to do, or until its node leaves something out. */
   async catchUp() {
     for (const stream of this.streams) {
-      const report = (name: string, state: StreamState) => void this.states.set(name, state);
-      for (let more = true; more; ) {
-        const options = { db: this.target.db, client: this.chain.client, log, signal, report };
-        const result = await round(stream, options, this.seen.get(stream.name) ?? "");
-        this.seen.set(stream.name, result.seen);
-        more = result.more;
+      try {
+        await this.run(stream);
+      } catch (error) {
+        if (!(error instanceof LeftOut)) throw error;
+        this.leftOut.push(error.message);
       }
     }
   }
+  private async run(stream: Stream) {
+    const report = (name: string, state: StreamState) => void this.states.set(name, state);
+    const { db } = this.target;
+    const options = { db, client: this.chain.client, signal, report, volumeBytes: this.volumeBytes };
+    for (let more = true; more; ) {
+      const result = await round(stream, options, this.seen.get(stream.name) ?? NOTHING);
+      this.seen.set(stream.name, result.seen);
+      more = result.more;
+    }
+  }
+}
+/** What a stream reads and stores, in this order. */
+function watch(stream: Stream) {
+  const calls: string[] = [];
+  const read: Stream["read"] = async (from, ...rest) => {
+    const reading = await stream.read(from, ...rest);
+    calls.push(`read ${from}-${reading.to}`);
+    const store: typeof reading.store = async (tx, range) => {
+      calls.push(`store ${range.from}-${range.to ?? ""}`);
+      await reading.store(tx, range);
+    };
+    return { ...reading, store };
+  };
+  return { calls, stream: { ...stream, read } };
 }
 async function contents({ db }: TestDatabase) {
   return {
@@ -235,9 +298,18 @@ async function contents({ db }: TestDatabase) {
     anchors: await db.select().from(anchors).orderBy(asc(anchors.blockNumber), asc(anchors.logIndex)),
   };
 }
+/** What a database contains that starts from nothing. */
+async function contentsAnew(chain: FakeChain, streams = streamsOf(chain)) {
+  const fresh = await createTestDatabase(inject("databaseUrl"));
+  await new Indexer(chain, fresh, streams).catchUp();
+  const found = await contents(fresh);
+  await fresh.close();
+  return found;
+}
 
 describe("indexer", () => {
   it("always ends with what the chain says, through replaced blocks and slow nodes", async () => {
+    let leftOut = 0;
     for (let seed = 1; seed <= 12; seed++) {
       const random = randomFrom(seed);
       const chain = new FakeChain(random);
@@ -245,18 +317,15 @@ describe("indexer", () => {
       for (let step = 0; step < 15; step++) {
         chain.mine(1 + random(12));
         if (random(2)) chain.replace(1 + random(10));
-        chain.lag = random(4);
+        // A node can be behind, but it has the final blocks.
+        chain.lag = Math.min(random(random(3) ? 4 : 20), chain.blocks.length - 1 - chain.safe);
         await indexer.catchUp();
         chain.safe = Math.min(chain.safe + random(15), chain.blocks.length - 1 - chain.lag);
       }
       chain.lag = 0;
       // The newest second of blocks is left for the next round, so give it a few empty ones.
-      const { events: _, ...empty } = chain.blocks.at(-1) as Block;
-      const end = chain.blocks.length;
-      for (let i = 0; i < 3; i++) {
-        const number = BigInt(end + i);
-        chain.blocks.push({ ...empty, number, hash: keccak256(toHex(`end ${number}`)), events: [] });
-      }
+      for (let i = 0; i < 3; i++) chain.add([]);
+      leftOut += indexer.leftOut.length;
       await indexer.catchUp();
       const actual = await contents(database);
 
@@ -277,13 +346,262 @@ describe("indexer", () => {
       expect(actual.pools.map((p) => p.id)).toEqual(usable.map((e) => e.args.id as Hex).sort());
       expect([actual.events.length, actual.anchors.length]).toEqual([of(LOCKS), of(REPORTS)]);
 
-      // A second database that starts from nothing has exactly the same contents.
-      const fresh = await createTestDatabase(inject("databaseUrl"));
-      await new Indexer(chain, fresh).catchUp();
-      expect(await contents(fresh)).toEqual(actual);
-      await fresh.close();
+      expect(await contentsAnew(chain)).toEqual(actual);
       await database.pool.query("truncate chain_cursors, v4_pools, locks, lock_events, anchors");
     }
+    expect(leftOut).toBeGreaterThan(5);
+  });
+
+  it("works through blocks that can still change in parts, and writes only from the first change on", async () => {
+    const chain = new FakeChain(randomFrom(21));
+    chain.mine(100);
+    chain.add([]);
+    chain.safe = 10;
+    const { calls, stream } = watch(streamsOf(chain, 20n, 20n)[1] as Stream);
+    const indexer = new Indexer(chain, database, [stream]);
+    /** What it does to catch up, and whether everything is right then. */
+    const look = async () => {
+      calls.length = 0;
+      await indexer.catchUp();
+      const { locks, events } = await contentsAnew(chain, [streamsOf(chain)[1] as Stream]);
+      expect(await contents(database)).toMatchObject({ locks, events });
+      return [...calls];
+    };
+    const parts = ["11-30", "31-50", "51-70", "71-90"];
+    // Each part is stored before the next one is read, so there's only one of them in the memory.
+    expect(await look()).toEqual([
+      ...["read 0-10", "store 0-10"],
+      ...parts.flatMap((part) => [`read ${part}`, `store ${part}`]),
+      ...["read 91-100", "store 91-"],
+    ]);
+    expect(await look()).toEqual([...parts.map((part) => `read ${part}`), "read 91-100"]);
+
+    const newest = chain.add([released(1n, 5n)]);
+    chain.add([]);
+    expect([newest, await look()]).toEqual([
+      102,
+      [...parts.map((part) => `read ${part}`), "read 91-102", "store 102-"],
+    ]);
+
+    const isAboutLocks = (block?: Block) => block?.events.some(({ address }) => address === LOCKS) ?? false;
+    const before = [...chain.blocks];
+    chain.replace(45);
+    const last = chain.blocks.length - 2;
+    const first = chain.blocks.findIndex(
+      (block, n) => block.hash !== before[n]?.hash && (isAboutLocks(before[n]) || isAboutLocks(block)),
+    );
+    expect([first > 50, first <= 70, last > 100]).toEqual([true, true, true]);
+    const after = (await look()).slice(2);
+    expect(after.slice(0, 4)).toEqual(["read 51-70", `store ${first}-70`, "read 71-90", "store 71-90"]);
+    expect(after.at(-1)).toMatch(/^store \d+-$/);
+
+    // A chain can also get shorter, and then nothing may stay of what came after.
+    chain.add([released(2n, 5n)]);
+    chain.add([]);
+    await look();
+    const shorter = chain.blocks.length - 12;
+    const gone = chain.blocks.findIndex((block, n) => n > shorter - 2 && isAboutLocks(block));
+    chain.blocks.length = shorter;
+    expect((await look()).at(-1)).toBe(`store ${gone}-`);
+  });
+
+  it("leaves rows alone that were right before their blocks became final, and no others", async () => {
+    const chain = new FakeChain(randomFrom(22));
+    chain.mine(100);
+    chain.safe = 10;
+    const { calls, stream } = watch(streamsOf(chain, 20n, 20n)[1] as Stream);
+    const indexer = new Indexer(chain, database, [stream]);
+    const look = async () => {
+      calls.length = 0;
+      await indexer.catchUp();
+      const { locks, events } = await contentsAnew(chain, [streamsOf(chain)[1] as Stream]);
+      expect(await contents(database)).toMatchObject({ locks, events });
+      return calls.filter((call) => call.startsWith("store"));
+    };
+    await look();
+    chain.safe = 65;
+    expect(await look()).toEqual([]);
+    expect(calls).toEqual(["read 11-30", "read 31-50", "read 51-65", "read 66-85", "read 86-99"]);
+    // And the blocks after them can still change.
+    chain.replace(20);
+    expect(await look()).toHaveLength(2);
+
+    // Everything after a block that isn't the same any more is written again, also what isn't final yet.
+    chain.replace(30);
+    chain.safe = chain.blocks.length - 6;
+    const stored = await look();
+    expect(stored.length).toBeGreaterThan(1);
+    expect(stored.at(-1)).toBe(`store ${chain.safe + 1}-`);
+
+    // If somebody has moved the cursor, all rows are written again, even if they were right a moment ago.
+    await database.pool.query("update locks set released = 7");
+    await database.pool.query("update chain_cursors set next_block = first_block, head_block = first_block - 1");
+    expect((await look())[0]).toBe("store 0-19");
+    // Also where nothing has happened, because there can be rows that somebody has invented.
+    const quiet = chain.add([]);
+    chain.safe = chain.add([]);
+    chain.add([]);
+    await look();
+    await database.pool.query(`
+      update chain_cursors set next_block = ${quiet}, head_block = ${quiet - 1};
+      insert into lock_events select (jsonb_populate_record(e, '{"tx_hash": "0x", "block_number": ${quiet}}')).*
+        from lock_events e limit 1`);
+    expect((await look())[0]).toBe(`store ${quiet}-${chain.safe}`);
+  });
+
+  it("keeps its rows if a node leaves out events that were there before, and asks another one", async () => {
+    const chain = new FakeChain(() => 0);
+    for (let n = 1n; n <= 60n; n++) chain.add([created(n), anchored(n), released(n, 1n), anchored(n + 100n)]);
+    let known = 1_000;
+    const asked: string[] = [];
+    /** After the first blocks, it only knows the first half of the events. */
+    const behind = {
+      ...chain.client,
+      getLogs: async (query: never) => {
+        asked.push("behind");
+        const logs = (await chain.client.getLogs(query)) as unknown as { blockNumber: bigint; logIndex: number }[];
+        return logs.filter(({ blockNumber, logIndex }) => blockNumber <= known || logIndex < 2);
+      },
+    } as unknown as PublicClient;
+    const other = {
+      ...chain.client,
+      getLogs: (query: never) => {
+        asked.push("other");
+        return chain.client.getLogs(query);
+      },
+    } as unknown as PublicClient;
+    let now = 0;
+    const sleep = async (ms: number) => {
+      now += ms;
+    };
+    const reader = () => new LogReader([], { clients: [behind, other], startRange: 100n, now: () => now, sleep });
+    const times = blockTimes(chain.client);
+    for (const stream of [lockStream(LOCKS, 0n, reader(), times), anchorStream(REPORTS, 0n, reader(), times)]) {
+      const indexer = new Indexer(chain, database, [stream]);
+      const count = async () => {
+        await indexer.catchUp();
+        const { events, anchors } = await contents(database);
+        return (stream.name === "locks" ? events : anchors).length;
+      };
+      chain.safe = 20;
+      // What was left out from the beginning is welcome as soon as somebody knows it.
+      known = 30;
+      expect(await count()).toBe(89);
+      known = 1_000;
+      expect(await count()).toBe(118);
+      const before = await contents(database);
+
+      // Before its blocks are final, and when they become final.
+      for (const safe of [20, 40]) {
+        chain.safe = safe;
+        known = 30;
+        asked.length = 0;
+        await indexer.catchUp();
+        expect([asked, indexer.leftOut.at(-1)]).toEqual([["behind"], "Events of block 31 are missing"]);
+        expect(await contents(database)).toEqual(before);
+        await indexer.catchUp();
+        expect(new Set(asked.slice(1))).toEqual(new Set(["other"]));
+        expect(await contents(database)).toEqual(before);
+        // Later it gets another chance.
+        known = 1_000;
+        now += 60_000;
+        await indexer.catchUp();
+        expect(asked.at(-1)).toBe("behind");
+      }
+      expect(indexer.leftOut).toHaveLength(2);
+    }
+  });
+
+  it("finds a lock that a node has left out by its number, and goes back for it", async () => {
+    // It shows as soon as there's another lock, or when something happens to it.
+    for (const { missing, next, isFinal, cursor } of [
+      { missing: 4n, next: created(5n), isFinal: true, cursor: { nextBlock: 13n, headBlock: 12n } },
+      { missing: 4n, next: released(4n, 7n), isFinal: true, cursor: { nextBlock: 13n, headBlock: 12n } },
+      // Without an older lock, everything is read again since there is a contract.
+      { missing: 1n, next: created(2n), isFinal: true, cursor: { nextBlock: 11n, headBlock: 10n } },
+      // Blocks that aren't final yet are read again anyway.
+      { missing: 4n, next: created(5n), isFinal: false, cursor: { nextBlock: 11n, headBlock: 15n } },
+    ]) {
+      const other = { stream: "other", firstBlock: 0n, nextBlock: 1_000n, headBlock: 1_005n };
+      await database.db.insert(chainCursors).values(other);
+      const chain = new FakeChain(() => 0);
+      chain.deployed = 11;
+      for (let i = 0; i < 10; i++) chain.add([]);
+      await new Indexer(chain, database, [streamsOf(chain)[1] as Stream]).catchUp();
+      for (let id = 1n; id <= missing; id++) chain.add([created(id)]);
+      chain.safe = isFinal ? chain.add([]) : 10;
+      chain.add([]);
+      chain.add([]);
+      const forgetful = {
+        ...chain.client,
+        getLogs: async (query: never) =>
+          ((await chain.client.getLogs(query)) as unknown as Event[]).filter(
+            ({ eventName, args }) => eventName !== "LockCreated" || args.lockId !== missing,
+          ),
+      } as unknown as PublicClient;
+      let now = 0;
+      const sleep = async (ms: number) => {
+        now += ms;
+      };
+      const reader = new LogReader([], { clients: [forgetful, chain.client], now: () => now, sleep });
+      const indexer = new Indexer(chain, database, [lockStream(LOCKS, 0n, reader, blockTimes(chain.client))]);
+      await indexer.catchUp();
+      expect([indexer.leftOut, (await contents(database)).locks.length]).toEqual([[], Number(missing) - 1]);
+
+      chain.add([next]);
+      chain.add([]);
+      await indexer.catchUp();
+      expect(indexer.leftOut).toEqual([`Lock ${missing} is missing`]);
+      // Whoever asks how far the index goes gets the truth.
+      const cursors = await database.db.select().from(chainCursors).orderBy(asc(chainCursors.stream));
+      expect(cursors).toMatchObject([{ stream: "locks", firstBlock: 11n, ...cursor }, other]);
+      // The other node is asked now.
+      await indexer.catchUp();
+      expect(indexer.leftOut).toHaveLength(1);
+      const { locks, events } = await contentsAnew(chain, [streamsOf(chain)[1] as Stream]);
+      expect(await contents(database)).toMatchObject({ locks, events });
+      await database.pool.query("truncate chain_cursors, locks, lock_events");
+    }
+  });
+
+  it("goes on after every failure, and only trusts its rows if it knows what was stored", async () => {
+    const chain = new FakeChain(randomFrom(24));
+    chain.mine(60);
+    chain.safe = 20;
+    const { calls, stream } = watch(streamsOf(chain, 50n)[1] as Stream);
+    let fail: Error | null = null;
+    const failing: Stream = {
+      ...stream,
+      read: async (...args) => {
+        const error = fail;
+        fail = null;
+        if (error) throw error;
+        return stream.read(...args);
+      },
+    };
+    const ending = new AbortController();
+    const running = follow(failing, {
+      ...{ db: database.db, client: chain.client, log, report() {}, volumeBytes: LARGE },
+      ...{ signal: ending.signal, pollMs: 5, retryMs: 5 },
+    });
+    /** What it does after a failure, until it has read twice without storing anything. */
+    const after = async (error: Error) => {
+      calls.length = 0;
+      fail = error;
+      await vi.waitFor(() => {
+        expect(fail).toBeNull();
+        expect(calls.slice(-2).every((call) => call === "read 21-59")).toBe(true);
+        expect(calls.length).toBeGreaterThan(1);
+      });
+      return calls.filter((call) => call.startsWith("store"));
+    };
+    await vi.waitFor(() => expect(calls.slice(-2)).toEqual(["read 21-59", "read 21-59"]));
+    expect(await after(new LeftOut("Events of block 30 are missing"))).toEqual([]);
+    expect(await after(new Error("the connection broke"))).toEqual(["store 21-"]);
+    ending.abort();
+    await running;
+    const { locks, events } = await contentsAnew(chain, [streamsOf(chain)[1] as Stream]);
+    expect(await contents(database)).toMatchObject({ locks, events });
   });
 
   it("follows the head until a contract exists, and then misses nothing", async () => {
@@ -325,8 +643,10 @@ describe("indexer", () => {
       delete from anchors where block_number > 40;
       insert into anchors select (jsonb_populate_record(a, jsonb_build_object('tx_hash', a.tx_hash || '0'))).*
         from anchors a`);
-    // Nothing goes on after a lock that isn't there, so nobody gets to see half of the truth.
-    await expect(new Indexer(chain, database).catchUp()).rejects.toThrow("Failed query");
+    // The numbers of the locks don't go on where they should, so nobody gets to see half of the truth.
+    const again = new Indexer(chain, database);
+    await again.catchUp();
+    expect(again.leftOut).toEqual(["Lock 10000 is missing"]);
 
     // What docs/14 section 2 tells people to do.
     await database.pool.query("update chain_cursors set next_block = first_block");
@@ -357,6 +677,65 @@ describe("indexer", () => {
     expect([await db.select().from(v4Pools), await db.select().from(chainCursors)]).toEqual([[], []]);
   });
 
+  it("stores nothing while the volume is almost full, and goes on when there's room again", async () => {
+    const chain = new FakeChain(randomFrom(25));
+    chain.mine(60);
+    chain.safe = 30;
+    const { db, pool } = database;
+    const { rows } = await pool.query<{ databases: string; log: string }>(
+      "select pg_tablespace_size('pg_default') as databases, (select sum(size) from pg_ls_waldir()) as log",
+    );
+    const [databases, ownLog] = [Number(rows[0]?.databases), Number(rows[0]?.log)];
+    const indexer = new Indexer(chain, database);
+    // This would be enough for the databases alone.
+    indexer.volumeBytes = (databases + ownLog / 2) / 0.95;
+    await expect(indexer.catchUp()).rejects.toThrow("The database's volume is almost full");
+    expect([await contents(database), await db.select().from(chainCursors)]).toEqual([
+      { pools: [], locks: [], events: [], anchors: [] },
+      [],
+    ]);
+    indexer.volumeBytes = LARGE;
+    await indexer.catchUp();
+    const before = await contents(database);
+    expect(before).toEqual(await contentsAnew(chain));
+
+    // The same for blocks that can still change. As long as nothing is new there, it isn't in the way.
+    indexer.volumeBytes = databases / 0.95;
+    await indexer.catchUp();
+    chain.add([created(BigInt(expectedLocks(chain.blocks).length + 1))]);
+    chain.add([]);
+    await expect(indexer.catchUp()).rejects.toThrow("The database's volume is almost full");
+    expect(await contents(database)).toEqual(before);
+  });
+
+  it("loses nothing but old offers to what docs/14 says about a database that is full of them", async () => {
+    const chain = new FakeChain(randomFrom(26));
+    chain.mine(200);
+    // One offer that was accepted, one that still stands, and one after a release.
+    const last = BigInt(expectedLocks(chain.blocks).length);
+    chain.add([created(last + 1n, "a"), created(last + 2n, "a"), created(last + 3n, "a")]);
+    for (let to = 3; to < 40; to++) chain.add([1n, 2n, 3n].map((n) => offered(last + n, to)));
+    chain.add([released(last + 3n, 1n)]);
+    chain.add([]);
+    await new Indexer(chain, database).catchUp();
+    const before = await contents(database);
+
+    const text = readFileSync(new URL("../../../docs/14-OPERATIONS.md", import.meta.url), "utf8");
+    const [, advice] = /\*\*`DATABASE_FULL`:\*\*.*?```sql\n(.*?)```/s.exec(text) ?? [];
+    await database.pool.query(advice as string);
+    const after = await contents(database);
+    expect(after).toMatchObject({ locks: before.locks, pools: before.pools, anchors: before.anchors });
+    const isOld = (event: (typeof before.events)[number], n: number) =>
+      event.kind === "offered" &&
+      before.events.slice(n + 1).some(({ lockId, kind }) => lockId === event.lockId && kind !== "released");
+    expect(after.events).toEqual(before.events.filter((event, n) => !isOld(event, n)));
+    expect(before.events.length - after.events.length).toBeGreaterThan(108);
+    // The changing part of every lock still follows from its events.
+    await database.pool.query("update chain_cursors set next_block = 200, head_block = 199");
+    await new Indexer(chain, database).catchUp();
+    expect((await contents(database)).locks).toEqual(before.locks);
+  });
+
   it("shows new rows and how far they go at the same moment, or neither", async () => {
     const chain = new FakeChain(randomFrom(7));
     chain.mine(60);
@@ -381,8 +760,8 @@ describe("indexer", () => {
     /** One round of each stream, which only reads what has become final. */
     const settle = async () => {
       for (const stream of indexer.streams) {
-        const options = { db: database.db, client: chain.client, signal, report() {} };
-        expect(await round(stream, options, "")).toEqual({ more: true, seen: "" });
+        const options = { db: database.db, client: chain.client, signal, report() {}, volumeBytes: LARGE };
+        expect(await round(stream, options, NOTHING)).toMatchObject({ more: true, seen: { isStored: false } });
       }
       const cursors = await database.db.select().from(chainCursors);
       expect(cursors).toHaveLength(3);
@@ -463,40 +842,24 @@ describe("indexer", () => {
   });
 
   it("keeps up with more new locks at once than a statement may have parameters", async () => {
-    const chain = new FakeChain(randomFrom(9));
-    const created = (lockId: bigint): Event => ({
-      address: LOCKS,
-      eventName: "LockCreated",
-      args: {
-        ...{ lockId, token: account(1), beneficiary: account(2), creator: account(3), total: 1n },
-        ...{ start: 1_700_000_000n, cliff: 1_700_000_000n, duration: 3_600n, transferable: false },
-      },
-      transactionHash: keccak256(toHex(`many ${(lockId - 1n) / 100n}`)),
-    });
-    const block = (name: string, events: readonly Event[]) => {
-      const number = BigInt(chain.blocks.length);
-      const hash = keccak256(toHex(`${name} ${number}`));
-      chain.blocks.push({ number, hash, timestamp: 1_800_000_000n + number, events });
-    };
+    const chain = new FakeChain(() => 0);
+    /** A hundred of them share a transaction. */
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, i) => created(BigInt(i + 1), `many ${Math.floor(i / 100)}`));
     const [, stream] = streamsOf(chain, 50n) as [Stream, Stream];
     const indexer = new Indexer(chain, database, [stream]);
     const inDatabase = async () => {
       const { rows } = await database.pool.query("select count(*)::integer as n, max(id)::integer as last from locks");
       return rows[0];
     };
-    block("before", [created(70_000n)]);
-    for (let i = 0; i < 3; i++) block("before", []);
-    await indexer.catchUp();
-    expect(await inDatabase()).toEqual({ n: 1, last: 70_000 });
-    // That block is replaced by one with very many locks, but without this one.
-    chain.blocks.splice(-4);
-    block(
-      "after",
-      Array.from({ length: 66_000 }, (_, i) => created(BigInt(i + 1))),
-    );
-    for (let i = 0; i < 4; i++) block("after", []);
-    await indexer.catchUp();
-    expect(await inDatabase()).toEqual({ n: 66_000, last: 66_000 });
+    // The block of the first ones is replaced by one with very many.
+    for (const count of [3, 66_000]) {
+      chain.blocks.length = 1;
+      chain.add(many(count));
+      for (let i = 0; i < 4; i++) chain.add([]);
+      await indexer.catchUp();
+      expect(await inDatabase()).toEqual({ n: count, last: count });
+    }
   });
 
   it("doesn't move past final blocks that a node doesn't have yet", async () => {
@@ -524,10 +887,7 @@ describe("indexer", () => {
     const times = blockTimes(chain.client);
     const streams = [lockStream(LOCKS, 0n, reader(), times), anchorStream(REPORTS, 0n, reader(), times)];
     await new Indexer(chain, database, streams).catchUp();
-    const fresh = await createTestDatabase(inject("databaseUrl"));
-    await new Indexer(chain, fresh, streamsOf(chain).slice(1)).catchUp();
-    const [actual, expected] = [await contents(database), await contents(fresh)];
-    await fresh.close();
+    const [actual, expected] = [await contents(database), await contentsAnew(chain, streamsOf(chain).slice(1))];
     expect(expected.anchors.length).toBeGreaterThan(5);
     expect(actual).toEqual(expected);
   });

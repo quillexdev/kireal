@@ -8,9 +8,14 @@ remove it. The site doesn't promise anything listed here.
 - **What:** the Railway workspace is on the Hobby plan. The specification assumes Pro.
 - **Why:** plans are the owner's choice, and this build doesn't change paid plans.
 - **Effect:** a replica gets at most 8 GB of memory and a volume holds at most 5 GB. Services are sized to fit. If the
-  database ever fills 90% of its volume, new reports stop until there is more room. Everything else keeps working.
+  database ever fills 90% of its volume, new reports stop until there is more room. At 95%, the index stops too, and new
+  locks and pools don't show up. What is there already can still be read.
+- **Who could cause it:** anybody who pays for enough events. Kireal keeps all events of its contracts, and the cheapest
+  one is to offer the same lock to somebody again and again. That takes about 3,300 gas and 400 bytes each time, so
+  filling the volume costs about 0.75 ETH at a gas price of 0.02 gwei.
 - **Remedy:** move the workspace to Pro, raise the sizes in `scripts/railway.mjs` and run
-  `node scripts/railway.mjs setup`. `docs/14` section 2 describes what to do about a full database.
+  `node scripts/railway.mjs setup`. `docs/14` section 2 describes what to do about a full database, and how to get rid of
+  such offers.
 
 ## Launch curves and Uniswap v2
 

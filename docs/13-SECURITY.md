@@ -13,6 +13,7 @@
 |---|---|---|
 | Bug di `KirealLocks` | Kontrak kecil, tanpa admin, invariant, cakupan 100%, mutasi, tinjauan berulang | Bug yang tidak ditemukan bisa mengunci atau membocorkan token, dan tidak ada yang bisa menghentikannya |
 | Pembuat kunci menyesal atau salah isi | Ringkasan dan kotak centang sebelum tanda tangan | Tidak bisa dibatalkan. Itu memang tujuannya |
+| Kunci yang sama ditawarkan jutaan kali untuk memenuhi database | Indexer membaca bagian demi bagian dan berhenti di 95% volume, laporan baru di 90% (D-110) | Laporan baru dan indeks berhenti sampai ada tempat lagi. Biayanya ada di `KNOWN_LIMITS.md` |
 | Penerbit token membekukan atau mengubah saldo | Peringatan sebelum mengunci | Pencairan bisa terhenti |
 | Rumus salah | Dua mesin, quoter Uniswap, `KirealMath`, hitung ulang di browser | Kesalahan yang sama di semuanya |
 | RPC berbohong | Dua penyedia pada blok yang sama | Keduanya salah dengan cara sama |

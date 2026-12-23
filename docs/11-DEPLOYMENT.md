@@ -113,7 +113,7 @@ Alamat infrastruktur uji dihitung dari nonce dompet TestInfra, jadi juga diketah
 
 | Service | Nama |
 |---|---|
-| `reporter` | `DATABASE_VOLUME_BYTES` (opsional, bawaan 5.000.000.000, juga untuk `api`), `REPORT_CONCURRENCY` (opsional, bawaan 4: laporan yang dibuat bersamaan). Mesin kedua dibaca dari `engine/release.json` (D-51) |
+| `reporter` | `DATABASE_VOLUME_BYTES` (opsional, bawaan 5.000.000.000, juga untuk `api` dan `indexer`), `REPORT_CONCURRENCY` (opsional, bawaan 4: laporan yang dibuat bersamaan). Mesin kedua dibaca dari `engine/release.json` (D-51) |
 | `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_INFRA_PRIVATE_KEY` dan `TEST_MNEMONIC` (bukan production), `CANARY_PRIVATE_KEY` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `PREVIEW_SECRET`, dan yang opsional: `DATABASE_VOLUME_BYTES`, `ALERT_WEBHOOK_URL`, `DATA_DIR` (bawaan `/data`), `BACKUP_DIR` (bawaan `/data/backups`). Di `rehearsal` juga `ANVIL_URL`, pintu privat rantai uji |
 
 **Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_MATH_ADDRESS`, `NEXT_PUBLIC_LOCKS_ADDRESS`, `NEXT_PUBLIC_REPORTS_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `PREVIEW_SECRET`, sama dengan milik `ops`, untuk memeriksa cookie bertanda tangan yang membuka Locks bagi suite canary. Semuanya dipasang dengan `node scripts/vercel.mjs variables <environment>`. **Berubah:** `NEXT_PUBLIC_WC_PROJECT_ID` tidak dipakai (D-70).

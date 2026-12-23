@@ -31,7 +31,13 @@ export async function startPostgres() {
     stdio: "ignore",
   });
   const port = await freePort();
-  const settings = { listen_addresses: "127.0.0.1", fsync: "off", max_connections: "200" };
+  const settings = {
+    listen_addresses: "127.0.0.1",
+    fsync: "off",
+    max_connections: "200",
+    // Each query stays in one process. On a full machine there's no room for more of them.
+    max_parallel_workers_per_gather: "0",
+  };
   const flags = Object.entries(settings).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
   const server = spawn(join(BIN, "postgres"), ["-D", data, "-k", folder, "-p", String(port), ...flags], {
     ...user,

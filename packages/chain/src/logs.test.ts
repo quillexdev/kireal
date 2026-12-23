@@ -146,6 +146,29 @@ describe("LogReader", () => {
     await expect(waiting.read(query, 50n, 99n, ending.signal, { isFinal: true })).rejects.toThrow("still waiting");
   });
 
+  it("asks the others for a minute after an answer in which something was missing", async () => {
+    const clock = { ms: 0 };
+    const [node, other] = [endpoint(() => {}, clock), endpoint(() => {}, clock)];
+    const asked = async (reader: LogReader) => {
+      const { distrust } = await reader.read(query, 0n, 9n, signal);
+      return { distrust, times: [node.asked.length, other.asked.length], at: clock.ms };
+    };
+    const both = readerOf([node, other], clock);
+    const first = await asked(both);
+    first.distrust();
+    expect([first.times, (await asked(both)).times]).toEqual([
+      [1, 0],
+      [1, 1],
+    ]);
+    clock.ms = 60_000;
+    expect((await asked(both)).times).toEqual([2, 1]);
+
+    // If there are no others, there's nothing to wait for.
+    const alone = readerOf([node], clock);
+    (await asked(alone)).distrust();
+    expect(await asked(alone)).toMatchObject({ times: [4, 1], at: 60_000 });
+  });
+
   it("moves on when an endpoint is down for longer, and comes back to it later", async () => {
     const clock = { ms: 0 };
     let down = true;

@@ -167,6 +167,17 @@ describe("a lock", () => {
       eventCount: 154,
     });
     expect((await read(app, "/v1/locks/6", lockDetail)).events).toEqual([shown(other)]);
+    // Somebody offers the same lock again and again.
+    for (const [count, shown] of [
+      [9_845, 9_999],
+      [1, 10_000],
+      [1, 10_000],
+    ]) {
+      await database.pool.query(`
+        insert into lock_events select '0x' || encode(sha256(gen_random_uuid()::text::bytea), 'hex'), 0, 5, 'offered',
+          '${address(9)}', null, 1000, now() from generate_series(1, ${count})`);
+      expect((await read(app, "/v1/locks/5", lockDetail)).eventCount).toBe(shown);
+    }
   });
 
   it("isn't there, whatever number somebody asks for", async () => {

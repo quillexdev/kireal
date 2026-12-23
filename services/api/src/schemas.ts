@@ -222,7 +222,7 @@ export const lockDetail = lockSchema
         }),
       )
       .openapi({ description: "The newest 100, newest first" }),
-    eventCount: z.int(),
+    eventCount: z.int().openapi({ description: "How many events there are. Nobody counts beyond 10,000" }),
   })
   .openapi("LockDetail");
 export type LockDetail = z.infer<typeof lockDetail>;
