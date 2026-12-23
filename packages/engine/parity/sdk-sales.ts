@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { type Random, random } from "../../../engine/vectors/random.mjs";
 import { MAX_SQRT_PRICE, MIN_SQRT_PRICE, type PoolState, sell, sqrtPriceAtTick } from "../src/index.ts";
-import { core, fromJsbi, sdk, toJsbi } from "./sdk.ts";
+import { core, fromJsbi, sdk, sellWithSdk, toJsbi } from "./sdk.ts";
 
 const TIERS = [
   [100, 1],
@@ -76,12 +76,18 @@ export function compareSales(part: number): void {
       limit?: bigint,
     ) => {
       const input = core.CurrencyAmount.fromRawAmount(pool.zeroForOne ? T0 : T1, toJsbi(amount));
-      const [output, after] = await sdkPool.getOutputAmount(input, limit && toJsbi(limit));
+      const [output, after] = await sdkPool.getOutputAmount(input, limit === undefined ? limit : toJsbi(limit));
       const sale = sell(pool, amount, limit);
       const { sqrtPrice, liquidity, tick } = sale.state;
       const a = `${sale.out} ${sqrtPrice} ${liquidity} ${tick}`;
       const b = `${fromJsbi(output.quotient)} ${fromJsbi(after.sqrtRatioX96)} ${fromJsbi(after.liquidity)} ${after.tickCurrent}`;
       if (a !== b) expect.fail(`${what} differs for seed ${seed}:\n${a}\n${b}`);
+      if (limit === undefined) {
+        // This is how snapshot.ts asks the SDK, with the ticks of a snapshot instead of a complete pool.
+        const end = await sellWithSdk(pool, amount);
+        const c = `${end.out} ${end.sqrtPrice} ${end.liquidity} ${end.tick}`;
+        if (c !== b) expect.fail(`${what} differs with the ticks of a snapshot, for seed ${seed}:\n${c}\n${b}`);
+      }
       return { sale, after };
     };
     for (let seed = part; seed <= 3_000; seed += 8) {

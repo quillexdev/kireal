@@ -5,20 +5,41 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const PARTS = 8;
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const rust = join(root, "engine/rust");
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-if (git("status", "--porcelain") !== "") throw new Error("Only a clean checkout can be released");
-const sourceCommit = git("rev-parse", "HEAD");
-const version = /^version = "(.+)"$/m.exec(readFileSync(join(rust, "Cargo.toml"), "utf8"))?.[1];
-if (!version) throw new Error("Cargo.toml has no version");
+
+/** Adds up what the parts of the comparison have counted. It's the last thing that each of them prints. */
+function countsOf(comparisons) {
+  const sum = {};
+  for (const output of comparisons) {
+    const [, counts] = /^part \d+ of \d+, no difference: (\{.*\})\s*$/ms.exec(output) ?? [];
+    if (!counts) throw new Error("A part of the comparison doesn't say what it has counted");
+    for (const [what, count] of Object.entries(JSON.parse(counts))) sum[what] = (sum[what] ?? 0) + count;
+  }
+  return sum;
+}
+/** The evidence for E4, with the numbers of the comparison that just ran. */
+function evidenceForSales(comparisons) {
+  let snapshots = 0;
+  let reports = 0;
+  for (const [what, count] of Object.entries(countsOf(comparisons))) {
+    const [kind, outcome] = what.split(": ");
+    // The others are formulas, damaged snapshots and the known answers of docs/04.
+    if (kind !== "random" && kind !== "extreme") continue;
+    snapshots += count;
+    if (outcome === "report") reports += count;
+  }
+  if (reports === 0) throw new Error("The comparison hasn't seen a single report");
+  const [all, some] = [snapshots, reports].map((n) => n.toLocaleString("en-US"));
+  return `${all} random snapshots, of which ${some} gave the same report as the first engine, and the others the same refusal. The first engine matched Uniswap's own contracts in 1,049 sales`;
+}
 
 /** What docs/05 section 5.2 lists, and how this engine is checked for it. The website shows exactly this. */
-const PROPERTIES = [
+export const propertiesOf = (comparisons) => [
   [
     "E1",
     "A product divided by a number is exact, or refused when it needs more than 256 bits",
@@ -26,13 +47,13 @@ const PROPERTIES = [
   ],
   ["E2", "Rounding up and rounding down differ by one unit at most", "200,000 random price ranges"],
   ["E3", "A step never takes more than what is left, and never passes its target price", "200,000 random steps"],
-  [
-    "E4",
-    "A sale matches Uniswap step by step",
-    "20,000 random reports, the same as the first engine, which matched Uniswap's own contracts in 1,049 sales",
-  ],
+  ["E4", "A sale matches Uniswap step by step", evidenceForSales(comparisons)],
   ["E5", "Every tick has a price inside Uniswap's range", "all 1,774,545 ticks"],
-  ["E6", "Prices rise with every tick, and each price leads back to its tick", "all 1,774,545 ticks"],
+  [
+    "E6",
+    "Prices rise with every tick, and every price below the last one leads back to its tick",
+    "all 1,774,545 ticks, and the way back for the 1,774,544 below the last one, whose price no pool can reach",
+  ],
   [
     "C1",
     "The two reserves of a launch curve, multiplied, never fall below where they started",
@@ -48,7 +69,6 @@ const PROPERTIES = [
   ["V2", "Vesting never passes the total, and reaches it at the end", "50,000 random schedules"],
 ];
 
-const folder = mkdtempSync(join(tmpdir(), "engine-release-"));
 function run(name, command, args, { cwd = root, env = {} } = {}) {
   return new Promise((done, stop) => {
     const started = performance.now();
@@ -68,7 +88,7 @@ function run(name, command, args, { cwd = root, env = {} } = {}) {
   });
 }
 /** Builds a copy of the source in its own folder, so that a path that slips into the binary shows. */
-async function build(place) {
+async function build(folder, place) {
   const cwd = join(folder, place, "rust");
   mkdirSync(cwd, { recursive: true });
   cpSync(rust, cwd, { recursive: true, filter: (file) => !file.endsWith("target") });
@@ -80,8 +100,14 @@ async function build(place) {
   return join(target, "x86_64-unknown-linux-musl/release/kireal_engine");
 }
 
-try {
-  const [binary, again] = await Promise.all([build("one"), build("another/deeper")]);
+async function release(folder) {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  if (git("status", "--porcelain") !== "") throw new Error("Only a clean checkout can be released");
+  const sourceCommit = git("rev-parse", "HEAD");
+  const version = /^version = "(.+)"$/m.exec(readFileSync(join(rust, "Cargo.toml"), "utf8"))?.[1];
+  if (!version) throw new Error("Cargo.toml has no version");
+
+  const [binary, again] = await Promise.all([build(folder, "one"), build(folder, "another/deeper")]);
   const bytes = readFileSync(binary);
   if (!bytes.equals(readFileSync(again))) throw new Error("Two builds of the same source gave different binaries");
   const engineSha256 = createHash("sha256").update(bytes).digest("hex");
@@ -89,13 +115,15 @@ try {
 
   // The timing runs alone. The other checks would slow it down.
   await run("heaviest snapshot", "node", ["engine/parity/heaviest.mjs", binary]);
-  await Promise.all([
+  const [comparisons] = await Promise.all([
+    Promise.all(
+      Array.from({ length: PARTS }, (_, i) =>
+        run(`comparison ${i + 1}/${PARTS}`, "node", ["engine/parity/compare.mjs", binary, `${i + 1}/${PARTS}`]),
+      ),
+    ),
     run("format", "cargo", ["fmt", "--check"], { cwd: rust }),
     run("lint", "cargo", ["clippy", "--locked", "--all-targets", "--", "-D", "warnings"], { cwd: rust }),
     run("tests", "cargo", ["test", "--locked"], { cwd: rust, env: { CARGO_TARGET_DIR: join(folder, "tests") } }),
-    ...Array.from({ length: PARTS }, (_, i) =>
-      run(`comparison ${i + 1}/${PARTS}`, "node", ["engine/parity/compare.mjs", binary, `${i + 1}/${PARTS}`]),
-    ),
   ]);
 
   const verdict = {
@@ -107,10 +135,22 @@ try {
     axioms: [],
     provedAt: null,
     testedAt: new Date().toISOString(),
-    properties: PROPERTIES.map(([id, statement, evidence]) => ({ id, statement, status: "tested", evidence })),
+    properties: propertiesOf(comparisons).map(([id, statement, evidence]) => ({
+      id,
+      statement,
+      status: "tested",
+      evidence,
+    })),
   };
-  const release = gzipSync(JSON.stringify({ verdict, binary: bytes.toString("base64") }));
-  console.log(`\nRELEASE:${release.toString("base64")}`);
-} finally {
-  rmSync(folder, { recursive: true, force: true });
+  const packed = gzipSync(JSON.stringify({ verdict, binary: bytes.toString("base64") }));
+  console.log(`\nRELEASE:${packed.toString("base64")}`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const folder = mkdtempSync(join(tmpdir(), "engine-release-"));
+  try {
+    await release(folder);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }

@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import { brokenSnapshot, randomSnapshot } from "../../../engine/vectors/random.mjs";
 import { EngineError, run } from "../../../engine/vectors/reference.mjs";
-import { computeReport, KirealError } from "../src/index.ts";
+import { computeReport, KirealError, parseResult, parseSnapshot } from "../src/index.ts";
+import { troubleWithSizes } from "./sizes.ts";
 
 export const SHARDS = 8;
 const outcome = (work: () => string): string => {
@@ -14,7 +15,10 @@ const outcome = (work: () => string): string => {
 };
 const ours = (text: string) =>
   outcome(() => {
-    const { result, hash } = computeReport(new TextEncoder().encode(text));
+    const snapshot = new TextEncoder().encode(text);
+    const { result, hash } = computeReport(snapshot);
+    const trouble = troubleWithSizes(parseResult(result), parseSnapshot(snapshot).pools);
+    if (trouble) expect.fail(`${trouble}:\n${text}`);
     return `${new TextDecoder().decode(result)}${hash}`;
   });
 const reference = (text: string) =>
@@ -23,7 +27,10 @@ const reference = (text: string) =>
     return `${result}${hash}`;
   });
 
-/** One eighth of 10,000 random snapshots and 2,000 damaged ones. Every byte has to match the reference engine. */
+/**
+ * One eighth of 10,000 random snapshots and 2,000 damaged ones. Every byte has to match the reference engine, and in
+ * every report a larger sale never pays less, no pool alone pays more, and nothing is sold that wasn't asked for.
+ */
 export function compareWithReference(shard: number): void {
   it(`matches the reference engine, part ${shard} of ${SHARDS}`, { timeout: 400_000 }, () => {
     const seen: Record<string, number> = {};

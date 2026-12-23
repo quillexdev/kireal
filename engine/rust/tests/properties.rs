@@ -67,9 +67,11 @@ fn e3_a_step_stays_within_its_amount_and_its_target() {
     assert!(reached > 10_000 && stopped > 10_000, "{reached} {stopped}");
 }
 
-/// E5 and E6 for every one of the 1,774,545 ticks: prices stay in range and rise, and the way back finds the tick.
+/// E5 and E6: the prices of all 1,774,545 ticks stay in range and rise, and the way back finds every tick below the
+/// last one. The last one's price is refused, as it is by Uniswap, because no pool can reach it.
 #[test]
 fn e5_e6_every_tick() {
+    assert_eq!(MAX_TICK - MIN_TICK + 1, 1_774_545);
     let parts = std::thread::available_parallelism().map_or(4, |n| n.get().min(8)) as i32;
     std::thread::scope(|scope| {
         for part in 0..parts {
