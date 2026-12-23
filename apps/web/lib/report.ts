@@ -105,5 +105,8 @@ export function checkOf(report: Report): CheckView {
   }
 }
 
+/** So many of the newest reports come with the first page: ten for its list, and the rest to find one for its picture. */
+export const HOME_REPORTS = 50;
+
 /** What the second engine is written in. */
 export const ENGINE_NAME = { rust: "Rust", "rattle-safe": "Rattle", "rattle-proved": "Rattle" } as const;

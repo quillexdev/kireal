@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { HOME_REPORTS, HomePicture, RecentReports } from "@/components/report/home-reports";
+import { HomePicture, RecentReports } from "@/components/report/home-reports";
 import { TokenSearch } from "@/components/site/token-search";
 import { Section } from "@/components/ui/section";
 import { type Page, paths, type ReportItem } from "@/lib/api";
+import { HOME_REPORTS } from "@/lib/report";
 import { early } from "@/lib/server";
 
 export const metadata: Metadata = {

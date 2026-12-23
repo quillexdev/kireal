@@ -8,10 +8,9 @@ import { Ago } from "@/components/ui/time";
 import { getJson, type Page, paths, type ReportItem } from "@/lib/api";
 import { amountText, countText, formatRatio, momentText, share, symbolOf } from "@/lib/format";
 import { useQuery } from "@/lib/query";
-import { quoteUnit } from "@/lib/report";
+import { HOME_REPORTS, quoteUnit } from "@/lib/report";
 import { FaceAndContent } from "./face-and-content";
 
-export const HOME_REPORTS = 50;
 type Reports = Page<ReportItem>;
 
 const useReports = (initial: Reports | null) =>
