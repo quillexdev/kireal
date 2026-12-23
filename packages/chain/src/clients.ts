@@ -34,6 +34,8 @@ export function isRefusal(error: unknown): boolean {
   if (!cause) return false;
   // Nodes use this code for nothing else, and then the words are the contract's own.
   if (cause.code === 3) return true;
+  // Anvil, which is the chain of the rehearsal, only names what has ended the call.
+  if (cause.details.startsWith("EVM error ")) return true;
   // They use the other codes also when they don't have the state of this block.
   if (/state|trie|header|block|archive|pruned|too many|limit exceeded/i.test(cause.details)) return false;
   return /revert|out ?of ?gas|gas uint64|invalid ?(fe)?(opcode|jump)|stack/i.test(cause.details);

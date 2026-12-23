@@ -346,7 +346,16 @@ describe("an error of an RPC", () => {
 
   it("is a contract's refusal in the words of anvil too, which is the chain of the rehearsal", () => {
     // Exactly what anvil 1.11 answers to a call that does each of these things.
-    const errors = ["OutOfGas", "StackUnderflow", "InvalidJump", "InvalidFEOpcode"];
+    const errors = [
+      "OutOfGas",
+      "MemoryOOG",
+      "OutOfOffset",
+      "StackUnderflow",
+      "StackOverflow",
+      "InvalidJump",
+      "OpcodeNotFound",
+      "InvalidFEOpcode",
+    ];
     expect(notRefused(errors.map((error) => [-32003, `EVM error ${error}`]))).toEqual([]);
   });
 

@@ -1,4 +1,5 @@
-# The private chain of the rehearsal environment. It holds no secrets and no value.
+# The private chain of the rehearsal environment. Nothing on it has any value. The only secret here is the words of the
+# chain's own accounts, which it makes itself and keeps on its volume, and they only work on this chain (D-106).
 FROM node:24.24.0-bookworm-slim AS foundry
 ARG FOUNDRY_VERSION=v1.11.0
 ARG FOUNDRY_SHA256=efd0d8fedb6d8d07c33a66ce3743fe146b63d5f7f673f3e5b77538a0e9088b99
