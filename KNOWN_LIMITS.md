@@ -91,10 +91,11 @@ remove it. The site doesn't promise anything listed here.
 - **What:** the daily backups lie on a volume of the same provider as the database, and nobody gets a message when an
   alarm is raised.
 - **Why:** storage at another provider and a webhook both need an account that belongs to the owner.
-- **Effect:** losing the whole Railway project would lose the backups too. Locks and anchors are on the chain and would be
-  read again from there. Reports that nobody kept would be gone. The volume holds 5 GB: seven backups while a compressed
-  one is smaller than about 700 MB, then fewer. The daily test that restores a backup works up to a database of about
-  1.75 GB. Alarms are in the database and in the logs.
+- **Effect:** losing the database would lose the reports since the last backup, so up to one day of them. Losing the whole
+  Railway project would lose the backups too, and every report that nobody kept. Locks and anchors are on the chain and
+  would be read again from there. The volume holds 5 GB: seven backups while a compressed one is smaller than about
+  700 MB, then fewer. The daily test that restores a backup works up to a database of about 1.75 GB. Alarms are in the
+  database and in the logs.
 - **Remedy:** copy `/data/backups` of the service `ops` to another place now and then. Put `ALERT_WEBHOOK_URL` into
   `owner.env`, run `node scripts/railway.mjs variables production indexer reporter ops`, and deploy them again.
 

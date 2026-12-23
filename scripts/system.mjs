@@ -6,7 +6,7 @@
 //     ops <command> [arguments]   a command of `ops`, such as: ops acceptance web:W5 reports:R1
 //     anything else               a shell command in the root of the copy that runs. WEB_URL, API_URL, RPC_URL,
 //                                 ANVIL_URL and DATABASE_URL say where everything is. Files for later belong into
-//                                 DATA_DIR
+//                                 DATA_DIR. scripts/try-restore.mjs shows how to stop and start a service
 //   --no-site      leaves out the website, which takes the longest to build
 //   --set <name>=<value>   changes a variable of the website, such as NEXT_PUBLIC_APP_ENV=production
 //   --out <name>   keeps DATA_DIR and the logs in /work/out/<name>, until the next system with this name. To bring them
@@ -14,6 +14,7 @@
 // The commands run one after another, all of them, and the last lines say which ones failed.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import {
   copyFileSync,
   createWriteStream,
@@ -212,25 +213,38 @@ const tail = (name, lines) =>
 
 let isEnding = false;
 const services = new Map();
-/** Keeps a service running, as Railway does: it starts again whenever it ends. */
+/** Keeps a service running, as Railway does: it starts again whenever it ends, unless somebody has stopped it. */
 function serve(name, file, env, cwd = repo) {
   const log = createWriteStream(join(logs, `${name}.log`), { flags: "a" });
-  log.once("open", () => {
-    const start = () => {
-      const child = spawn(process.execPath, ["--enable-source-maps", ...file], {
-        cwd,
-        env: { ...process.env, NODE_ENV: "production", ...env },
-        stdio: ["ignore", log, log],
-      });
-      services.set(name, child);
-      child.once("exit", (code, signal) => {
-        if (isEnding) return;
-        say(`${name} ended with ${signal ?? code}, and starts again`);
-        setTimeout(start, 1_000);
-      });
-    };
-    start();
-  });
+  let child;
+  let isStopped = false;
+  const start = () => {
+    isStopped = false;
+    child = spawn(process.execPath, ["--enable-source-maps", ...file], {
+      cwd,
+      env: { ...process.env, NODE_ENV: "production", ...env },
+      stdio: ["ignore", log, log],
+    });
+    child.once("exit", (code, signal) => {
+      if (isEnding || isStopped) return;
+      say(`${name} ended with ${signal ?? code}, and starts again`);
+      setTimeout(() => {
+        if (!isStopped) start();
+      }, 1_000);
+    });
+  };
+  const kill = () => child.kill("SIGKILL");
+  /** Railway asks a service to end, and only ends it itself if nothing happens. */
+  const stop = async () => {
+    isStopped = true;
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.kill("SIGTERM");
+    const force = setTimeout(kill, 30_000);
+    await once(child, "exit");
+    clearTimeout(force);
+  };
+  services.set(name, { start, stop, kill });
+  log.once("open", start);
 }
 async function ready(name, url, seconds = 60) {
   for (const end = Date.now() + seconds * 1_000; Date.now() < end; await pause(250)) {
@@ -325,9 +339,17 @@ async function buildWrongEngine() {
   await must("wrong-engine", "bash", ["scripts/wrong-engine.sh"], { onLine });
   wrongEngine = gunzipSync(Buffer.from(packed, "base64"));
 }
-/** What scripts/ops.mjs does in the reporter's container when the suite "faults" asks for it. */
-function lendAHand(hand) {
-  if (hand === "change-engine") {
+/**
+ * What scripts/ops.mjs does in the reporter's container when the suite "faults" asks for it, and what the owner does with
+ * a service in Railway: "stop-api", "start-api".
+ */
+async function lendAHand(hand) {
+  const [, what, name] = /^(stop|start)-(api|indexer|reporter)$/.exec(hand) ?? [];
+  if (what === "stop") await services.get(name).stop();
+  else if (what === "start") {
+    services.get(name).start();
+    await ready(name, `${urlOf(name)}/readyz`);
+  } else if (hand === "change-engine") {
     writeFileSync(`${engine}.next`, wrongEngine, { mode: 0o755 });
     renameSync(engine, `${engine}.right`);
     renameSync(`${engine}.next`, engine);
@@ -438,7 +460,8 @@ async function runCommand(command) {
     if (text.trim() === "") return;
     const read = readLine(text);
     console.log(read.text);
-    if (read.entry?.msg === "needs a hand") lendAHand(read.entry.hand);
+    // Without an answer, whoever has asked gives up after a while.
+    if (read.entry?.msg === "needs a hand") lendAHand(read.entry.hand).catch(({ message }) => say(message));
   };
   const env = {
     WEB_URL: urlOf("web"),

@@ -40,12 +40,14 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 **`NEW_FEE_TIER`:** tambahkan tingkat fee itu ke `KNOWN_FEES` di `packages/chain/src/pools-v3.ts` dan ujinya. Daftar itu ikut dibangun ke setiap bagian yang membaca pool, jadi deploy ulang `reporter`, `api`, `indexer`, dan situs, lalu terbitkan versi baru CLI. Bila hanya `reporter` yang diperbarui, `Check the inputs too` dan `kireal check` menyebut laporan yang benar sebagai berbeda. Sampai saat itu, laporan tidak melihat pool dengan fee tersebut.
 
 **Database rusak atau hilang**
-1. Kunci dan catatan ada di chain, jadi tidak pernah hilang. Yang hanya ada di database adalah laporan dan pengaturan.
+1. Kunci dan catatan ada di chain, jadi tidak pernah hilang. Yang hanya ada di database adalah laporan dan pengaturan. Yang lebih baru dari backup terakhir, jadi paling banyak satu hari, tidak bisa dikembalikan.
 2. Setel `OPS_COMMAND=idle` di `ops` dan deploy ulang, lalu hentikan `api`, `indexer`, dan `reporter`. Dengan `idle`, container tetap hidup tanpa database. Autopilot akan berhenti sendiri tanpa skema dan memutus sesi SSH bersama pemulihannya, atau mulai menulis ke tabel yang belum lengkap. `api` akan membuat tabelnya sendiri, dan `pg_restore` lalu gagal.
    Di container `ops` (`railway ssh --service ops --environment <env>`) pilih folder terbaru di `/data/backups`.
 3. Pulihkan ke database kosong: `pg_restore --exit-on-error --no-owner --no-privileges --dbname "$DATABASE_URL" /data/backups/<nama>/database.dump`. Perintah `restore-test` melakukan hal yang sama ke database sementara setiap hari dan membandingkan isinya.
 4. Nyalakan lagi ketiga service, `api` lebih dulu, dan kembalikan `OPS_COMMAND=autopilot`. `indexer` melanjutkan dari kursor yang ikut dipulihkan, setua apa pun backup itu. **Berubah (D-82):** `ops index-rebuild` tidak mengubah database. Ia membaca pool, kunci, dan catatan dari chain ke database sementara, lalu menyebut aliran mana yang berbeda. Untuk membaca ulang satu aliran dari awal: hentikan `indexer`, jalankan `update chain_cursors set next_block = first_block where stream = '<aliran>'` dengan `psql` di container `Postgres` (`railway ssh --service Postgres --environment <env>`), lalu nyalakan lagi. Isinya diganti sedikit demi sedikit, dan situs tetap jalan.
 5. Jalankan `ops lock-audit` dan `ops recompute-audit`.
+
+Langkah 2 sampai 5 bisa dicoba tanpa risiko dengan `scripts/try-restore.mjs` di sistem sementara (D-85). Skrip itu benar-benar menghapus database, memulihkannya, dan membandingkan isinya: 105 kunci yang belum dikenal backup terbaca lagi dari chain, dan laporan yang ada di backup kembali byte demi byte.
 
 **Kireal berhenti beroperasi**
 1. Umumkan minimal 60 hari sebelumnya.
