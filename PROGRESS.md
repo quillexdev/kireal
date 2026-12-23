@@ -5,19 +5,21 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 ## Now
 
 - **Step:** S8, the website
-- **Done in S8:** every page is written, committed and deployed to <https://kireal-rehearsal.vercel.app>. The jobs,
-  the autopilot and all suites of `ops` are written, committed and deployed to the rehearsal
-- **Proved in S8 so far (rehearsal):** `content` 10 of 10 cases. `web`: every case that exists has passed at least once,
-  the last ones (W9, W16-scripts) at `fc1d720`. Still missing: the flows for locks, the labs and Verify (W7, W8, W10)
-- **At work in the background:** three helpers write `components/locks`, the suite and the flows (workflow
-  `remaining-web-pages`). Nine readers check every statement of the docs against the code and write
-  `reports/run-1/trace/` (workflow `trace-the-specification`, an early first pass of S11)
-- **Next action:** judge what the readers find, get the whole suites `web` and `content` green in one run, look at every
-  picture, have the website reviewed. Then S9: `acceptance all` three times in a row, and S10: `acceptance faults`
-- **Uncommitted on purpose:** what the helpers of the workflow `remaining-web-pages` still write: `components/locks` and
-  its pages, `services/ops/src/acceptance/web` and `content`
-- **Follows later:** migration 5 drops `v4_pools.swap_hook` once the new indexer also runs in production (D-52). Then the
-  exception for that column in `packages/db/src/database.db.test.ts` goes too
+- **Written:** every page, the jobs, the autopilot and all suites of `ops`. A first pass of S11 compared every statement
+  of the docs with the code (`reports/run-1/trace/`) and found about 200 differences. The documents are corrected
+  (D-82 to D-93), and the code is being repaired
+- **At work in the background (2026-12-23, since 05:30 UTC):** two workflows change this working tree without committing.
+  `backend-findings`: services, jobs, autopilot, commands, contracts. `website-findings`: frame and texts, tools, report
+  pages, and the browser suite with the missing flows (W7, W8, W10, L6). Each group has an author and a fresh reviewer.
+  Their lists are in `.run/fix/`, only on this computer. If they were interrupted, read `git status` and `git diff`:
+  whatever is there was made by them, and has to be reviewed before it's committed
+- **Proved so far, all at `c79acc2` on temporary systems:** `reports`, `locks`, `api`, `content`, `lock-audit`,
+  `recompute-audit`, `backup`, `restore-test`, and `web` except W9, W9-token and W12-motion, whose repairs are being made
+- **Next action:** integrate both workflows in small commits, write their facts into the documents (from D-94 on), run
+  every suite on a temporary system, look at every picture, write `reports/run-1/S8.md`
+- **Held back:** deployments. In this session `railway up` and production deployments on Vercel need the owner's own word,
+  so the deployed rehearsal is older than `main`, and the suites of `main` can't pass against it. Everything is checked on
+  temporary systems instead (D-85). S9 to S12 need the deployments
 
 ## Steps
 
@@ -64,6 +66,9 @@ Run 1. This file is enough for a new session to continue. Details per step are i
   `railway up --project 46142c2d-4c88-4e1d-ad3e-34aa581cfbe8 --service <service> --environment <env> --detach`, then
   `node scripts/railway.mjs wait <env> <service...>`. The API goes first, because only it migrates the database
 - Checks with changes that aren't committed: `node scripts/wb.mjs --dirty=<path,path> "<command>"`
+- All of Kireal on the workbench, from the code of a checkout, with a chain and a database of its own (D-85):
+  `node scripts/wb.mjs --timeout 600 "node scripts/system.mjs --out <name> 'ops acceptance reports locks' 'ops acceptance web:W5'"`,
+  then `node scripts/wb.mjs get out/<name> <folder>` for the logs and pictures. Two of them can run at the same time
 - Deploying the website: `node scripts/vercel.mjs variables <env>`, then in the same clean copy
   `vercel deploy --prod --yes --project <kireal-rehearsal|kireal-staging|kireal> --scope quillexdev`
 - Commands in `ops`: `node scripts/ops.mjs <env> <command> [args]`. The command goes on if the connection breaks
@@ -87,6 +92,8 @@ Run 1. This file is enough for a new session to continue. Details per step are i
   several commands renewed it at the same moment. Waiting helped.
 - The workbench allows 1,000 threads in all. Several browsers and test runs at once end with `EAGAIN`, so test runs get
   `--maxWorkers=4`.
+- Suites of a newer commit against the deployed rehearsal: they fail as soon as an answer of the API has a new field.
+  Deploy first, or use a temporary system.
 - On 2026-12-23 from 02:26 to 02:35 UTC Railway couldn't verify SSH keys, so nothing reached the workbench. Waiting helped.
 - Trusting `V4Quoter` alone for hooked pools. It can be lied to for free, so every quote now needs a trial sale (D-40).
 
