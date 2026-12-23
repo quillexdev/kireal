@@ -80,13 +80,17 @@ export async function readReport(db: Database, hash: Hex): Promise<Report | null
 
 /** The newest report of a token for one asset. */
 export async function newestReport(db: Database, token: Address, quote: "ETH" | "USDG"): Promise<Report | null> {
+  const hash = await newestHash(db, token, quote);
+  return hash === null ? null : readReport(db, hash);
+}
+export async function newestHash(db: Database, token: Address, quote: "ETH" | "USDG"): Promise<Hex | null> {
   const [row] = await db
     .select({ hash: reports.hash })
     .from(reports)
     .where(sameSubject(token, quote))
     .orderBy(desc(reports.blockNumber))
     .limit(1);
-  return row ? readReport(db, row.hash) : null;
+  return row?.hash ?? null;
 }
 const sameSubject = (token: Address, quote: "ETH" | "USDG") => and(eq(reports.token, token), eq(reports.quote, quote));
 

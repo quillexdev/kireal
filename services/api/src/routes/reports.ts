@@ -13,7 +13,7 @@ import { describeApiError } from "../errors.ts";
 import { clientOf, RateLimiter } from "../middleware/limits.ts";
 import { addressInput, answer, failures, hashInput, inJson, paging } from "../openapi.ts";
 import { heavy } from "../pace.ts";
-import { readReport, unix } from "../report.ts";
+import { newestHash, readReport, unix } from "../report.ts";
 import { asset, hash, historyPoint, type Job, jobSchema, pageOf, reportItem, reportSchema } from "../schemas.ts";
 
 const decompress = promisify(gunzip);
@@ -246,7 +246,8 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
     );
   });
 
-  // Popular tokens have a new report every 30 seconds, and all of them have to be looked at.
+  // All reports of a token have to be looked at, so nobody does that again before there is a new one. The rest that can
+  // change in them is a correction or a better check, and those can wait for half a minute.
   const history = memo({ ttlMs: 30_000, max: 1_000 }, async (key) => {
     const [token, quote] = key.split(":") as [Address, "ETH" | "USDG"];
     const time = reports.blockTime;
@@ -279,9 +280,11 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
   });
   app.openapi(historyRoute, async (c) => {
     const { address } = c.req.valid("param");
-    const items = await history(`${address}:${c.req.valid("query").quote}`);
-    c.header("Cache-Control", brief);
-    return c.json({ items }, 200);
+    const { quote } = c.req.valid("query");
+    const newest = await newestHash(db, address, quote);
+    // People see it below a report that they may have just asked for, and it has to end with that one.
+    c.header("Cache-Control", "no-cache");
+    return c.json({ items: newest === null ? [] : await history(`${address}:${quote}:${newest}`) }, 200);
   });
 
   app.openapi(oneRoute, async (c) => {

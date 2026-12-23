@@ -522,6 +522,22 @@ describe("the history of a token", () => {
     expect(await history(even.token)).toEqual(even.rows.map(shown));
   });
 
+  it("has a new report at once, although it isn't put together again before there is one", async () => {
+    const { token, rows } = await tokenWith([0, 60]);
+    const [first, second] = rows.map(shown);
+    expect(await history(token)).toEqual([first, second]);
+    await database.db.update(reports).set({ correction: "Too high" }).where(eq(reports.token, token));
+    expect(await history(token)).toEqual([first, second]);
+
+    const next = reportRow(tokens * 100_000 + 2, { token, blockNumber: 2_200n, blockTime: START + 120 });
+    await database.db.insert(reports).values(next);
+    const corrected = [first, second].map((point) => ({ ...point, correction: "Too high" }));
+    expect(await history(token)).toEqual([...corrected, shown(next)]);
+    // No browser keeps it either.
+    const { headers } = await send(app, `/v1/tokens/${token}/history?quote=ETH`);
+    expect(headers.get("Cache-Control")).toBe("no-cache");
+  });
+
   it("belongs to one asset, and says when nobody knows what the supply gets", async () => {
     const { token, rows } = await tokenWith([0, 1_000]);
     const unknown = { exitFull: 0n, exitFullKnown: false, chainCheck: "differs", correction: "Too high" } as const;
