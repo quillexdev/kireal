@@ -142,8 +142,9 @@ async function release(folder) {
       evidence,
     })),
   };
-  const packed = gzipSync(JSON.stringify({ verdict, binary: bytes.toString("base64") }));
-  console.log(`\nRELEASE:${packed.toString("base64")}`);
+  const packed = gzipSync(JSON.stringify({ verdict, binary: bytes.toString("base64") })).toString("base64");
+  // In short lines, because wb.mjs cuts long ones.
+  console.log(`\nRELEASE\n${packed.match(/.{1,300}/g).join("\n")}\nEND`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

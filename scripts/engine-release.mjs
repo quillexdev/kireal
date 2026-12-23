@@ -10,16 +10,17 @@ const REPO = "quillexdev/kireal";
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const run = (command, args) => execFileSync(command, args, { encoding: "utf8" }).trim();
 
+// It keeps all of the workbench busy for some minutes, so other jobs go first.
 const { status, stdout } = spawnSync(
   process.execPath,
-  ["scripts/wb.mjs", "--timeout", "900", "--lines", "100000", "node engine/rust/release.mjs"],
+  ["scripts/wb.mjs", "--timeout", "900", "--lines", "100000", "nice -n 10 node engine/rust/release.mjs"],
   { encoding: "utf8", maxBuffer: 2 ** 28, stdio: ["ignore", "pipe", "inherit"] },
 );
-const line = /^RELEASE:(\S+)$/m.exec(stdout);
-console.log(line ? stdout.replace(line[0], "") : stdout);
-if (status !== 0 || !line) throw new Error("The checks didn't pass, so nothing was published");
+const [all, packed] = /^RELEASE\n([\w+/=\n]+)\nEND$/m.exec(stdout) ?? [];
+console.log(all ? stdout.replace(all, "") : stdout);
+if (status !== 0 || !packed) throw new Error("The checks didn't pass, so nothing was published");
 
-const { verdict, binary } = JSON.parse(gunzipSync(Buffer.from(line[1], "base64")).toString());
+const { verdict, binary } = JSON.parse(gunzipSync(Buffer.from(packed, "base64")).toString());
 const engine = Buffer.from(binary, "base64");
 if (sha256(engine) !== verdict.engineSha256) throw new Error("The binary was damaged on its way here");
 
