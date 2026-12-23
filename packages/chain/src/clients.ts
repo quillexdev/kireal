@@ -1,10 +1,12 @@
 import {
   BaseError,
+  BlockNotFoundError,
   createPublicClient,
   createTransport,
   type EIP1193RequestFn,
   HttpRequestError,
   http,
+  isHex,
   type PublicClient,
   ResponseBodyTooLargeError,
   RpcRequestError,
@@ -45,7 +47,7 @@ export function isRefusal(error: unknown): boolean {
 export function isNodeTrouble(error: unknown): boolean {
   if (rpcError(error)) return true;
   if (!(error instanceof BaseError)) return false;
-  const kinds = [HttpRequestError, TimeoutError, ResponseBodyTooLargeError];
+  const kinds = [BlockNotFoundError, HttpRequestError, TimeoutError, ResponseBodyTooLargeError];
   return error.walk((e) => kinds.some((kind) => e instanceof kind)) !== null;
 }
 
@@ -55,6 +57,30 @@ function isBusy({ code, status, details }: RpcRequestError): boolean {
   return [code, status].some((n) => n === 429 || n === 502 || n === 503 || n === 504);
 }
 
+type Ask = (args: { method: string; params?: unknown }) => Promise<unknown>;
+
+/**
+ * A node says null about a block that it doesn't have yet, and some answer as if no events had happened there. Another
+ * one may have it, so here both are failures. Whoever is asked for events first has to show the last one of their blocks.
+ */
+function sureOfBlocks(ask: Ask): Ask {
+  const getBlock = async (params: readonly unknown[]) => {
+    const block = await ask({ method: "eth_getBlockByNumber", params });
+    const [number] = params;
+    if (!block) throw new BlockNotFoundError(isHex(number) ? { blockNumber: BigInt(number) } : {});
+    return block;
+  };
+  return async (args) => {
+    const params = (args.params ?? []) as readonly unknown[];
+    if (args.method === "eth_getBlockByNumber") return getBlock(params);
+    if (args.method === "eth_getLogs") {
+      const { toBlock } = params[0] as { readonly toBlock?: unknown };
+      if (isHex(toBlock)) await getBlock([toBlock, false]);
+    }
+    return ask(args);
+  };
+}
+
 /**
  * One source made of several URLs. A call that fails goes to the next URL with the same parameters, so a report stays at
  * its block. A URL that is down or busy comes last for a while. Otherwise each call would first wait for it in vain.
@@ -62,11 +88,11 @@ function isBusy({ code, status, details }: RpcRequestError): boolean {
 function failover(urls: readonly string[]): Transport {
   return (options) => {
     const endpoints = urls.map((url) => ({
-      request: httpTransport(url, 0)(options).request,
+      ask: sureOfBlocks(httpTransport(url, 0)(options).request as Ask),
       failures: 0,
       restUntil: 0,
     }));
-    const request = async (args: { method: string; params?: unknown }): Promise<unknown> => {
+    const request: Ask = async (args) => {
       let last: unknown;
       for (let round = 0; round < ROUNDS; round++) {
         if (round > 0) await new Promise((done) => setTimeout(done, BETWEEN_ROUNDS_MS));
@@ -75,7 +101,7 @@ function failover(urls: readonly string[]): Transport {
         for (const endpoint of [...endpoints.filter((e) => e.restUntil <= now), ...resting]) {
           const { failures } = endpoint;
           try {
-            const answer = await endpoint.request(args as Parameters<EIP1193RequestFn>[0]);
+            const answer = await endpoint.ask(args);
             endpoint.failures = 0;
             endpoint.restUntil = 0;
             return answer;
@@ -84,8 +110,8 @@ function failover(urls: readonly string[]): Transport {
             if (isRefusal(error)) throw error;
             last = error;
             const cause = rpcError(error);
-            // A node that only lacks this block's state is still good for other questions.
-            if (cause && !isBusy(cause)) continue;
+            // A node that only lacks this block, or its state, is still good for other questions.
+            if (error instanceof BlockNotFoundError || (cause && !isBusy(cause))) continue;
             // Another call that was on its way at the same time has already counted this failure.
             if (endpoint.failures !== failures) continue;
             endpoint.restUntil = Date.now() + Math.min(LONGEST_REST_MS, FIRST_REST_MS * 2 ** endpoint.failures++);

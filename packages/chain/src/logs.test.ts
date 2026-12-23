@@ -18,8 +18,10 @@ function endpoint(answer: (blocks: number, clock: { ms: number }) => void, clock
     answer(blocks, clock);
     return Array.from({ length: blocks }, (_, i) => ({ blockNumber: fromBlock + BigInt(i) }));
   };
-  return { asked, client: { getLogs } as never };
+  return { asked, client: { getLogs, getBlock } as never };
 }
+/** Of a node that has every block. */
+const getBlock = async () => ({});
 function readerOf(endpoints: { client: never }[], clock: { ms: number }, startRange = 100n, maxRange = 1_600n) {
   return new LogReader([], {
     clients: endpoints.map((e) => e.client),
@@ -71,7 +73,7 @@ describe("LogReader", () => {
       if (logs > 2_000) throw rpcError(-32_000, "logs matched by query exceeds limit of 2000");
       return Array.from({ length: logs }, () => ({}));
     };
-    const reader = readerOf([{ client: { getLogs } as never }], clock);
+    const reader = readerOf([{ client: { getLogs, getBlock } as never }], clock);
     const logs = await reader.readAll(query, 0n, 19_999n, signal);
     expect(logs.length).toBe(20_000 + 9_000);
     expect(asked.length).toBeLessThan(45);
@@ -105,7 +107,7 @@ describe("LogReader", () => {
     expect(clock.ms).toBe(3_000);
   });
 
-  it("believes an endpoint about final blocks only if it has the last one of them", async () => {
+  it("believes an endpoint only if it has the last one of the blocks", async () => {
     /** It knows the blocks up to `head`, and says nothing about any others. */
     const nodeWith = (head: number, name: string) => {
       const looked: number[] = [];
@@ -123,15 +125,20 @@ describe("LogReader", () => {
     const [late, other] = [nodeWith(59, "late"), nodeWith(1_000, "other")];
     const reader = readerOf([late, other], clock);
 
-    const first = await reader.read(query, 0n, 49n, signal, { isFinal: true });
+    const first = await reader.read(query, 0n, 49n, signal);
     expect([blocksOf(first.logs), from(first.logs), late.looked]).toEqual([range(0, 49), ["late"], [49]]);
-    const second = await reader.read(query, 50n, 99n, signal, { isFinal: true });
+    const second = await reader.read(query, 50n, 99n, signal);
     expect([blocksOf(second.logs), second.to, from(second.logs)]).toEqual([range(50, 99), 99n, ["other"]]);
     expect(other.looked).toEqual([99]);
 
-    // Whoever asks again soon doesn't need that, and gets what there is.
-    const again = readerOf([nodeWith(59, "late")], clock);
-    expect(blocksOf(await again.readAll(query, 50n, 99n, signal))).toEqual(range(50, 59));
+    // Reading everything asks for that in every step.
+    const [behind, whole] = [nodeWith(149, "behind"), nodeWith(1_000, "whole")];
+    const all = await readerOf([behind, whole], clock).readAll(query, 0n, 299n, signal);
+    expect([blocksOf(all), from(all)]).toEqual([range(0, 299), ["behind", "whole"]]);
+    // Whoever knows that every node has these blocks saves the request, and gets what there is.
+    const old = nodeWith(59, "old");
+    const { logs } = await readerOf([old], clock).read(query, 50n, 99n, signal, { isOld: true });
+    expect([blocksOf(logs), old.looked]).toEqual([range(50, 59), []]);
     // Alone, it's waited for.
     const alone = nodeWith(59, "late");
     const ending = new AbortController();
@@ -143,7 +150,27 @@ describe("LogReader", () => {
         if (alone.looked.length === 3) ending.abort(new Error("still waiting"));
       },
     });
-    await expect(waiting.read(query, 50n, 99n, ending.signal, { isFinal: true })).rejects.toThrow("still waiting");
+    await expect(waiting.read(query, 50n, 99n, ending.signal)).rejects.toThrow("still waiting");
+  });
+
+  it("doesn't take the blocks that an endpoint gets later for those that it had when it answered", async () => {
+    const clock = { ms: 0 };
+    let head = 59;
+    const catchingUp = {
+      getLogs: async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) => {
+        const logs = range(Number(fromBlock), Math.min(Number(toBlock), head)).map((n) => ({ blockNumber: BigInt(n) }));
+        // The other blocks arrive right after its answer.
+        head = 120;
+        return logs;
+      },
+      getBlock: async ({ blockNumber }: { blockNumber: bigint }) => {
+        if (blockNumber > BigInt(head)) throw new BlockNotFoundError({ blockNumber });
+        return {};
+      },
+    };
+    const spare = endpoint(() => {}, clock);
+    const reader = readerOf([{ client: catchingUp as never }, spare], clock);
+    expect(blocksOf((await reader.read(query, 50n, 99n, signal)).logs)).toEqual(range(50, 99));
   });
 
   it("asks the others for a minute after an answer in which something was missing", async () => {

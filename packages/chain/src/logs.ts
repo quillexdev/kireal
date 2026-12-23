@@ -109,17 +109,17 @@ export class LogReader {
   }
 
   /**
-   * Reads from `from` up to at most `to`, and says how far it got. `isFinal` is for whoever never asks about these
-   * blocks again: then the endpoint also has to have the last of them. Some answer for blocks that they don't know yet,
-   * as if nothing had happened there. Whoever finds out that events are missing calls `distrust`, and then the others are
-   * asked for a while, if there are any.
+   * Reads from `from` up to at most `to`, and says how far it got. Some endpoints answer for blocks that they don't have
+   * yet as if nothing had happened there. So each one first has to show the last block that it's asked about, and
+   * `isOld` saves this request where every node has had the blocks for long. Whoever finds out that events are missing
+   * calls `distrust`, and then the others are asked for a while, if there are any.
    */
   async read<const E extends readonly AbiEvent[]>(
     query: LogQuery<E>,
     from: bigint,
     to: bigint,
     signal: AbortSignal,
-    { isFinal = false } = {},
+    { isOld = false } = {},
   ): Promise<{ logs: Logs<E>; to: bigint; distrust: () => void }> {
     if (from > to) throw new RangeError(`There are no blocks from ${from} to ${to}`);
     for (;;) {
@@ -131,6 +131,11 @@ export class LogReader {
         continue;
       }
       const last = from + endpoint.range - 1n < to ? from + endpoint.range - 1n : to;
+      // Before the events, because a node can get the block between the two questions.
+      if (!isOld && !(await hasBlock(endpoint.client, last))) {
+        this.rest(endpoint);
+        continue;
+      }
       const started = this.now();
       try {
         const { address, events, args } = query;
@@ -139,10 +144,6 @@ export class LogReader {
         const parameters = { address, ...wanted, fromBlock: from, toBlock: last, strict: true } as unknown;
         const logs = (await endpoint.client.getLogs(parameters as GetLogsParameters)) as unknown as Logs<E>;
         const light = this.now() - started < LIGHT_MS && logs.length < LIGHT_LOGS;
-        if (isFinal && !(await hasBlock(endpoint.client, last))) {
-          this.rest(endpoint);
-          continue;
-        }
         this.succeeded(endpoint, last - from + 1n, light);
         const distrust = () => {
           if (this.endpoints.length > 1) endpoint.restUntil = this.now() + DISTRUST_MS;

@@ -27,7 +27,7 @@ import {
 import { toJson } from "@kireal/service-shared/json";
 import type { Log } from "@kireal/service-shared/log";
 import type { ReportMeta } from "@kireal/service-shared/report";
-import { BlockNotFoundError, type PublicClient } from "viem";
+import type { PublicClient } from "viem";
 import { type Engine, type EngineAnswer, EngineTimeout } from "./engine-a.ts";
 
 export interface ReportRequest {
@@ -295,7 +295,7 @@ async function confirm(
     if (seen.hash !== block.hash) throw new KirealError("SOURCES_DISAGREE", { block: String(block.number) });
     return await outcome(build(client, budget));
   } catch (error) {
-    if (isNodeTrouble(error) || error instanceof BlockNotFoundError) return null;
+    if (isNodeTrouble(error)) return null;
     throw error;
   }
 }
@@ -307,7 +307,7 @@ async function waitForBlock(client: PublicClient, number: bigint, budget: Reques
     try {
       return await readBlock(client, number);
     } catch (error) {
-      if (!isNodeTrouble(error) && !(error instanceof BlockNotFoundError)) throw error;
+      if (!isNodeTrouble(error)) throw error;
     }
     if (Date.now() > deadline) return null;
     await new Promise((done) => setTimeout(done, 400));

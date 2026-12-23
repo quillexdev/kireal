@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type Address, KirealError } from "@kireal/engine";
 import {
+  BlockNotFoundError,
   encodeAbiParameters,
   encodeErrorResult,
   type Hex,
@@ -254,6 +255,44 @@ describe("an RPC with several URLs", () => {
     expect(await askedBy({ a, b }, () => ask(rpc))).toBe("b");
   });
 
+  it("asks the next one for a block that the first one doesn't have yet, and for the events in it", async () => {
+    const [block, hash] = [{ number: "0x9", timestamp: "0x1", transactions: [] }, `0x${"11".repeat(32)}`];
+    const event = {
+      ...{ address: `0x${"ab".repeat(20)}`, topics: [], data: "0x", removed: false },
+      ...{ blockNumber: "0x8", blockHash: hash, transactionHash: hash, transactionIndex: "0x0", logIndex: "0x0" },
+    };
+    /** What a node says that has the block 9, and one that hasn't. The second one only says that there's no event. */
+    const [whole, behind] = [true, false].map((has) => ({ method }: Request): Reply => {
+      if (method === "eth_getBlockByNumber") return ok(has ? block : null);
+      return ok(method === "eth_getLogs" ? (has ? [event] : []) : "0x1");
+    }) as [(request: Request) => Reply, (request: Request) => Reply];
+    const { a, b, rpc } = await pair();
+    [a.says, b.says] = [behind, whole];
+    const search = () => rpc.getLogs({ fromBlock: 1n, toBlock: 9n });
+    expect((await search()).map(({ blockNumber }) => blockNumber)).toEqual([8n]);
+    expect([a, b].map(({ asked }) => asked.map(({ method }) => method))).toEqual([
+      ["eth_getBlockByNumber"],
+      ["eth_getBlockByNumber", "eth_getLogs"],
+    ]);
+    expect(await rpc.getBlock({ blockNumber: 9n })).toMatchObject({ number: 9n });
+    // It's still good for everything else.
+    expect(await askedBy({ a, b }, () => ask(rpc))).toBe("a");
+
+    b.says = behind;
+    for (const question of [
+      search,
+      () => rpc.getBlock({ blockNumber: 9n }),
+      () => rpc.getBlock({ blockTag: "safe" }),
+    ]) {
+      const error = await question().catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(BlockNotFoundError);
+      expect(isNodeTrouble(error)).toBe(true);
+    }
+    // The next blocks come soon.
+    a.says = whole;
+    expect(await search()).toHaveLength(1);
+  });
+
   it("never opens an address that a contract sends it to", async () => {
     // EIP-3668 lets a contract answer with URLs that the client should ask. Here that would be a way into the network
     // of the server.
@@ -295,7 +334,8 @@ describe("a reader of logs", () => {
       logIndex: "0x0",
       removed: false,
     };
-    const node = await startNode(({ params }) => {
+    const node = await startNode(({ method, params }) => {
+      if (method === "eth_getBlockByNumber") return ok({ transactions: [] });
       const [{ fromBlock, toBlock }] = params as [{ fromBlock: Hex; toBlock: Hex }];
       const [from, to] = [hexToNumber(fromBlock), hexToNumber(toBlock)];
       const blocks = Array.from({ length: to - from + 1 }, (_, i) => toHex(from + i));
@@ -383,6 +423,7 @@ describe("an error of an RPC", () => {
     const url = "http://node";
     expect(isNodeTrouble(new HttpRequestError({ url, status: 500 }))).toBe(true);
     expect(isNodeTrouble(new TimeoutError({ url, body: {} }))).toBe(true);
+    expect(isNodeTrouble(new BlockNotFoundError({ blockNumber: 7n }))).toBe(true);
     // Neither a limit of a report nor a mistake in the code is.
     for (const error of [
       new KirealError("TOO_MANY_CALLS", { limit: 400 }),

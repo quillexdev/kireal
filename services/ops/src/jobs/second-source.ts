@@ -57,8 +57,8 @@ export class Node {
     if (from > this.head) throw new Error(`It ends at the block ${this.head}`);
     const query = { address: this.chain.uniswap.poolManager, events: poolManagerAbi };
     const last = to < this.head ? to : this.head;
-    const isFinal = this.head - from < NEWEST;
-    const { logs, to: end } = await this.reader.read(query, from, last, signal, { isFinal });
+    const isOld = this.head - from >= NEWEST;
+    const { logs, to: end } = await this.reader.read(query, from, last, signal, { isOld });
     return { pools: poolRows(logs, this.chain) as Pool[], to: end };
   }
 

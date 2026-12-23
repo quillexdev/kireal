@@ -41,7 +41,7 @@ export interface Stream {
   /** Where to start if the contract is already there and the database knows nothing about it. */
   readonly firstBlock: bigint;
   /** Reads from `from` up to at most `to`, as much as a node gives out at once. */
-  read(from: bigint, to: bigint, isFinal: boolean, signal: AbortSignal): Promise<Reading>;
+  read(from: bigint, to: bigint, signal: AbortSignal): Promise<Reading>;
 }
 /** What every log says about its place, whatever its event is. */
 interface Place {
@@ -62,8 +62,8 @@ export function eventStream<const E extends readonly AbiEvent[]>(options: {
     name,
     address: query.address,
     firstBlock,
-    async read(from, to, isFinal, signal) {
-      const { logs, ...reading } = await reader.read(query, from, to, signal, { isFinal });
+    async read(from, to, signal) {
+      const { logs, ...reading } = await reader.read(query, from, to, signal);
       const places = logs as unknown as readonly Place[];
       const blocks = new Map<bigint, string>();
       for (const { blockNumber, blockHash, logIndex } of places) {
@@ -184,7 +184,7 @@ async function advance(stream: Stream, options: RoundOptions, last: Seen): Promi
     const reached = row === undefined ? 0n : smaller(row.headBlock, head.number);
     // The safe block only ever moves forward, so it needn't be asked for again before it's reached.
     for (let from = next; from <= safe.number; ) {
-      const reading = await stream.read(from, safe.number, true, signal);
+      const reading = await stream.read(from, safe.number, signal);
       const range = { from, to: reading.to };
       const change = await firstChange(client, last.blocks, reading, range);
       // If these rows were made from other blocks, so were the ones after them.
@@ -211,7 +211,7 @@ async function advance(stream: Stream, options: RoundOptions, last: Seen): Promi
     const blocks = new Map<bigint, string>();
     // Anyone can fill these blocks with more events than the memory holds, so there's only ever one part of them in it.
     const read = async (from: bigint) => {
-      const reading = await stream.read(from, to, false, signal);
+      const reading = await stream.read(from, to, signal);
       const range = { from, to: reading.to < to ? reading.to : null };
       const change = await firstChange(client, last.blocks, reading, range);
       for (const [number, block] of reading.blocks) blocks.set(number, block);

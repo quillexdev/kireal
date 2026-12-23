@@ -49,6 +49,7 @@ import {
   hexToBigInt,
   keccak256,
   type PublicClient,
+  type RpcRequestError,
   toHex,
 } from "viem";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -284,8 +285,13 @@ async function serve(source: Source): Promise<string> {
     let body = "";
     for await (const part of request) body += part;
     const { id, method, params } = JSON.parse(body);
-    const result = await source.answer(method, params);
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    const reply = await source.answer(method, params).then(
+      (result) => ({ result }),
+      ({ code, details }: RpcRequestError) => ({ error: { code, message: details } }),
+    );
+    response
+      .writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify({ jsonrpc: "2.0", id, ...reply }));
   });
   servers.push(server);
   server.listen(0, "127.0.0.1");
@@ -634,6 +640,15 @@ describe.concurrent("a report", () => {
     expect(await make()).toMatchObject({ snapshot: { block: SECOND }, meta: { sources: 2 } });
   });
 
+  it("is tried once more if the first source doesn't have its own newest block any more", async () => {
+    // Several machines can share one address, and the next one is a moment behind.
+    const { a, warnings, make } = setup();
+    const answer = a.answer.bind(a);
+    a.answer = async (method, params) => (params[0] === toHex(FIRST) ? null : answer(method, params));
+    expect(await make()).toMatchObject({ snapshot: { block: SECOND }, meta: { sources: 2 } });
+    expect([a.latest, warnings]).toEqual([[FIRST, SECOND], [AGAIN]]);
+  });
+
   it("is tried once more if a contract that always answers refuses", async () => {
     const outOfGas = (until: bigint) => (question: Question) => {
       if (question.method === "eth_call" && question.block <= until) throw nodeError(-32_000, "out of gas");
@@ -747,6 +762,26 @@ describe.concurrent("v4 pools that the index hasn't seen yet", () => {
       expect(await make()).toMatchObject({ hash: S2_HASH, meta: { sources: 2, indexPercent: said } });
       expect(warnings).toEqual(["couldn't look for the newest v4 pools"]);
     }
+  });
+
+  it("may be missing if the only node that could be asked is behind, and the report says so", async () => {
+    // The first URL is too busy for this question, and the second one doesn't have the report's block yet.
+    const [first, spare] = [new Source(FIRST - BETWEEN), new Source(FIRST - 5n)];
+    first.before = ({ method }) => {
+      if (method === "eth_getLogs") throw nodeError(-32_005, "rate limit exceeded");
+    };
+    const { warnings, make } = setup({
+      a: createRpc([await serve(first), await serve(spare)]),
+      ...knowing([KEY], FIRST - 5n),
+    });
+    expect(await make()).toMatchObject({ hash: S2_HASH, meta: { indexPercent: 97, v4Pools: [KEY] } });
+    expect(searches(spare)).toEqual([]);
+    expect(warnings).toEqual(["couldn't look for the newest v4 pools"]);
+    // Once it has the block, it's believed.
+    spare.head = FIRST + 100n;
+    spare.created = () => [KEY];
+    first.head = FIRST - BETWEEN;
+    expect(await make()).toMatchObject({ hash: S2_HASH, meta: { indexPercent: 100 } });
   });
 
   it("aren't looked for if the index is complete, or too far behind", async () => {

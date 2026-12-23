@@ -25,7 +25,7 @@
 | Laporan diubah di server | Identitas = hash isi, dihitung ulang di browser, bisa dicatat di chain | |
 | Orang lain lebih dulu menerbitkan salinan sumber kontrak dengan komentar palsu | Kodenya memuat hash sumbernya, dan hanya kecocokan penuh yang dihitung (D-101) | Salinannya bisa tampil di explorer sampai sumber yang asli diterima |
 | Catatan di chain dengan nomor blok yang mustahil | Nomor itu disimpan apa adanya dan tidak dipakai untuk apa pun (D-102) | |
-| Node menjawab "tidak ada event" untuk blok yang belum dimilikinya | Kursor hanya maju bila node itu juga punya blok terakhir rentangnya (D-102) | |
+| Node menjawab "tidak ada event" untuk blok yang belum dimilikinya | Node ditanya event hanya setelah menunjukkan blok terakhir rentangnya (D-102, D-113) | |
 | Token jahat menyerang layanan | Batas gas, batas ukuran, teks selalu di-*escape* | |
 | Kunci Treasury bocor | Tidak punya kuasa atas kontrak | Hanya sisa ETH deploy |
 | Situs dipalsukan | Alamat kontrak dan domain di repo, persetujuan token sebesar yang dibutuhkan saja | Phishing tetap mungkin |

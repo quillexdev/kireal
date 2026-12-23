@@ -250,6 +250,7 @@ describe("v4 pools in the log of the chain", () => {
   /** One pool for every pair of these currencies. A decoded log has capital letters in addresses, as in this hook's. */
   function setup(token: Address) {
     const world = new FakeUniswap();
+    world.chain.block = 20_000n;
     const currencies = [ETH, weth, usdg, OTHER, token].sort();
     const pools = currencies.flatMap((currency0, i) =>
       currencies.slice(i + 1).map((currency1, j) => {
@@ -285,6 +286,7 @@ describe("v4 pools in the log of the chain", () => {
 
   it("are found in exactly the blocks that were asked for", async () => {
     const world = new FakeUniswap();
+    world.chain.block = 9_100n;
     const { client } = world.chain;
     const market = { spacing: 60, sqrtPrice: PRICE_ONE, positions: [] };
     // One pool in each block, from the one where PoolManager begins.

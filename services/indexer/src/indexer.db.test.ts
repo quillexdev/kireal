@@ -862,34 +862,38 @@ describe("indexer", () => {
     }
   });
 
-  it("doesn't move past final blocks that a node doesn't have yet", async () => {
-    const chain = new FakeChain(randomFrom(12));
-    chain.mine(60);
-    chain.safe = 50;
-    const behind = {
-      ...chain.client,
-      // It knows nothing after the block 20, and answers as if nothing had happened there.
-      getLogs: async (query: { fromBlock: bigint; toBlock: bigint }) => {
-        const toBlock = query.toBlock < 20n ? query.toBlock : 20n;
-        return query.fromBlock > toBlock ? [] : chain.client.getLogs({ ...query, toBlock } as never);
-      },
-      getBlock: async (query: { blockNumber?: bigint }) => {
-        if ((query.blockNumber ?? 0n) > 20n) throw new Error("header not found");
-        return chain.client.getBlock(query as never);
-      },
-    } as unknown as PublicClient;
-    let now = 0;
-    const sleep = async (ms: number) => {
-      now += ms;
-    };
-    // It comes first, so it's asked first.
-    const reader = () => new LogReader([], { clients: [behind, chain.client], startRange: 9n, now: () => now, sleep });
-    const times = blockTimes(chain.client);
-    const streams = [lockStream(LOCKS, 0n, reader(), times), anchorStream(REPORTS, 0n, reader(), times)];
-    await new Indexer(chain, database, streams).catchUp();
-    const [actual, expected] = [await contents(database), await contentsAnew(chain, streamsOf(chain).slice(1))];
-    expect(expected.anchors.length).toBeGreaterThan(5);
-    expect(actual).toEqual(expected);
+  it("doesn't move past blocks that a node doesn't have yet, whether they're final or not", async () => {
+    for (const safe of [50, 10]) {
+      const chain = new FakeChain(randomFrom(12));
+      chain.mine(60);
+      chain.safe = safe;
+      const behind = {
+        ...chain.client,
+        // It knows nothing after the block 20, and answers as if nothing had happened there.
+        getLogs: async (query: { fromBlock: bigint; toBlock: bigint }) => {
+          const toBlock = query.toBlock < 20n ? query.toBlock : 20n;
+          return query.fromBlock > toBlock ? [] : chain.client.getLogs({ ...query, toBlock } as never);
+        },
+        getBlock: async (query: { blockNumber?: bigint }) => {
+          if ((query.blockNumber ?? 0n) > 20n) throw new Error("header not found");
+          return chain.client.getBlock(query as never);
+        },
+      } as unknown as PublicClient;
+      let now = 0;
+      const sleep = async (ms: number) => {
+        now += ms;
+      };
+      // It comes first, so it's asked first.
+      const clients = [behind, chain.client];
+      const reader = () => new LogReader([], { clients, startRange: 9n, now: () => now, sleep });
+      const times = blockTimes(chain.client);
+      const streams = [lockStream(LOCKS, 0n, reader(), times), anchorStream(REPORTS, 0n, reader(), times)];
+      await new Indexer(chain, database, streams).catchUp();
+      const [actual, expected] = [await contents(database), await contentsAnew(chain, streamsOf(chain).slice(1))];
+      expect(expected.anchors.length).toBeGreaterThan(5);
+      expect(actual).toEqual(expected);
+      await database.pool.query("truncate chain_cursors, locks, lock_events, anchors");
+    }
   });
 
   it("refuses a pool whose ID doesn't belong to its key", async () => {
