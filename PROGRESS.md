@@ -7,8 +7,13 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 - **Step:** S8, the website
 - **Done in S8:** every page is written, committed and deployed to <https://kireal-rehearsal.vercel.app>. The jobs,
   the autopilot and all suites of `ops` are written, committed and deployed to the rehearsal
-- **Next action:** get `acceptance web` and `content` green in the rehearsal, look at every picture, have the website
-  reviewed. Then S9: `acceptance all` three times in a row, and S10: `acceptance faults`
+- **Proved in S8 so far (rehearsal):** `content` 10 of 10 cases. `web`: every case that exists has passed at least once,
+  the last ones (W9, W16-scripts) at `fc1d720`. Still missing: the flows for locks, the labs and Verify (W7, W8, W10)
+- **At work in the background:** three helpers write `components/locks`, the suite and the flows (workflow
+  `remaining-web-pages`). Nine readers check every statement of the docs against the code and write
+  `reports/run-1/trace/` (workflow `trace-the-specification`, an early first pass of S11)
+- **Next action:** judge what the readers find, get the whole suites `web` and `content` green in one run, look at every
+  picture, have the website reviewed. Then S9: `acceptance all` three times in a row, and S10: `acceptance faults`
 - **Uncommitted on purpose:** what the helpers of the workflow `remaining-web-pages` still write: `components/locks` and
   its pages, `services/ops/src/acceptance/web` and `content`
 - **Follows later:** migration 5 drops `v4_pools.swap_hook` once the new indexer also runs in production (D-52). Then the
@@ -37,7 +42,7 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 | Railway              | Project `46142c2d-4c88-4e1d-ad3e-34aa581cfbe8`, region iad. Plan **Hobby**: 8 GB of memory per replica, 5 GB per volume, 10 volumes per project. The folder is linked to `production`, so always pass `--environment`                                                                                                                                                                         |
 | Railway environments | production `9494a88f-15b7-4201-b30a-a4bc17346544`, rehearsal `ae91486c-2837-4fda-aecd-e0eebb42aaa1`, staging `03446bb1-8313-4ae3-8ac3-26cf1afefafa`                                                                                                                                                                                                                                           |
 | Railway services     | Postgres `cc75d14c-3250-44c5-b482-5e643de65fb0`, api `976e08e3-786a-43b3-a9f2-ac658dec195a`, indexer `aecb95c6-0539-488b-9e1d-22bb74e7605f`, reporter `7b502775-29e8-4ce3-934e-f2f49154e1d0`, ops `df5b4c25-e7a1-459f-9637-dd5e59db0cf2`, workbench `5b6b7d82-a3de-4ab2-9faf-6d7cf2293df8`, rattle-forge `3177fe51-fc67-4a76-b962-72dfa5941a04`, chain `bf906ccc-bffc-4f90-b2eb-439967987038` |
-| Deployed             | production: `api` (closed), `indexer`, `ops`, all older than S6. rehearsal: `api` and `ops` at `768829b`, `reporter` at `ebc9f3e`, `indexer` at `0d90694`, `chain`, and the website at `dc3e751`. staging: only Postgres                                                                                                                                                                      |
+| Deployed             | production: `api` (closed), `indexer`, `ops`, all older than S6. rehearsal: `api` and `ops` at `768829b`, `reporter` at `ebc9f3e`, `indexer` at `0d90694`, `chain`, and the website at `fc1d720`. staging: only Postgres                                                                                                                                                                      |
 | Addresses            | <https://kireal-api.up.railway.app>, <https://kireal-api-staging.up.railway.app>, <https://kireal-api-rehearsal.up.railway.app>, <https://kireal-chain-rehearsal.up.railway.app>                                                                                                                                                                                                              |
 | Vercel               | Team `quillexdev`, plan Pro, root `apps/web`, Node 24: kireal `prj_9FFzEk12tR6EhikpFkdlTlaCj6AN`, kireal-staging `prj_lQZkGJg1XSwHzmx4scGKpw1XztA1`, kireal-rehearsal `prj_Ht3mC8xM1Bk3l9XdfEA9Lb9hG8m8`. Production's address is `kireal-app.vercel.app`                                                                                                                                     |
 | RPC 4663             | A `https://rpc.mainnet.chain.robinhood.com,https://robinhood.drpc.org`, B `https://robinhood-rpc.publicnode.com,https://robinhood.daybreak-rpc.network,https://robinhood.api.pocket.network`                                                                                                                                                                                                  |
@@ -82,6 +87,7 @@ Run 1. This file is enough for a new session to continue. Details per step are i
   several commands renewed it at the same moment. Waiting helped.
 - The workbench allows 1,000 threads in all. Several browsers and test runs at once end with `EAGAIN`, so test runs get
   `--maxWorkers=4`.
+- On 2026-12-23 from 02:26 to 02:35 UTC Railway couldn't verify SSH keys, so nothing reached the workbench. Waiting helped.
 - Trusting `V4Quoter` alone for hooked pools. It can be lied to for free, so every quote now needs a trial sale (D-40).
 
 ## Running cloud jobs
