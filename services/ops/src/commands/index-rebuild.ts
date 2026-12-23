@@ -1,8 +1,9 @@
-import { connect, migrate } from "@kireal/db";
-import { round } from "@kireal/indexer/stream";
+import { type Connection, connect, migrate } from "@kireal/db";
+import { round, type Stream, type StreamState } from "@kireal/indexer/stream";
 import { allStreams } from "@kireal/indexer/streams";
-import type { Command } from "../context.ts";
-import { contentsOf, finalBlock, STREAMS, type StreamName } from "../lib/index-contents.ts";
+import type { Command, OpsContext } from "../context.ts";
+import { bytesOfIndex, contentsOf, finalBlock, STREAMS, type StreamName } from "../lib/index-contents.ts";
+import { withSpareDatabase } from "../lib/spare-database.ts";
 
 const earlier = (a: bigint, b: bigint) => (a < b ? a : b);
 
@@ -10,45 +11,51 @@ const earlier = (a: bigint, b: bigint) => (a < b ? a : b);
  * Reads the whole chain into an empty database, with the migrations from the first one on, and compares the result with
  * what the indexer keeps. The indexer's own database is only read.
  */
-export const indexRebuild: Command = async ({ env, log, life, chain, contracts, client, database }) => {
-  const name = `rebuild_${Date.now()}`;
-  await database.pool.query(`create database ${name}`);
-  const url = new URL(env.DATABASE_URL);
-  url.pathname = `/${name}`;
-  const onError = (err: Error) => log.warn({ err }, "a connection to the copy broke");
-  const copy = connect(url.href, { name: "ops index-rebuild", max: 5, onError });
-  try {
-    const migrations = await migrate(copy.pool);
-    const started = Date.now();
-    let reported = started;
-    const compared = await Promise.all(
-      allStreams(chain, contracts, client, env.RPC_URLS_A).map(async (stream) => {
-        const report = (_: string, state: { next: bigint; safe: bigint }) => {
-          if (Date.now() - reported < 30_000) return;
-          reported = Date.now();
-          log.info({ stream: stream.name, next: state.next, safe: state.safe }, "reading the chain again");
-        };
-        for (let last = "", more = true; more; ) {
-          const result = await round(stream, { db: copy.db, client, signal: life.signal, report }, last);
-          ({ more, seen: last } = result);
-        }
-        const stop = stream.name as StreamName;
-        const ends = await Promise.all([finalBlock(database, stop), finalBlock(copy, stop)]);
-        if (ends[0] === null || ends[1] === null) throw new Error(`The stream ${stop} has no cursor`);
-        const before = earlier(ends[0], ends[1]);
-        const [kept, rebuilt] = await Promise.all([contentsOf(database, stop, before), contentsOf(copy, stop, before)]);
-        const same = JSON.stringify(kept) === JSON.stringify(rebuilt);
-        log[same ? "info" : "error"]({ stream: stop, before, kept, rebuilt }, same ? "the same contents" : "different");
-        return [stop, { same, before, kept, rebuilt }] as const;
-      }),
-    );
-    const streams = Object.fromEntries(compared);
-    return {
-      passed: compared.length === STREAMS.length && compared.every(([, { same }]) => same),
-      summary: { migrations, seconds: Math.round((Date.now() - started) / 1000), streams },
-    };
-  } finally {
-    await copy.close();
-    await database.pool.query(`drop database if exists ${name} with (force)`);
-  }
+export const indexRebuild: Command = async (context) => {
+  const { chain, client, contracts, database, env, log } = context;
+  const bytes = await bytesOfIndex(database);
+  return withSpareDatabase(context, { prefix: "kireal_rebuild_", bytes }, async ({ url }) => {
+    const copy = connect(url, {
+      name: "ops index-rebuild",
+      max: 5,
+      onError: (err) => log.warn({ err }, "a connection to the copy broke"),
+    });
+    try {
+      const migrations = await migrate(copy.pool);
+      const started = Date.now();
+      const streams = allStreams(chain, contracts, client, env.RPC_URLS_A);
+      const compared = await Promise.all(streams.map((stream) => rebuild(stream, copy, context)));
+      return {
+        passed: compared.length === STREAMS.length && compared.every(({ same }) => same),
+        summary: {
+          migrations,
+          seconds: Math.round((Date.now() - started) / 1000),
+          streams: Object.fromEntries(compared.map(({ name, ...result }) => [name, result])),
+        },
+      };
+    } finally {
+      await copy.close();
+    }
+  });
 };
+
+/** Reads one stream from its first block into the copy, and compares both up to where both are final. */
+async function rebuild(stream: Stream, copy: Connection, { client, database, life, log }: OpsContext) {
+  const name = stream.name as StreamName;
+  let reported = Date.now();
+  const report = (_: string, { next, safe }: StreamState) => {
+    if (Date.now() - reported < 30_000) return;
+    reported = Date.now();
+    log.info({ stream: name, next, safe }, "reading the chain again");
+  };
+  for (let last = "", more = true; more; ) {
+    ({ more, seen: last } = await round(stream, { db: copy.db, client, signal: life.signal, report }, last));
+  }
+  const ends = await Promise.all([finalBlock(database, name), finalBlock(copy, name)]);
+  if (ends[0] === null || ends[1] === null) throw new Error(`The stream ${name} has no cursor`);
+  const before = earlier(ends[0], ends[1]);
+  const [kept, rebuilt] = await Promise.all([contentsOf(database, name, before), contentsOf(copy, name, before)]);
+  const same = JSON.stringify(kept) === JSON.stringify(rebuilt);
+  log[same ? "info" : "error"]({ stream: name, before, kept, rebuilt }, same ? "the same contents" : "different");
+  return { name, same, before, kept, rebuilt };
+}

@@ -40,6 +40,15 @@ export async function contentsOf(
   return tables;
 }
 
+/** How much room the tables of all streams take on the volume, with their indexes. */
+export async function bytesOfIndex({ pool }: Connection): Promise<number> {
+  const { rows } = await pool.query<{ bytes: string }>(
+    "select sum(pg_total_relation_size(name::regclass)) as bytes from unnest($1::text[]) as tables (name)",
+    [Object.values(ROWS).flatMap((tables) => Object.keys(tables))],
+  );
+  return Number(rows[0]?.bytes);
+}
+
 /** Where the final blocks of a stream end, or null before it has started. */
 export async function finalBlock({ pool }: Connection, stream: StreamName): Promise<bigint | null> {
   const { rows } = await pool.query<{ next: string }>(

@@ -22,7 +22,7 @@ export function TextPage({
 /** Paragraphs and lists. */
 export function Prose({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="measure space-y-4 text-pretty [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5 [&_ul]:marker:text-line-strong">
+    <div className="measure space-y-4 text-pretty proportional-nums [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5 [&_ul]:marker:text-line-strong">
       {children}
     </div>
   );

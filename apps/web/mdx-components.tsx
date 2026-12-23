@@ -97,6 +97,8 @@ const components: MDXComponents = {
     );
   },
   strong: ({ children }) => <strong className="font-medium">{children}</strong>,
+  // The browser slants the upright letters, and the last one leans over the space after it.
+  em: ({ children }) => <em className="pr-[0.1em]">{children}</em>,
   code: ({ children }) => {
     const text = filled(textOf(children));
     // A short one stays in one piece, or a name with a hyphen would look like two words.

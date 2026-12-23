@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,6 +9,7 @@ import { scrub } from "@kireal/service-shared/log";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { CommandResult, OpsContext } from "../context.ts";
+import { withSpareDatabase } from "../lib/spare-database.ts";
 
 /** What a restored copy must have exactly as it was: what can't be made again, or only with a lot of time. */
 const TABLES = [
@@ -30,8 +30,6 @@ const KEPT = 7;
 const GROWTH = 1.5;
 /** How long one program or one statement may take. */
 const LONGEST_MS = 30 * 60_000;
-/** A restored copy may fill the database's volume up to here. The rest is for Postgres' own log. */
-const FULL = 0.7;
 
 // Each backup is a folder that is named after its time. It has this name only when it's complete.
 const FINISHED = /^\d{8}T\d{9}Z$/;
@@ -148,62 +146,37 @@ const rowsIn = (tables: Tables) => Object.fromEntries(Object.entries(tables).map
 
 /** Restores the newest backup into an empty database on the same server, compares it, and removes it again. */
 export async function restoreTest(context: OpsContext): Promise<CommandResult> {
-  const { database, env, life } = context;
+  const { env } = context;
   const started = Date.now();
   const name = (await finishedIn(env.BACKUP_DIR)).at(-1);
   if (!name) throw new Error("There is no backup yet");
   const folder = join(env.BACKUP_DIR, name);
   const expected = contentsSchema.parse(JSON.parse(await readFile(join(folder, CONTENTS), "utf8")));
-  await removeOldCopies(database);
-  await requireRoom(database, expected.bytes, env.DATABASE_VOLUME_BYTES);
-
-  const copyName = `${COPY}${randomBytes(6).toString("hex")}`;
-  const url = new URL(env.DATABASE_URL);
-  url.pathname = `/${copyName}`;
-  const copy = patient(url.href, context);
-  const { promise: gone, resolve: isGone } = Promise.withResolvers<void>();
-  // A process that has to stop waits until the copy is gone.
-  life.onExit("restored copy", () => gone);
-  try {
-    // Without anything that somebody has added to the server's usual template.
-    await database.pool.query(`create database ${copyName} template template0`);
+  return withSpareDatabase(context, { prefix: "kireal_restore_", bytes: expected.bytes }, async (spare) => {
     await postgres(
       "pg_restore",
-      ["--exit-on-error", "--no-owner", "--no-privileges", "--no-password", `--dbname=${copyName}`, join(folder, DUMP)],
+      [
+        "--exit-on-error",
+        "--no-owner",
+        "--no-privileges",
+        "--no-password",
+        `--dbname=${spare.name}`,
+        join(folder, DUMP),
+      ],
       context,
     );
-    const restored = await contentsOf(copy.db, Object.keys(expected.tables), context);
-    const different = Object.entries(expected.tables).flatMap(([table, contents]) =>
-      isDeepStrictEqual(restored[table], contents) ? [] : [{ table, expected: contents, restored: restored[table] }],
-    );
-    const passed = different.length === 0;
-    return { passed, summary: { name, seconds: secondsSince(started), rows: rowsIn(restored), different } };
-  } finally {
-    await copy
-      .close()
-      .finally(() => database.pool.query(`drop database if exists ${copyName} with (force)`))
-      .finally(isGone);
-  }
-}
-
-const COPY = "kireal_restore_";
-/** Copies of processes that were killed before they could remove them. One that is in use belongs to somebody else. */
-async function removeOldCopies({ pool }: Connection): Promise<void> {
-  const { rows } = await pool.query<{ name: string }>(
-    `select quote_ident(datname) as name from pg_database d
-     where starts_with(datname, $1) and not exists (select 1 from pg_stat_activity a where a.datname = d.datname)`,
-    [COPY],
-  );
-  for (const { name } of rows) await pool.query(`drop database if exists ${name}`);
-}
-
-/** A volume without room would stop the database, and the whole site with it. */
-async function requireRoom({ pool }: Connection, bytes: number, volume: number): Promise<void> {
-  const { rows } = await pool.query<{ used: string }>("select sum(pg_database_size(oid)) as used from pg_database");
-  const used = Number(rows[0]?.used);
-  if (used + bytes <= volume * FULL) return;
-  const [has, needs, size] = [used, bytes, volume].map((value) => `${Math.ceil(value / 1e6)} MB`);
-  throw new Error(`The database's volume has no room for a copy of ${needs}, because ${has} of its ${size} are used`);
+    const copy = patient(spare.url, context);
+    try {
+      const restored = await contentsOf(copy.db, Object.keys(expected.tables), context);
+      const different = Object.entries(expected.tables).flatMap(([table, contents]) =>
+        isDeepStrictEqual(restored[table], contents) ? [] : [{ table, expected: contents, restored: restored[table] }],
+      );
+      const passed = different.length === 0;
+      return { passed, summary: { name, seconds: secondsSince(started), rows: rowsIn(restored), different } };
+    } finally {
+      await copy.close();
+    }
+  });
 }
 
 /** The complete backups, the oldest first. */

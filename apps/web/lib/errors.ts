@@ -39,7 +39,7 @@ const TEXTS: Partial<Record<ApiCode, string>> = {
   REPORTS_BUSY: "Kireal has reached today's report limit. Earlier reports still work.",
   REPORT_NOT_FOUND: "This report doesn't exist.",
   LOCK_NOT_FOUND: "This lock doesn't exist.",
-  JOB_NOT_FOUND: "This request has expired. Try again.",
+  JOB_NOT_FOUND: "This request has expired. Ask for the report again.",
 };
 /** Facts about a token. Asking again gives the same answer. */
 const FINAL = new Set<ApiCode>([

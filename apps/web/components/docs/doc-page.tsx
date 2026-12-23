@@ -38,7 +38,8 @@ export async function DocPage({ slug }: { readonly slug: DocSlug }) {
           <PageList current={slug} />
         </div>
       </div>
-      <article className="min-w-0 max-w-[45rem] pt-8 lg:pt-0">
+      {/* Digits of one width are for numbers below each other. In a sentence they'd look squeezed. */}
+      <article className="min-w-0 max-w-[45rem] pt-8 proportional-nums lg:pt-0 [&_table]:tabular-nums">
         <h1 className="text-30 tracking-[-0.015em] sm:text-42">{title}</h1>
         <p className="measure mt-3 mb-8 text-17 text-muted sm:text-22">{summary}</p>
         <Text />

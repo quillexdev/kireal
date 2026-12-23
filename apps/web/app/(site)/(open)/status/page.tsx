@@ -11,6 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  // Next would hand out an answer from its cache once more after its time is over, however old it is.
   return <StatusPage initial={await early<Status>(paths.status())} />;
 }

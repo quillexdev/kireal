@@ -167,6 +167,10 @@ Jangan menulis kata audit di halaman ini, baik mengklaim maupun menyangkal.
 | `NotTransferable` | `This lock can't be moved to another address.` |
 | `AlreadyAnchored` | `You've already anchored this report.` |
 | Tidak ditemukan | `We couldn't find that page.` |
+| `BAD_SUPPLY` (ditambah, D-60) | `This token reports an unusual supply, so we can't read it.` |
+| `REPORT_NOT_FOUND`, `LOCK_NOT_FOUND` (ditambah) | `This report doesn't exist.`, `This lock doesn't exist.` |
+| `JOB_NOT_FOUND` (ditambah) | `This request has expired. Ask for the report again.` |
+| `BAD_REQUEST`, `NOT_FOUND` (ditambah, hanya di jawaban API) | `That request isn't valid.`, `There's nothing at this address.` |
 | Lainnya | `Something went wrong. Reference: {requestId}` |
 
 ## 12. Dompet

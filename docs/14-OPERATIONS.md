@@ -43,7 +43,7 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 1. Kunci dan catatan ada di chain, jadi tidak pernah hilang. Yang hanya ada di database adalah laporan dan pengaturan.
 2. Hentikan `indexer` dan `reporter`. Di container `ops` (`railway ssh --service ops --environment <env>`) pilih folder terbaru di `/data/backups`.
 3. Pulihkan ke database kosong: `pg_restore --exit-on-error --no-owner --no-privileges --dbname "$DATABASE_URL" /data/backups/<nama>/database.dump`. Perintah `restore-test` melakukan hal yang sama ke database sementara setiap hari dan membandingkan isinya.
-4. Nyalakan lagi kedua service. `indexer` melanjutkan dari kursor yang ikut dipulihkan. Bila backup terlalu lama, `ops index-rebuild` membaca ulang pool, kunci, dan catatan dari chain.
+4. Nyalakan lagi kedua service. `indexer` melanjutkan dari kursor yang ikut dipulihkan, setua apa pun backup itu. **Berubah (D-82):** `ops index-rebuild` tidak mengubah database. Ia membaca pool, kunci, dan catatan dari chain ke database sementara, lalu menyebut aliran mana yang berbeda. Untuk membaca ulang satu aliran dari awal: hentikan `indexer`, jalankan `update chain_cursors set next_block = first_block where stream = '<aliran>'`, lalu nyalakan lagi. Isinya diganti sedikit demi sedikit, dan situs tetap jalan.
 5. Jalankan `ops lock-audit` dan `ops recompute-audit`.
 
 **Kireal berhenti beroperasi**

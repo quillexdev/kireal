@@ -305,6 +305,32 @@ describe("indexer", () => {
     expect(indexer.states.get("locks")?.state).toBe("live");
   });
 
+  it("repairs wrong, missing and invented rows once somebody sets its cursors back", async () => {
+    const chain = new FakeChain(randomFrom(7));
+    chain.mine(150);
+    chain.safe = 120;
+    await new Indexer(chain, database).catchUp();
+    const right = await contents(database);
+    for (const rows of Object.values(right)) expect(rows.length).toBeGreaterThan(5);
+    await database.pool.query(`
+      update v4_pools set fee = 1 where block_number < 50;
+      delete from v4_pools where block_number between 50 and 90;
+      delete from lock_events where block_number between 20 and 70;
+      update locks set released = 1, beneficiary = '0x', total = 5;
+      delete from locks where id = 2;
+      insert into locks select (jsonb_populate_record(l, '{"id": 9999}')).* from locks l where id = 1;
+      delete from anchors where block_number > 40;
+      insert into anchors select (jsonb_populate_record(a, jsonb_build_object('tx_hash', a.tx_hash || '0'))).*
+        from anchors a`);
+    // Nothing goes on after a lock that isn't there, so nobody gets to see half of the truth.
+    await expect(new Indexer(chain, database).catchUp()).rejects.toThrow("Failed query");
+
+    // What docs/14 section 2 tells people to do.
+    await database.pool.query("update chain_cursors set next_block = first_block");
+    await new Indexer(chain, database).catchUp();
+    expect(await contents(database)).toEqual(right);
+  });
+
   it("does not store half a range when something fails", async () => {
     const chain = new FakeChain(randomFrom(5));
     chain.mine(60);
