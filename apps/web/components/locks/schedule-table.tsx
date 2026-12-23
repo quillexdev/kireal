@@ -44,6 +44,10 @@ const LONG = 10;
 const MAX_NAMED = 12;
 /** More lines than this make a browser slow, and nobody checks them one by one. */
 const MAX_LINES = 1_000;
+// On a touch screen all fields have larger letters, because an iPhone would zoom in otherwise. The wide table has no room
+// for them, and no phone is that wide.
+const TEXT = "text-15 xl:text-15!";
+const ADDRESS = "font-mono text-13 xl:text-13!";
 const CELL =
   "h-11 w-full min-w-0 rounded-control border bg-surface px-2 focus:outline-2 focus:outline-offset-2 focus:outline-streak";
 
@@ -113,7 +117,7 @@ export function ScheduleTable({ rows, onChange, problems, who, withTransferable,
 
   // Wide enough for a whole address, and for a date with its time.
   const columns = withTransferable
-    ? "md:grid-cols-[repeat(4,minmax(0,1fr))_6rem] xl:grid-cols-[1.5rem_22.25rem_minmax(0,1fr)_repeat(3,9.25rem)_5rem_2.75rem]"
+    ? "md:grid-cols-[minmax(0,1fr)_repeat(3,minmax(10rem,1fr))_5rem] xl:grid-cols-[1.5rem_22.25rem_minmax(0,1fr)_repeat(3,9.25rem)_5rem_2.75rem]"
     : "md:grid-cols-4 xl:grid-cols-[1.5rem_minmax(0,1.6fr)_repeat(4,minmax(0,1.3fr))_2.75rem]";
   return (
     <div>
@@ -268,7 +272,7 @@ const Line = memo(function Line(props: LineProps) {
                         : row.transferable
                   }
                   onChange={(event) => onChange(index, field, event.target.value)}
-                  className={`${CELL} ${border} text-15`}
+                  className={`${CELL} ${border} ${TEXT}`}
                 >
                   <option value="no">No</option>
                   <option value="yes">Yes</option>
@@ -289,7 +293,7 @@ const Line = memo(function Line(props: LineProps) {
                     onChange(index, field, field === "amount" ? typedNumber(event) : event.target.value)
                   }
                   onPaste={(event) => onPaste(index, event) && setFresh(false)}
-                  className={`${CELL} ${border} ${field === "who" && who === "Beneficiary" ? "font-mono text-13" : "text-15"}`}
+                  className={`${CELL} ${border} ${field === "who" && who === "Beneficiary" ? ADDRESS : TEXT}`}
                 />
               )}
             </div>
