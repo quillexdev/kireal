@@ -3,7 +3,7 @@ import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import { KirealError } from "@kireal/engine";
 import { Alarms } from "@kireal/service-shared/alarms";
 import type { Log } from "@kireal/service-shared/log";
-import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { type JobOptions, runJob } from "./job.ts";
 import { EnginesDisagree, type FinishedReport } from "./pipeline.ts";
 import { ETH_REPORT, finished, TOKEN, vector } from "./testing.ts";
@@ -15,7 +15,10 @@ beforeEach(async () => {
   database = await createTestDatabase(inject("databaseUrl"));
   lines = [];
 });
-afterEach(() => database.close());
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await database.close();
+});
 
 const run = (make: JobOptions["make"]) => {
   const write = (level: string) => (fields: Record<string, unknown>, text: string) =>
@@ -66,6 +69,17 @@ describe("a job", () => {
     const engines = new EnginesDisagree(vector("S5.snapshot"), "0x01", "OVERFLOW");
     expect(await run(() => Promise.reject(engines))).toMatchObject({ error: { code: "ENGINES_DISAGREE" } });
     await expect.poll(raised).toEqual(["ENGINES_DISAGREE"]);
+  });
+
+  it("has a quiet time for the alarms of each token, so that one doesn't hide another", async () => {
+    const raise = vi.spyOn(Alarms.prototype, "raise");
+    const report = finished("S2");
+    await run(async () => ({ ...report, check: { ...report.check, status: "differs" } }));
+    await run(() => Promise.reject(new EnginesDisagree(vector("S5.snapshot"), "0x01", "OVERFLOW")));
+    expect(raise.mock.calls.map(([name, , about]) => [name, about])).toEqual([
+      ["CHECK_DIFFERS", TOKEN],
+      ["ENGINES_DISAGREE", TOKEN],
+    ]);
   });
 
   it("gives an answer to an error that nobody expected, and says in the log what it was", async () => {

@@ -38,7 +38,8 @@ export async function runJob(
     const { hash, check, meta, snapshot } = report;
     const { sources, requests, ms } = meta;
     log.info({ reportHash: hash, block: snapshot.block, check: check.status, sources, requests, ms }, "report");
-    if (check.status === "differs") void alarms.raise("CHECK_DIFFERS", { reportHash: hash, token: request.token });
+    if (check.status === "differs")
+      void alarms.raise("CHECK_DIFFERS", { reportHash: hash, token: request.token }, request.token);
     return { hash };
   } catch (cause) {
     // Whatever it was, somebody waits for an answer, and the queue would only do the same thing again.
@@ -46,7 +47,7 @@ export async function runJob(
     const error = (known ? cause : new KirealError("INTERNAL", {}, { cause })) as KirealError & { code: ApiCode };
     const { code, detail } = error;
     log[OWN_FAILURES.includes(code) ? "error" : "info"]({ code, detail, err: error.cause }, "no report");
-    if (code === "ENGINES_DISAGREE") void alarms.raise(code, { ...request, ...detail });
+    if (code === "ENGINES_DISAGREE") void alarms.raise(code, { ...request, ...detail }, request.token);
     await storeFailure(db, request, error).catch((err) => log.error({ err }, "couldn't store the failure"));
     return { error: { code, detail } };
   } finally {

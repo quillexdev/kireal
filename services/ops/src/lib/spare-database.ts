@@ -48,7 +48,8 @@ async function removeLeftovers(pool: Connection["pool"], prefix: string): Promis
 
 /** A volume without room would stop the database, and the whole site with it. */
 async function requireRoom(pool: Connection["pool"], bytes: number, volume: number): Promise<void> {
-  const { rows } = await pool.query<{ used: string }>("select sum(pg_database_size(oid)) as used from pg_database");
+  // Not the sum over `pg_database`, which fails if somebody removes one of the databases at that moment.
+  const { rows } = await pool.query<{ used: string }>("select pg_tablespace_size('pg_default') as used");
   const used = Number(rows[0]?.used);
   if (used + bytes <= volume * FULL) return;
   const [has, needs, size] = [used, bytes, volume].map((value) => `${Math.ceil(value / 1e6)} MB`);
