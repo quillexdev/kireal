@@ -12,7 +12,7 @@ import { indexRebuild } from "../commands/index-rebuild.ts";
 import type { OpsContext } from "../context.ts";
 import { backup, restoreTest } from "../jobs/backup.ts";
 import { Api, Refused } from "../lib/api.ts";
-import { type Channel, type Fault, requestsTo, withFaults } from "../lib/faults.ts";
+import { type Channel, type Fault, requestsTo, whileLooking, withFaults } from "../lib/faults.ts";
 import { type Manners, Market, type Position } from "../lib/market.ts";
 import { balanceOf } from "../lib/test-tokens.ts";
 import { launchSuite } from "./launch.ts";
@@ -72,14 +72,32 @@ export async function faultsSuite(t: Suite, context: OpsContext): Promise<void> 
       return { token, pool: market.v3({ token, quoteToken: market.infra.weth, ...TIER, positions: WIDE }) };
     });
 
-  /** The report of a token, or why there is none. */
-  const outcome = async (token: Address): Promise<Report | Refused> => {
+  /** A report that somebody waits for, or why there is none. */
+  const outcomeOf = async (report: Promise<Report>): Promise<Report | Refused> => {
     try {
-      return await api.report(token, "ETH");
+      return await report;
     } catch (error) {
       if (error instanceof Refused) return error;
       throw error;
     }
+  };
+  const outcome = (token: Address) => outcomeOf(api.report(token, "ETH"));
+  const jobOf = (id: string) => api.get(`/v1/jobs/${id}`, jobSchema);
+  const reportOf = async (id: string) => api.get(`/v1/reports/${await api.wait(id)}`, reportSchema);
+  /** Asks for a report, and comes back with its job when that is in the middle of reading. */
+  const beginReading = async (token: Address): Promise<string> => {
+    const answer = await api.fetch(`/v1/tokens/${token}/reports`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quote: "ETH" }),
+    });
+    const { jobId } = z.object({ jobId: z.string() }).parse(await answer.json());
+    await until("The start of the report", async () => {
+      const { state, blockNumber } = await jobOf(jobId);
+      // Every job that runs says that it's reading. Only one that a node has already answered knows its block.
+      return state === "reading" && blockNumber !== null;
+    });
+    return jobId;
   };
   /** Fails unless there is no report, for exactly this reason. */
   const refuses = async (token: Address, code: ApiCode): Promise<void> => {
@@ -114,7 +132,7 @@ export async function faultsSuite(t: Suite, context: OpsContext): Promise<void> 
       .select({ service: heartbeats.service, age: sql<number>`extract(epoch from now() - ${heartbeats.at})::int` })
       .from(heartbeats);
     const alive = rows.flatMap(({ service, age }) => (age < 90 ? [service] : [])).sort();
-    equal(alive, ["indexer", "reporter"], "services that are alive");
+    equal(alive, ["api", "indexer", "reporter"], "services that are alive");
     const { status } = await api.fetch("/readyz");
     equal(status, 200, "what the API says about itself");
   };
@@ -153,19 +171,26 @@ export async function faultsSuite(t: Suite, context: OpsContext): Promise<void> 
 
   await t.test("F3", "a node that goes away in the middle of a report", async () => {
     const seen: string[] = [];
-    // The first request about the block, the ones that read pools, and the ones that ask the quoter.
-    for (const downAfter of [1, 4, 8, 12, 16]) {
+    // Its spare is slow too. So there is time to see how far the report was when the node went away.
+    const slow: Fault = { delayMs: 800 };
+    // How many requests it still answers after the reading has begun. The indexer and the API ask it too.
+    for (const downAfter of [0, 2, 4, 7, 10]) {
       const { token } = await tokenWithPool();
-      const [answer, requests] = await withFaults(context, { a: { downAfter } }, async () => [
-        await outcome(token),
-        await requestsTo(context, "a"),
-      ]);
-      ensure(requests > downAfter, `The node was never asked after it went away: ${requests} requests`);
+      const [stage, answer] = await withFaults(context, { a: slow, spare: slow }, async () => {
+        const id = await beginReading(token);
+        return withFaults(context, { a: { ...slow, downAfter } }, async () => {
+          await until("The end of the node", async () => (await requestsTo(context, "a")) > downAfter);
+          const { state } = await jobOf(id);
+          return [state, await outcomeOf(reportOf(id))] as const;
+        });
+      });
+      ensure(stage !== "done" && stage !== "failed", `The report was already ${stage} when the node went away`);
       if (answer instanceof Refused) {
-        equal(answer.code, "UPSTREAM_UNAVAILABLE", `the refusal after ${downAfter} requests`);
+        equal(answer.code, "UPSTREAM_UNAVAILABLE", `the refusal while ${stage}`);
         equal(await reportsOf([token]), 0, "reports in the database");
       } else isWhole(answer);
-      seen.push(`after ${downAfter} requests ${answer instanceof Refused ? "refused" : "a whole report"}`);
+      const end = answer instanceof Refused ? "refused" : "a whole report";
+      seen.push(`${downAfter} requests after the start, while ${stage}: ${end}`);
     }
     // Now its spare is gone too, and only the second source is left.
     const { token } = await tokenWithPool();
@@ -173,7 +198,7 @@ export async function faultsSuite(t: Suite, context: OpsContext): Promise<void> 
     await withFaults(context, { a: gone, spare: gone }, () => refuses(token, "UPSTREAM_UNAVAILABLE"));
     await works(token);
     await areAlive();
-    return `${seen.join(", ")}. Without any main node refused, and afterwards as always`;
+    return `${seen.join(". ")}. Without any main node refused, and afterwards as always`;
   });
 
   await t.test("F4", "a changed byte in the database: the browser finds it", async () => {
@@ -271,30 +296,27 @@ export async function faultsSuite(t: Suite, context: OpsContext): Promise<void> 
         }),
       );
     let slowest = 0;
-    let isOver = false;
-    const pulse = (async () => {
-      while (!isOver) {
-        const started = performance.now();
-        const { status } = await api.fetch("/healthz");
-        equal(status, 200, "what the API says about itself under load");
-        slowest = Math.max(slowest, performance.now() - started);
-        await sleep(200, life.signal);
-      }
-    })();
-    const started = Date.now();
-    const answers = await ask(true);
-    const accepted = answers.filter(({ status }) => status === 202);
-    ensure(
-      answers.every(({ status }) => status === 202 || status === 200),
-      `Some of Kireal's own requests were refused: ${JSON.stringify(tally(answers.map(({ status }) => status)))}`,
-    );
-    const jobs = new Map(accepted.map(({ token, jobId }) => [jobId as string, token]));
-    equal([jobs.size, new Set(jobs.values()).size], [TOKENS, TOKENS], "jobs, and the tokens that they're about");
-    const hashes = await Promise.all([...jobs.keys()].map((id) => api.wait(id)));
-    const seconds = ((Date.now() - started) / 1_000).toFixed(1);
-    isOver = true;
-    await pulse;
-    equal([new Set(hashes).size, await reportsOf(tokens)], [TOKENS, TOKENS], "reports, and rows in the database");
+    const lookAtApi = async () => {
+      const started = performance.now();
+      const { status } = await api.fetch("/healthz");
+      equal(status, 200, "what the API says about itself under load");
+      slowest = Math.max(slowest, performance.now() - started);
+    };
+    const seconds = await whileLooking(lookAtApi, 200, async () => {
+      const started = Date.now();
+      const answers = await ask(true);
+      const accepted = answers.filter(({ status }) => status === 202);
+      ensure(
+        answers.every(({ status }) => status === 202 || status === 200),
+        `Some of Kireal's own requests were refused: ${JSON.stringify(tally(answers.map(({ status }) => status)))}`,
+      );
+      const jobs = new Map(accepted.map(({ token, jobId }) => [jobId as string, token]));
+      equal([jobs.size, new Set(jobs.values()).size], [TOKENS, TOKENS], "jobs, and the tokens that they're about");
+      const hashes = await Promise.all([...jobs.keys()].map((id) => api.wait(id)));
+      const seconds = ((Date.now() - started) / 1_000).toFixed(1);
+      equal([new Set(hashes).size, await reportsOf(tokens)], [TOKENS, TOKENS], "reports, and rows in the database");
+      return seconds;
+    });
 
     // A report counts as new for half a minute. Whoever asks for it then doesn't need a job.
     await sleep(35_000, life.signal);
@@ -314,22 +336,14 @@ export async function faultsSuite(t: Suite, context: OpsContext): Promise<void> 
     const slow: Fault = { delayMs: 4_000 };
     const channels: readonly Channel[] = ["a", "spare", "b"];
     const id = await withFaults(context, Object.fromEntries(channels.map((name) => [name, slow])), async () => {
-      const answer = await api.fetch(`/v1/tokens/${token}/reports`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quote: "ETH" }),
-      });
-      const { jobId } = z.object({ jobId: z.string() }).parse(await answer.json());
-      await until("The start of the report", async () => {
-        return (await api.get(`/v1/jobs/${jobId}`, jobSchema)).state === "reading";
-      });
+      const jobId = await beginReading(token);
       await lend("kill-reporter");
-      const { state } = await api.get(`/v1/jobs/${jobId}`, jobSchema);
+      const { state } = await jobOf(jobId);
       ensure(state !== "done" && state !== "failed", `The report was already ${state}`);
       return jobId;
     });
     const died = Date.now();
-    const report = await api.get(`/v1/reports/${await api.wait(id)}`, reportSchema);
+    const report = await reportOf(id);
     const seconds = Math.round((Date.now() - died) / 1_000);
     isWhole(report);
     const { rows } = await db.execute<{ retries: number }>(

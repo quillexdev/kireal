@@ -4,7 +4,7 @@ import type { Address } from "@kireal/engine";
 import { type Launch, launchSchema } from "@kireal/service-shared/launch";
 import { sleep } from "@kireal/service-shared/shutdown";
 import type { Page } from "@playwright/test";
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { type Address as AnyAddress, getContractAddress, parseEther } from "viem";
 import { z } from "zod";
 import { canaryIsLocked, canaryWallet } from "../autopilot/canary.ts";
@@ -32,7 +32,8 @@ const LOOK_MS = 250;
 /** The checks that only somebody outside the launch can answer for, in the order of the launch page. */
 const PROVED = ["rehearsal", "live", "contracts", "review", "backup"] as const satisfies readonly GateItem["id"][];
 const NOT_LIVE = "Locks aren't live on this network yet.";
-const JOBS = ["lock-audit", "recompute-audit", "backup"];
+/** docs/06 section 5. */
+const JOBS = ["lock-audit", "recompute-audit", "backup", "restore-test", "index-check"];
 
 interface StepRow {
   readonly id: string;
@@ -69,7 +70,8 @@ export async function launchSuite(
   const { db } = database;
   if (!wallets.testInfra) throw new Error("There is no TestInfra wallet here");
   const infra = wallets.testInfra.account.address;
-  const treasury = wallets.treasury.account.address.toLowerCase() as Address;
+  // With its checksum, as the owner should see it.
+  const treasury = wallets.treasury.account.address;
   const anvil = await privateChain(context);
   const api = new Api(context);
   const pilot = new Pilot();
@@ -87,11 +89,12 @@ export async function launchSuite(
     T2: async () => [1, 2].includes(await nonceOf(treasury)),
     T3: () => true,
     T4: async () => (await nonceOf(infra)) >= 4,
-    // T5 has nothing to do on a network without a block explorer.
+    // T5 isn't here: without a block explorer it has nothing to do, and so there is nothing to interrupt.
     T6: (_, seconds) => seconds > 20,
     T7: ({ audits }) => Number(audits ?? 0) >= 3,
     T8: () => true,
-    M1: ({ note }, seconds) => /real tokens/.test(note ?? "") && seconds > 5,
+    // There are so few pools on the private chain that all of these reports are done within three seconds.
+    M1: ({ note }, seconds) => /^Making reports/.test(note ?? "") && seconds > 1,
     M2: () => true,
     M3: () => true,
     M4: () => canaryIsLocked(context),
@@ -155,7 +158,7 @@ export async function launchSuite(
       ensure(amount !== undefined, `The page asks for nothing: "${title}"`);
       const [address] = /0x[0-9a-fA-F]{40}/.exec(await textOf(page.locator("main"))) ?? [];
       // Derived from the key in this container, and not from anything that the page could know.
-      equal(address?.toLowerCase(), treasury, "the address on the page");
+      equal(address, treasury, "the address on the page");
       return { title, wei: parseEther(amount) };
     });
   const locksPage = (name: string, look: (page: Page) => Promise<void>) =>
@@ -180,6 +183,9 @@ export async function launchSuite(
     await part("1", "with an empty wallet, the launch page says what to send, and nothing happens", async () => {
       const { passed } = await rehearsalReset(context, []);
       ensure(passed, "The wallet isn't empty");
+      // The reset keeps the records of all commands. With those, a job that runs once a day could wait until tomorrow,
+      // and the check of the index would go on where it was on the chain before this one.
+      await db.delete(opsRuns).where(inArray(opsRuns.command, JOBS));
       pilot.start();
       const begin = Date.now();
       const news = await until(
@@ -291,7 +297,10 @@ export async function launchSuite(
         "jobs that haven't passed yet",
       );
       const suites = runs.filter(({ command }) => command === "acceptance").flatMap(({ summary }) => casesIn(summary));
-      return `${suites.join(", ")}. The Treasury sent ${await nonceOf(treasury)} transactions`;
+      const seen = `${suites.join(", ")}. The Treasury sent ${await nonceOf(treasury)} transactions`;
+      if (!interrupted) return seen;
+      const kills = `The autopilot was killed once in the middle of ${Object.keys(middles).join(", ")}`;
+      return `${seen}. ${kills}. T5 needs a block explorer. There is none here, so it had nothing to interrupt`;
     });
   } finally {
     const ending = await pilot.end("SIGTERM");

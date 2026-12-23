@@ -1,5 +1,5 @@
 import type { Report } from "@kireal/api/schemas";
-import { DEAD, ETH, type QuoteAsset, stateViewAbi, v3PoolAbi } from "@kireal/chain";
+import { DEAD, ETH, isRefusal, type QuoteAsset, stateViewAbi, v3PoolAbi } from "@kireal/chain";
 import {
   type Address,
   computeReport,
@@ -15,7 +15,7 @@ import type { OpsContext } from "../context.ts";
 import { Api, Refused } from "../lib/api.ts";
 import { chainClock } from "../lib/clock.ts";
 import { withFaults } from "../lib/faults.ts";
-import { costOf, topUp, topUpAll } from "../lib/funding.ts";
+import { topUp } from "../lib/funding.ts";
 import { type HookName, infraSteps } from "../lib/infra.ts";
 import { createLocks, readLock, releaseLock } from "../lib/locks.ts";
 import {
@@ -57,6 +57,45 @@ const WIDE: readonly Position[] = [
 type Placed = Pick<PoolPlan, "fee" | "spacing">;
 const [LOWEST, LOW, MIDDLE, HIGH] = TIERS as readonly [Placed, Placed, Placed, Placed];
 
+/**
+ * What each case uses: millions of gas, as measured on a private chain, and what its pools take of WETH and of ETH, in E.
+ * All of it is rounded up.
+ */
+export const USED = {
+  R1: { gas: 7, weth: 2, eth: 0 },
+  R2: { gas: 5, weth: 2, eth: 3 },
+  R3: { gas: 14, weth: 6, eth: 0 },
+  R4: { gas: 31, weth: 2, eth: 2 },
+  R5: { gas: 13, weth: 5, eth: 2 },
+  R6: { gas: 8, weth: 3, eth: 2 },
+  R7: { gas: 8, weth: 1, eth: 1 },
+  R8: { gas: 8, weth: 1, eth: 2 },
+  R9: { gas: 4, weth: 0, eth: 5 },
+  R10: { gas: 7, weth: 2, eth: 0 },
+  R11: { gas: 13, weth: 2, eth: 0 },
+  R12: { gas: 24, weth: 2, eth: 8 },
+  // It trades until its report is ready, and its wallet is filled again if that takes long.
+  R13: { gas: 11, weth: 3, eth: 0 },
+  R14: { gas: 15, weth: 2, eth: 0 },
+  R15: { gas: 28, weth: 14, eth: 0 },
+  R16: { gas: 9, weth: 2, eth: 3 },
+  R17: { gas: 7, weth: 2, eth: 2 },
+} as const;
+type Case = keyof typeof USED;
+const MILLION = 1_000_000n;
+/** A node only takes a swap from a wallet that has its whole limit left: 5 million at 2.4 times the price (sendAll). */
+const ROOM = 12n * MILLION;
+/** Testnet ETH is hard to get, and all wallets together have to fit into what the owner is asked for. */
+const MOST = 45n * MILLION;
+
+/** What a wallet needs when a case takes it: a fifth more gas than it will use, and the ETH for its pools. */
+export function needOf(id: Case, gasPrice: bigint): bigint {
+  const { gas, weth, eth } = USED[id];
+  const wanted = (BigInt(gas) * MILLION * 12n) / 10n + ROOM;
+  // Uniswap rounds up what it takes, by a few wei.
+  return (wanted < MOST ? wanted : MOST) * gasPrice + BigInt(weth + eth) * E + 1_000n;
+}
+
 /** docs/12 section 2. Every pool is built in Uniswap's own contracts, and every number is compared with them. */
 export async function reportsSuite(t: Suite, context: OpsContext): Promise<void> {
   const { client, contracts, wallets, env } = context;
@@ -70,8 +109,7 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
   const hook = (name: HookName) => steps.find((step) => step.name === name)?.address as Address;
 
   // What changes something for everybody comes first. After that, all cases but one run at the same time.
-  const enough = costOf(40_000_000n, await client.getGasPrice()) + 30n * E;
-  await topUpAll(context, [testInfra, ...wallets.tests], enough);
+  await topUp(context, testInfra, 3n * MILLION * (await client.getGasPrice()));
   const spacingOf100 = { address: v3Factory, abi: v3AdminAbi, functionName: "feeAmountTickSpacing" } as const;
   if ((await client.readContract({ ...spacingOf100, args: [100] })) === 0) {
     const data = encodeFunctionData({ abi: v3AdminAbi, functionName: "enableFeeAmount", args: [100, 1] });
@@ -87,18 +125,25 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
   const idle = [...wallets.tests];
   const queue: ((wallet: Wallet) => void)[] = [];
   let payments: Promise<unknown> = Promise.resolve();
-  /** Runs a case with a wallet that no other case uses at the same time. */
-  const test = async (id: string, title: string, run: (market: Market) => Promise<string>) => {
+  /** Runs a case with a wallet that no other case uses at the same time. It gets its ETH when the case takes it. */
+  const test = async (
+    id: Case,
+    title: string,
+    run: (market: Market, fill: () => Promise<bigint>) => Promise<string>,
+  ) => {
     const wallet = idle.pop() ?? (await new Promise<Wallet>((take) => queue.push(take)));
+    // The Treasury makes one payment at a time.
+    const fill = () => {
+      const payment = payments.then(async () => topUp(context, wallet, needOf(id, await client.getGasPrice())));
+      payments = payment.catch(() => undefined);
+      return payment;
+    };
     try {
       await t.test(id, title, async () => {
-        // It may have spent its ETH in another case. The Treasury makes one payment at a time.
-        const payment = payments.then(() => topUp(context, wallet, enough));
-        payments = payment.catch(() => undefined);
-        await payment;
+        await fill();
         const market = new Market(context, wallet);
-        market.wrap(20n * E);
-        return run(market);
+        market.wrap(BigInt(USED[id].weth) * E + 500n);
+        return run(market, fill);
       });
     } finally {
       const next = queue.shift();
@@ -428,8 +473,12 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
       const [block, amount] = [BigInt(report.blockNumber), BigInt(report.sizes[0]?.amount ?? 0)];
       const [promised, real] = await Promise.all([quote(lying, amount, block), quote(honest, amount, block)]);
       ensure((promised ?? 0n) > 900n * (real ?? 0n) && real !== null, `The quoter said ${promised}, and not ${real}`);
-      const sale = trySwap(market, lying, amount, block);
-      equal(await sale.then(({ out }) => String(out)).catch(() => "nothing"), "nothing", "what a real sale would get");
+      // Its hook refuses every real sale. Another error would only say something about the node.
+      const sale = await trySwap(market, lying, amount, block).catch((error: unknown) => {
+        if (isRefusal(error)) return "nothing";
+        throw error;
+      });
+      equal(sale, "nothing", "what a real sale would get");
       equal([idsOf(report.pools), report.hookedPools], [[honest.id], []], "pools");
       equal(report.skippedPools, [{ id: lying.id, reason: "REFUSED" }], "pools that were left out");
       return `the quoter said ${promised} for what gets ${real}`;
@@ -636,14 +685,18 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
   ]);
 
   // This one slows down the second source for everybody, so that the report takes a few blocks.
-  await test("R13", "a pool that changes while its report is made", async (market) => {
+  await test("R13", "a pool that changes while its report is made", async (market, fill) => {
     const token = market.token({ supply: SUPPLY });
     const plan = { token, quoteToken: weth, positions: WIDE };
     const pools = [market.v3({ ...plan, ...MIDDLE }), market.v4({ ...plan, ...LOW })];
     await market.build();
     let done = false;
+    const { address } = market.wallet.account;
+    // A round uses one million gas.
+    const low = (ROOM + 2n * MILLION) * (await client.getGasPrice());
     const trade = async () => {
       while (!done) {
+        if ((await client.getBalance({ address })) < low) await fill();
         const swaps = pools.map((pool) => market.swap(pool, SUPPLY / 20_000n, { sell: true }));
         await sendAll(client, market.wallet, [...swaps, ...swaps, ...swaps, ...swaps]);
       }

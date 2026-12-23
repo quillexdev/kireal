@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { type ApiDocument, documentSchema, operationsOf, readAnswer } from "@kireal/api/document";
-import { type Lock, lockSchema, pageOf, reportItem, reportSchema, statusSchema, tokenRef } from "@kireal/api/schemas";
-import { locks as lockTable, reports as reportTable, settings } from "@kireal/db";
+import { lockSchema, pageOf, reportItem, reportSchema, type Status, statusSchema, tokenRef } from "@kireal/api/schemas";
+import { chainCursors, locks as lockTable, reports as reportTable, settings } from "@kireal/db";
 import { type Address, computeReport, type Hex, keccak256, parseResult } from "@kireal/engine";
 import { jsonValue } from "@kireal/service-shared/json";
 import { sleep } from "@kireal/service-shared/shutdown";
 import { SIGNATURE_HEADER } from "@kireal/service-shared/signature";
-import { count, desc, eq } from "drizzle-orm";
+import { and, desc, eq, notInArray, or, type SQL } from "drizzle-orm";
 import { bytesToHex } from "viem";
 import { z } from "zod";
 import verdict from "../../../../engine/verdict.json" with { type: "json" };
@@ -27,7 +27,49 @@ const SECURITY = {
 };
 /** Long enough to have several pages, and short enough for a database with many reports. */
 const MOST_ITEMS = 300;
+/** How long the index may need to get any further, if it isn't complete yet. */
+const INDEX_SECONDS = 60;
 const random = (bytes: number) => bytesToHex(randomBytes(bytes));
+
+/** The first items of a list by their IDs. */
+export interface Listed {
+  readonly ids: readonly string[];
+  /** Whether the list ends there. */
+  readonly isWhole: boolean;
+}
+
+/**
+ * Compares what the API lists with what the table had a moment before. Whatever has come since then is at the start, and
+ * the table has it a moment later (`now`). Everything else has to be the same, and so does the end, unless one of the
+ * two was cut off before it.
+ */
+export function ensureSameList(listed: Listed, stored: Listed, now: Listed, what: string): void {
+  const [newest] = stored.ids;
+  const newer = newest === undefined ? listed.ids.length : listed.ids.indexOf(newest);
+  ensure(newer >= 0, `${what}: the newest one, ${newest}, isn't in the list`);
+  const strangers = listed.ids.slice(0, newer).filter((id) => !now.ids.includes(id));
+  equal(strangers, [], `${what}: items that don't belong there`);
+  const old = listed.ids.slice(newer);
+  equal(
+    stored.isWhole ? old : old.slice(0, stored.ids.length),
+    listed.isWhole ? stored.ids : stored.ids.slice(0, old.length),
+    what,
+  );
+}
+
+/**
+ * What the status has to say about the index and all services together. In production the site can be open before the
+ * index is complete (docs/15 section 6), as long as everybody can see that.
+ */
+export function wantedStatus({ services, v4IndexPercent }: Pick<Status, "services" | "v4IndexPercent">, env: string) {
+  const isPartial = env === "production" && v4IndexPercent !== null && v4IndexPercent < 100;
+  const isLate = isPartial && services.some(({ name, state }) => name === "indexer" && state === "delayed");
+  return {
+    v4IndexPercent: isPartial ? v4IndexPercent : 100,
+    states: { api: "ok", indexer: isLate ? "delayed" : "ok", reporter: "ok" },
+    overall: isLate ? "delayed" : "operational",
+  };
+}
 
 /** docs/07 from the outside: the deployed API, asked over the internet. In production it only reads. */
 export async function apiSuite(t: Suite, context: OpsContext): Promise<void> {
@@ -185,63 +227,87 @@ export async function apiSuite(t: Suite, context: OpsContext): Promise<void> {
     return `${wrong.length} errors`;
   });
 
-  /** Every item of a list, page by page. */
-  const walk = async <T extends z.ZodType>(path: string, schema: T) => {
-    const items: z.output<T>[] = [];
+  /** The items of a list, page by page. */
+  const walk = async <T extends z.ZodType>(path: string, schema: T, idOf: (item: z.output<T>) => string) => {
+    const ids: string[] = [];
     const page = z.object({ items: z.array(schema), nextCursor: z.string().nullable() });
     let cursor: string | null = null;
     do {
       const next: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
       const answer: z.output<typeof page> = await api.get(`${path}limit=37${next}`, page);
-      items.push(...answer.items);
+      ids.push(...answer.items.map(idOf));
       cursor = answer.nextCursor;
       ensure(cursor === null || answer.items.length === 37, "A page before the last one isn't full");
-    } while (cursor !== null && items.length < MOST_ITEMS);
-    return items;
+    } while (cursor !== null && ids.length < MOST_ITEMS);
+    return { ids, isWhole: cursor === null };
+  };
+  const inTable = (rows: readonly { readonly id: Hex | bigint }[]): Listed => ({
+    ids: rows.map(({ id }) => String(id)),
+    isWhole: rows.length < MOST_ITEMS,
+  });
+  /** Looks into the table before and after, because new items can come at any time. Says how many there were before. */
+  const compare = async (what: string, read: () => Promise<Listed>, list: () => Promise<Listed>) => {
+    const stored = await read();
+    const listed = await list();
+    ensureSameList(listed, stored, await read(), what);
+    return stored.ids.length;
+  };
+  const compareReports = (filter: string, where?: SQL) => {
+    const { hash, createdAt } = reportTable;
+    const rows = () => db.select({ id: hash }).from(reportTable).where(where).orderBy(desc(createdAt), desc(hash));
+    return compare(
+      `reports?${filter}`,
+      async () => inTable(await rows().limit(MOST_ITEMS)),
+      () => walk(`/v1/reports?${filter}`, reportItem, (report) => report.hash),
+    );
+  };
+  const compareLocks = (filter: string, where?: SQL) => {
+    const rows = () => db.select({ id: lockTable.id }).from(lockTable).where(where).orderBy(desc(lockTable.id));
+    return compare(
+      `locks?${filter}`,
+      async () => inTable(await rows().limit(MOST_ITEMS)),
+      () => walk(`/v1/locks?${filter}`, lockSchema, ({ id }) => id),
+    );
   };
   await t.test("A4", "lists show everything once, from the newest to the oldest, and can be filtered", async () => {
-    const stored = await db
-      .select({ hash: reportTable.hash })
-      .from(reportTable)
-      .orderBy(desc(reportTable.createdAt), desc(reportTable.hash))
-      .limit(MOST_ITEMS);
-    const listed = (await walk("/v1/reports?", reportItem)).map(({ hash }) => hash);
-    // Somebody may have asked for a report since then.
-    const first = Math.max(0, listed.indexOf(stored[0]?.hash as Hex));
-    const both = Math.min(stored.length, listed.length - first);
-    ensure(both > 0, "The list doesn't have the newest report");
-    equal(
-      listed.slice(first, first + both),
-      stored.slice(0, both).map(({ hash }) => hash),
-      "reports",
-    );
-    const ofToken = await walk(`/v1/reports?token=${token}&quote=${newest.quote}&`, reportItem);
-    const strangers = ofToken.filter((item) => item.token.address !== token || item.quote !== newest.quote);
-    equal([ofToken.length > 0, strangers.length], [true, 0], "reports of one token");
+    const [ofToken, inAsset] = [eq(reportTable.token, token), eq(reportTable.quote, newest.quote)];
+    const reports = await compareReports("");
+    await compareReports(`token=${token}&`, ofToken);
+    await compareReports(`quote=${newest.quote}&`, inAsset);
+    await compareReports(`token=${token}&quote=${newest.quote}&`, and(ofToken, inAsset));
 
     const [hidden] = await db.select().from(settings).where(eq(settings.key, "hidden_locks"));
-    const hiddenIds = z.array(z.coerce.string()).parse(hidden?.value ?? []);
+    const isShown = notInArray(lockTable.id, z.array(z.coerce.bigint()).parse(hidden?.value ?? []));
+    const locks = await compareLocks("", isShown);
     const rows = await db.select().from(lockTable).orderBy(desc(lockTable.id)).limit(MOST_ITEMS);
-    const wanted = rows.map(({ id }) => String(id)).filter((id) => !hiddenIds.includes(id));
-    const locks = await walk("/v1/locks?", lockSchema);
-    equal(locks.map(({ id }) => id).slice(0, wanted.length), wanted.slice(0, locks.length), "locks");
     const middle = rows.at(Math.floor(rows.length / 2));
     if (middle) {
-      for (const [name, column, key] of [
-        ["token", lockTable.token, middle.token],
-        ["creator", lockTable.creator, middle.creator],
-      ] as const) {
-        const found: Lock[] = await walk(`/v1/locks?${name}=${key}&`, lockSchema);
-        const all = await db.select({ count: count() }).from(lockTable).where(eq(column, key));
-        equal(found.length >= Math.min(MOST_ITEMS, all[0]?.count ?? 0), true, `locks of one ${name}`);
-      }
-      const owned = await walk(`/v1/locks?beneficiary=${middle.beneficiary}&`, lockSchema);
-      const others = owned.filter((lock) => ![lock.beneficiary, lock.pendingBeneficiary].includes(middle.beneficiary));
-      equal([owned.length > 0, others.length], [true, 0], "locks of one beneficiary");
+      const { token, creator, beneficiary: owner } = middle;
+      await compareLocks(`token=${token}&`, and(eq(lockTable.token, token), isShown));
+      // People always find their own locks, also those that aren't in the public list.
+      await compareLocks(`creator=${creator}&`, eq(lockTable.creator, creator));
+      const isOwn = or(eq(lockTable.beneficiary, owner), eq(lockTable.pendingBeneficiary, owner));
+      await compareLocks(`beneficiary=${owner}&`, isOwn);
+      await compareLocks(
+        `token=${token}&creator=${creator}&`,
+        and(eq(lockTable.token, token), eq(lockTable.creator, creator)),
+      );
     }
-    return `${both} reports and ${locks.length} locks`;
+    return `${reports} reports and ${locks} locks`;
   });
 
+  /** Whether the index of v4 pools gets any further. */
+  const movesOn = async (): Promise<boolean> => {
+    const { headBlock, stream } = chainCursors;
+    const read = async () => (await db.select({ headBlock }).from(chainCursors).where(eq(stream, "v4-pools")))[0];
+    const before = await read();
+    for (let left = INDEX_SECONDS; before && left > 0; left--) {
+      await sleep(1_000, life.signal);
+      const now = await read();
+      if (now && now.headBlock > before.headBlock) return true;
+    }
+    return false;
+  };
   await t.test("A5", "it knows its network, and says truthfully how it is", async () => {
     const config = (await (await api.fetch("/v1/config")).json()) as Record<string, unknown>;
     const codes = await Promise.all(Object.values(contracts).map((address) => client.getCode({ address })));
@@ -257,14 +323,17 @@ export async function apiSuite(t: Suite, context: OpsContext): Promise<void> {
     ensure(contractsReady || config.locksOpen === false, "Locks are open without contracts");
 
     const status = await api.get("/v1/status", statusSchema);
+    const { v4IndexPercent, overall } = status;
     const states = Object.fromEntries(status.services.map(({ name, state }) => [name, state]));
-    equal(states, { api: "ok", indexer: "ok", reporter: "ok" }, "the services");
-    equal([status.overall, status.chainId, status.v4IndexPercent], ["operational", chain.chainId, 100], "the status");
+    equal<unknown>({ v4IndexPercent, states, overall }, wantedStatus(status, env.APP_ENV), "the status");
+    equal(status.chainId, chain.chainId, "the network");
+    if (v4IndexPercent !== 100) ensure(await movesOn(), `The index stands still at ${v4IndexPercent}%`);
     equal<unknown>(status.engine, verdict, "what is proved about the engine");
     const block = await client.getBlock({ blockNumber: BigInt(status.latestBlock ?? 0) });
     const { timestamp } = await client.getBlock();
     ensure(timestamp - block.timestamp < 60n, `Block ${block.number} isn't the latest one any more`);
-    return `block ${block.number}, version ${config.version}, commit ${String(config.commit).slice(0, 7)}`;
+    const version = `version ${config.version}, commit ${String(config.commit).slice(0, 7)}`;
+    return `block ${block.number}, v4 pools indexed to ${v4IndexPercent}%, ${version}`;
   });
 
   if (!isProduction) {

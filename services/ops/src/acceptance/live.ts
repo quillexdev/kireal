@@ -1,5 +1,5 @@
 import type { Report } from "@kireal/api/schemas";
-import { ETH, quoteTokens, type UniswapContracts } from "@kireal/chain";
+import { quoteTokens, type UniswapContracts } from "@kireal/chain";
 import { alarms } from "@kireal/db";
 import { type Address, computeReport } from "@kireal/engine";
 import { inArray } from "drizzle-orm";
@@ -7,6 +7,7 @@ import type { OpsContext } from "../context.ts";
 import { Api, Refused } from "../lib/api.ts";
 import { type Kind, type LiveToken, liveTokens } from "../lib/live-tokens.ts";
 import { type QuotablePool, quoteOf } from "../lib/quotes.ts";
+import { CHECKABLE, confirmedParts, judge, LEAST_CONFIRMED, type Verdict } from "./live-checks.ts";
 import { ensure, equal, type Suite } from "./suite.ts";
 
 /** Reports of each kind: tokens in a v3 pool, in a plain v4 pool, and in one whose hook has a say. */
@@ -17,8 +18,8 @@ const TRIED = 60;
 const AT_ONCE = 2;
 /** Of these sizes, the quoter is asked once more from here: the smallest one, one in the middle, and everything. */
 const ASKED_AGAIN = [0, 4, 7];
-/** What there can be instead of a report. */
-const NOTHING_TO_SELL = ["NO_POOLS", "NOTHING_SELLABLE"];
+/** For so many tokens without a report, nobody has to know whether that's right. */
+const MOST_UNCHECKED = 3;
 const MOST_SECONDS = 8;
 
 /**
@@ -33,53 +34,68 @@ export async function liveSuite(
   const { client, chain, database, life, log } = context;
   const api = new Api(context);
   const started = new Date();
-  const reports: { readonly kind: Kind; readonly report: Report; readonly seconds: number }[] = [];
-  const reasons = new Map<string, number>();
-  const count = (reason: string) => reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  const reports: Made[] = [];
 
   await t.test("V1", "60 real tokens get a report, or the right reason why there is none", async () => {
     const chosen = await liveTokens(context, TRIED);
-    const wrong: string[] = [];
+    const refused: { readonly reason: string; readonly verdict: Verdict }[] = [];
+    let askedTwice = 0;
     for (const kind of ["v3", "v4", "hooked"] as const) {
-      // Shuffled by their depth, so that a few from every range come first.
-      const queue = spread(chosen[kind]);
+      const queue = [...chosen[kind]];
       const made = () => reports.filter((entry) => entry.kind === kind).length;
       const work = async () => {
         while (made() < EACH) {
           life.signal.throwIfAborted();
           const next = queue.shift();
           if (!next) return;
-          const begin = performance.now();
-          try {
-            const report = await api.report(next.token, next.quote);
-            if (made() < EACH) reports.push({ kind, report, seconds: (performance.now() - begin) / 1_000 });
-          } catch (error) {
-            if (!(error instanceof Refused)) throw error;
-            count(`${kind} ${error.code}`);
-            const reason = await isRight(next, error);
-            if (reason !== null) wrong.push(`${kind}: ${reason}`);
-          }
+          const answer = await ask(next, () => askedTwice++);
+          if (!("report" in answer)) refused.push({ ...answer, reason: `${kind} ${answer.reason}` });
+          else if (made() < EACH) reports.push({ kind, isNew: next.isNew, ...answer });
         }
       };
       await Promise.all(Array.from({ length: AT_ONCE }, work));
-      log.info({ kind, reports: made(), reasons: Object.fromEntries(reasons) }, "made reports about real tokens");
+      log.info({ kind, reports: made(), reasons: tally(refused) }, "made reports about real tokens");
     }
-    equal(wrong, [], "wrong reasons");
+    const about = (is: Verdict["is"]) =>
+      refused.flatMap(({ reason, verdict }) =>
+        verdict.is === is ? ["why" in verdict ? `${reason}: ${verdict.why}` : reason] : [],
+      );
+    equal(about("wrong"), [], "wrong reasons");
+    const unchecked = about("unchecked");
+    ensure(unchecked.length <= MOST_UNCHECKED, `Too many reasons couldn't be checked: ${unchecked.join(", ")}`);
     const enough = context.env.APP_ENV === "rehearsal" ? 3 : 3 * EACH;
     ensure(reports.length >= enough, `There are only ${reports.length} reports`);
-    return `${reports.length} reports. Without one: ${[...reasons].map(([reason, n]) => `${n} ${reason}`).join(", ")}`;
+    const isNew = reports.filter((entry) => entry.isNew).length;
+    const reasons = `Without one: ${tally(refused) || "none"}`;
+    const checked = `The chain confirms ${about("right").length} of these reasons, and ${unchecked.length} couldn't be checked`;
+    const again = `${askedTwice} tokens had to be asked about twice`;
+    return `${reports.length} reports, ${isNew} of them about tokens that had none here. ${reasons}. ${checked}. ${again}`;
   });
 
-  /** Null if there really is nothing to sell. Otherwise what contradicts it. */
-  async function isRight({ pool }: LiveToken, { code, message }: Refused): Promise<string | null> {
-    if (!NOTHING_TO_SELL.includes(code)) return `${code}: ${message}`;
-    if (code === "NOTHING_SELLABLE" || (pool.kind === "v4" && pool.key.hooks !== ETH)) return null;
-    // The pool has liquidity, so somebody sells there. Whether anybody buys is what the quoter knows.
-    const out = await quoteOf(client, chain.uniswap, pool, 10n ** 6n, await client.getBlockNumber());
-    return out === null || out === 0n ? null : `${code}, but the quoter would buy some`;
+  /**
+   * A report, or why there is none and whether that's right. The chain moves on between the answer and the look at it.
+   * So if they don't fit, Kireal is asked once more, and then it counts.
+   */
+  async function ask(
+    next: LiveToken,
+    onDoubt: () => void,
+  ): Promise<Pick<Made, "report" | "seconds"> | { reason: string; verdict: Verdict }> {
+    for (let left = 2; ; left--) {
+      const begin = performance.now();
+      try {
+        const report = await api.report(next.token, next.quote);
+        return { report, seconds: (performance.now() - begin) / 1_000 };
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        const verdict = await judge(context, next, error);
+        const isDone = verdict.is === "right" || !CHECKABLE.includes(error.code);
+        if (isDone || left === 1) return { reason: error.code, verdict };
+        onDoubt();
+      }
+    }
   }
 
-  await t.test("V2", "no report differs from Uniswap's quoters or between the two engines", async () => {
+  await t.test("V2", "the engines agree, and Uniswap's quoters confirm nearly everything that they sold", async () => {
     const statuses = new Map<string, number>();
     for (const { report } of reports) statuses.set(report.chainCheck, (statuses.get(report.chainCheck) ?? 0) + 1);
     equal(statuses.get("differs") ?? 0, 0, "reports that differ");
@@ -91,7 +107,12 @@ export async function liveSuite(
       [],
       "alarms",
     );
-    return [...statuses].map(([status, n]) => `${n} ${status}`).join(", ");
+    const { parts, matched, unproved } = confirmedParts(reports.map(({ report }) => report));
+    equal(unproved, 0, "reports of which no quoter confirms anything");
+    ensure(parts > 0, "The engine sold nothing in any report");
+    const share = `${matched} of ${parts} parts of all sales (${Math.floor((1_000 * matched) / parts) / 10}%)`;
+    ensure(100 * matched >= LEAST_CONFIRMED * parts, `The quoters only confirm ${share}`);
+    return `The quoters confirm ${share}. Reports: ${[...statuses].map(([status, n]) => `${n} ${status}`).join(", ")}`;
   });
 
   await t.test("V3", "the quoter says the same when it's asked from here", async () => {
@@ -141,9 +162,19 @@ export async function liveSuite(
   });
 }
 
-/** Every fourth one, then every fourth one of the rest, and so on: some of every depth come first. */
-function spread<T>(sorted: readonly T[]): T[] {
-  return [0, 2, 1, 3].flatMap((start) => sorted.filter((_, i) => i % 4 === start));
+/** One of the reports that this suite asked for. */
+interface Made {
+  readonly kind: Kind;
+  readonly isNew: boolean;
+  readonly report: Report;
+  readonly seconds: number;
+}
+
+/** How often there was each reason, such as "12 hooked NO_POOLS, 1 v3 NOTHING_SELLABLE". */
+function tally(refused: readonly { readonly reason: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const { reason } of refused) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  return [...counts].map(([reason, n]) => `${n} ${reason}`).join(", ");
 }
 
 function quotable(uniswap: UniswapContracts, report: Report, id: string | undefined): QuotablePool {

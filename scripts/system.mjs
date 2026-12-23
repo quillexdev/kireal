@@ -246,15 +246,15 @@ function serve(name, file, env, cwd = repo) {
   services.set(name, { start, stop, kill });
   log.once("open", start);
 }
-async function ready(name, url, seconds = 60) {
-  for (const end = Date.now() + seconds * 1_000; Date.now() < end; await pause(250)) {
-    const isReady = await fetch(url, { signal: AbortSignal.timeout(5_000) }).then(
-      ({ ok }) => ok,
-      () => false,
-    );
+/** Waits until an address answers, and until the answer is the right one. */
+async function ready(name, url, isRight = ({ ok }) => ok) {
+  for (const end = Date.now() + 60_000; Date.now() < end; await pause(250)) {
+    const isReady = await fetch(url, { signal: AbortSignal.timeout(5_000) })
+      .then(isRight)
+      .catch(() => false);
     if (isReady) return;
   }
-  throw new Error(`${name} isn't ready after ${seconds} seconds:\n${tail(name, 30)}`);
+  throw new Error(`${name} isn't ready after a minute:\n${tail(name, 30)}`);
 }
 
 /**
@@ -435,6 +435,8 @@ async function startEverything() {
   await mustOps("infra-deploy");
   await control("evm_setIntervalMining", 1);
   await Promise.all(["api", "indexer", "reporter"].map((name) => ready(name, `${urlOf(name)}/readyz`)));
+  // The API looks for the contracts every 15 seconds, and a page that hears that there are none asks again after 30.
+  await ready("api", `${urlOf("api")}/v1/config`, async (answer) => (await answer.json()).contractsReady);
   await wrong;
   if (site) {
     await site;
