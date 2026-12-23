@@ -32,8 +32,8 @@ const searchRoute = createRoute({
   path: "/v1/search",
   summary: "Find a token by address, symbol or name",
   description:
-    "Tokens that somebody has asked a report for come first, then those that the network's explorer knows. Anyone can " +
-    "give a token any name, so compare the address.",
+    "Tokens that somebody has asked a report for come first, followed by those that the network's block explorer " +
+    "knows, if it answers programs. On mainnet it doesn't. Anyone can give a token any name, so compare the address.",
   request: {
     query: z.object({
       q: z
@@ -55,7 +55,7 @@ const statsRoute = createRoute({
 });
 
 export function tokenRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): void {
-  const { db, head, explorer, tokens: reader } = context;
+  const { db, head, explorer, tokens: reader, log } = context;
   const lookups = new RateLimiter(LOOKUPS_PER_MINUTE);
   const find = (c: Context<AppEnv>, address: Address) =>
     reader.find(address, () => {
@@ -84,14 +84,20 @@ export function tokenRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): void
 
   // The explorer may refuse a client that asks too much, so equal questions reach it once a minute.
   let restUntil = 0;
+  let works = true;
   const elsewhere = memo({ ttlMs: 60_000, max: 1_000 }, async (q) => {
     if (!explorer) return [];
     if (Date.now() < restUntil) throw new Error("The explorer has just failed");
     try {
-      return await explorer(q);
-    } catch (error) {
+      const found = await explorer(q);
+      works = true;
+      return found;
+    } catch (err) {
       restUntil = Date.now() + EXPLORER_REST;
-      throw error;
+      // An explorer that is closed to programs fails every time, and one line says as much as thousands of them.
+      if (works) log.warn({ err }, "the explorer doesn't answer, so a search only finds tokens that Kireal knows");
+      works = false;
+      throw err;
     }
   });
   const known = memo({ ttlMs: 10_000, max: 1_000 }, (q) => heavy(() => findKnown(db, q)));

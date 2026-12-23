@@ -1,12 +1,14 @@
 import { once } from "node:events";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { inspect } from "node:util";
 import { type FoundToken, searchExplorer } from "@kireal/chain";
 import { nodeError } from "@kireal/chain/testing";
 import { reports, tokens } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import type { Address } from "@kireal/engine";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { documentSchema } from "./document.ts";
 import { pageOf, tokenRef } from "./schemas.ts";
 import {
   type App,
@@ -253,6 +255,36 @@ describe("the network's explorer", () => {
     // Nobody remembers that there was nothing.
     expect(await addresses(app, "kireal")).toEqual([address(1), address(77)]);
     expect(asked).toBe(2);
+  });
+
+  it("is reported when it fails, and then again only after it has worked in between", async () => {
+    let works = false;
+    const explorer = async () => {
+      if (!works) throw new Error("The explorer answered 403");
+      return [];
+    };
+    const passSeconds = stopClock();
+    const { app, logged } = testApi(database.db, { explorer });
+    let texts = 0;
+    /** How often it was reported after one more search, for something new and after its rest. */
+    const warnings = async () => {
+      passSeconds(10);
+      await found(app, `secret ${texts++}`);
+      return logged.filter(({ level }) => level === "warn").length;
+    };
+    expect([await warnings(), await warnings(), await warnings()]).toEqual([1, 1, 1]);
+    works = true;
+    expect(await warnings()).toBe(1);
+    works = false;
+    expect([await warnings(), await warnings()]).toEqual([2, 2]);
+    expect(inspect(logged, { depth: 9 })).toContain("The explorer answered 403");
+    expect(inspect(logged, { depth: 9 })).not.toContain("secret");
+  });
+
+  it("isn't promised on mainnet, where it doesn't answer programs", async () => {
+    const answer = await send(testApi(database.db).app, "/v1/openapi.json");
+    const { paths } = documentSchema.parse(await answer.json());
+    expect(paths["/v1/search"]?.get?.description).toContain("if it answers programs. On mainnet it doesn't.");
   });
 
   describe("over HTTP", () => {

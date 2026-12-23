@@ -1,8 +1,7 @@
 import { createRoute, type OpenAPIHono } from "@hono/zod-openapi";
-import { readBlock } from "@kireal/chain";
 import { chainCursors, heartbeats } from "@kireal/db";
 import { memo } from "@kireal/service-shared/memo";
-import { percentRead } from "@kireal/service-shared/progress";
+import { percentRead, secondsBehind, secondsIdle, wantedStreams } from "@kireal/service-shared/progress";
 import { OWN_FAILURES } from "@kireal/service-shared/report";
 import { inArray, sql } from "drizzle-orm";
 import verdict from "../../../../engine/verdict.json" with { type: "json" };
@@ -51,17 +50,14 @@ export function statusRoutes(app: OpenAPIHono<AppEnv>, { db, client, chain, head
     return rows[0] ?? null;
   });
 
-  /** How many seconds the slowest index is behind the chain. */
+  /** How many seconds the slowest index is behind the chain, or stands still already. */
   const indexLag = async (cursors: (typeof chainCursors.$inferSelect)[], newest: Head) => {
-    // Until Kireal's contracts exist, there is only one thing to index.
-    const wanted = cursors.filter(({ stream }) => stream === "v4-pools" || watch.ready);
-    const [slowest] = wanted.sort((a, b) => (a.headBlock < b.headBlock ? -1 : 1));
-    if (!slowest) return Number.POSITIVE_INFINITY;
-    const sinceUpdate = Date.now() / 1000 - unix(slowest.updatedAt);
-    // The indexer's node can be a little ahead of this one, which then doesn't have that block yet.
-    if (!newest.fresh || slowest.headBlock >= newest.number) return sinceUpdate;
-    const { timestamp } = await readBlock(client, slowest.headBlock);
-    return Math.max(newest.time - Number(timestamp), sinceUpdate);
+    const wanted = wantedStreams(watch.ready);
+    const found = cursors.filter(({ stream }) => wanted.includes(stream));
+    if (found.length < wanted.length) return Number.POSITIVE_INFINITY;
+    const slowest = found.reduce((a, b) => (b.headBlock < a.headBlock ? b : a));
+    const behind = newest.fresh ? await secondsBehind(client, slowest, newest) : 0;
+    return Math.max(behind, ...found.map(secondsIdle));
   };
 
   const measure = async (): Promise<Status> => {

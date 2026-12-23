@@ -17,7 +17,7 @@ import { type JobOptions, runJob } from "./job.ts";
 import { readKnown } from "./known.ts";
 import { makeReport, type PipelineOptions } from "./pipeline.ts";
 import { EngineHashError, testEngines } from "./self-test.ts";
-import { findTrouble } from "./trouble.ts";
+import { findLag, findTrouble } from "./trouble.ts";
 
 const vars = {
   ...chainVars,
@@ -104,14 +104,21 @@ await start("reporter", vars, async ({ env, log, life }) => {
   started = true;
   log.info({ sources: b ? 2 : 1, concurrency: env.REPORT_CONCURRENCY }, "waiting for requests");
 
+  const looks = [
+    () => findTrouble(db, env.DATABASE_VOLUME_BYTES),
+    () => findLag({ db, a, b, contractsReady: watch.ready, log }),
+  ];
   const lookForTrouble = async () => {
     while (!signal.aborted) {
       await sleep(5 * 60_000, signal);
       if (signal.aborted) return;
-      try {
-        for (const trouble of await findTrouble(db, env.DATABASE_VOLUME_BYTES)) await alarms.raise(...trouble);
-      } catch (err) {
-        log.warn({ err }, "couldn't look for trouble");
+      // If one of them fails, the other one still counts.
+      for (const look of looks) {
+        try {
+          for (const trouble of await look()) await alarms.raise(...trouble);
+        } catch (err) {
+          log.warn({ err }, "couldn't look for trouble");
+        }
       }
     }
   };

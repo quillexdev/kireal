@@ -1,10 +1,12 @@
+import { FakeChain, nodeError } from "@kireal/chain/testing";
 import { chainCursors, reportFailures, reports } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
+import type { Log } from "@kireal/service-shared/log";
 import { eq, sql } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { storeReport } from "./store.ts";
 import { ETH_REPORT, finished } from "./testing.ts";
-import { findTrouble, hourlyRates, stalledStreams } from "./trouble.ts";
+import { findLag, findTrouble, hourlyRates } from "./trouble.ts";
 
 let database: TestDatabase;
 beforeEach(async () => {
@@ -14,13 +16,6 @@ afterEach(() => database.close());
 
 const ago = (minutes: number) => sql`now() - make_interval(mins => ${minutes})`;
 const failure = (code: string, minutes = 1) => ({ ...ETH_REPORT, code, detail: {}, at: ago(minutes) });
-const cursor = (stream: string, seconds: number) => ({
-  stream,
-  firstBlock: 0n,
-  nextBlock: 1n,
-  headBlock: 2n,
-  updatedAt: sql`now() - make_interval(secs => ${seconds})`,
-});
 
 describe("the rates of the last hour", () => {
   it("count the reports and the failures that Kireal is responsible for", async () => {
@@ -55,12 +50,123 @@ describe("the rates of the last hour", () => {
   });
 });
 
-describe("an index that doesn't go on", () => {
-  it("is one that nobody has written for five minutes", async () => {
-    const { db } = database;
-    expect(await stalledStreams(db)).toEqual([]);
-    await db.insert(chainCursors).values([cursor("v4-pools", 305), cursor("locks", 290), cursor("anchors", 86_400)]);
-    expect(await stalledStreams(db)).toEqual(["anchors", "v4-pools"]);
+describe("a late index", () => {
+  /** Blocks come every 100 ms. */
+  const PER_SECOND = 10n;
+  const HEAD = 40_000_000n;
+  /** The time of that block, and of the clock. */
+  const NOW = 1_800_000_000;
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW * 1000 }));
+  afterEach(() => void vi.useRealTimers());
+
+  /** A source whose newest block is this many seconds old. */
+  function source(age = 0) {
+    const chain = new FakeChain();
+    chain.block = HEAD - BigInt(age) * PER_SECOND;
+    // The time of the block that was asked for last.
+    const timestamp = () => BigInt(NOW) - (HEAD - (chain.requests.at(-1)?.block ?? HEAD)) / PER_SECOND;
+    Object.defineProperty(chain, "timestamp", { get: timestamp });
+    return chain;
+  }
+  /** Where the index is: this many seconds behind the chain, and this many since it last got further. */
+  const write = async (places: Record<string, { behind?: number; idle?: number }>) => {
+    const rows = Object.entries(places).map(([stream, { behind = 0, idle = 0 }]) => ({
+      stream,
+      firstBlock: 0n,
+      nextBlock: 1n,
+      headBlock: HEAD - BigInt(behind) * PER_SECOND,
+      updatedAt: new Date((NOW - idle) * 1000),
+    }));
+    await database.db.delete(chainCursors);
+    await database.db.insert(chainCursors).values(rows);
+  };
+  const late = (stream: string, reason: string, seconds?: number) => [
+    "INDEXER_LAG",
+    { stream, reason, seconds },
+    stream,
+  ];
+  const behindB = (seconds: number) => [
+    "INDEXER_LAG",
+    { source: "A", reason: "it is behind source B", seconds },
+    "source A",
+  ];
+
+  let warnings: string[];
+  beforeEach(() => {
+    warnings = [];
+  });
+  const log = { warn: (_: unknown, text: string) => warnings.push(text) } as unknown as Log;
+  const look = ({ a = source(), b = null as FakeChain | null, contractsReady = true } = {}) =>
+    findLag({ db: database.db, a: a.client, b: b?.client ?? null, contractsReady, log });
+
+  it("is one that hasn't got further for five minutes, or that ends five minutes before the newest block", async () => {
+    await write({ "v4-pools": { idle: 300 }, locks: { behind: 300 }, reports: { behind: 1 } });
+    expect(await look()).toEqual([]);
+    // One stands still like its node, one goes on but is slower than the chain, and one is right.
+    await write({ "v4-pools": { idle: 301 }, locks: { behind: 301 }, reports: {} });
+    const [still, slow] = [
+      late("v4-pools", "it stands still", 301),
+      late("locks", "it is behind the newest block", 301),
+    ];
+    expect(await look()).toEqual([still, slow]);
+    // Before the contracts exist, there is nothing else to read.
+    expect(await look({ contractsReady: false })).toEqual([still]);
+    // Late in both ways, but once is enough.
+    await write({ "v4-pools": {}, locks: {}, reports: { behind: 86_400, idle: 86_400 } });
+    expect(await look()).toEqual([late("reports", "it stands still", 86_400)]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("is also one that was never read, once there is something to read", async () => {
+    const never = (stream: string) => late(stream, "it was never read");
+    expect(await look({ contractsReady: false })).toEqual([never("v4-pools")]);
+    expect(await look()).toEqual([never("v4-pools"), never("locks"), never("reports")]);
+    await write({ "v4-pools": {} });
+    expect(await look({ contractsReady: false })).toEqual([]);
+    expect(await look()).toEqual([never("locks"), never("reports")]);
+  });
+
+  it("is still noticed by its own time if source A doesn't answer", async () => {
+    await write({ "v4-pools": { idle: 301 }, locks: { behind: 900 }, reports: {} });
+    const a = source();
+    a.before = () => {
+      throw nodeError(429, "Too Many Requests");
+    };
+    expect(await look({ a, b: source() })).toEqual([late("v4-pools", "it stands still", 301)]);
+    expect(warnings).toEqual(["couldn't read the newest block"]);
+    // It has the newest block, but not the older one.
+    const half = source();
+    half.before = () => {
+      if (half.requests.length > 1) throw nodeError(-32_000, "header not found");
+    };
+    await write({ "v4-pools": {}, locks: { behind: 900, idle: 301 }, reports: { behind: 900 } });
+    warnings = [];
+    expect(await look({ a: half })).toEqual([late("locks", "it stands still", 301)]);
+    expect(warnings).toEqual(["couldn't tell how far the index is"]);
+  });
+
+  it("can also come from source A, if that one is more than two minutes behind source B", async () => {
+    await write({ "v4-pools": {}, locks: {}, reports: {} });
+    expect(await look({ a: source(120), b: source() })).toEqual([]);
+    expect(await look({ a: source(121), b: source() })).toEqual([behindB(121)]);
+    // The other way round, the index is right.
+    expect(await look({ a: source(), b: source(3_600) })).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("is noticed after five minutes if source A is late and there is no source B to compare it with", async () => {
+    await write({ "v4-pools": {}, locks: {}, reports: { behind: 302 } });
+    expect(await look({ a: source(300), contractsReady: false })).toEqual([]);
+    const behind = (stream: string, seconds: number) => late(stream, "it is behind the newest block", seconds);
+    const all = [behind("v4-pools", 301), behind("locks", 301), behind("reports", 302)];
+    expect(await look({ a: source(301) })).toEqual(all);
+    expect(warnings).toEqual([]);
+    const b = source();
+    b.before = () => {
+      throw nodeError(503, "Service Unavailable");
+    };
+    expect(await look({ a: source(301), b })).toEqual(all);
+    expect(warnings).toEqual(["couldn't read the newest block"]);
   });
 });
 
@@ -107,13 +213,11 @@ describe("trouble", () => {
     expect(await findTrouble(db, huge)).toEqual([["SOURCES_DISAGREE", { attempts: 59, disagreed: 3 }]]);
   });
 
-  it("is also an index that stands still, and a volume that is nearly full", async () => {
+  it("is also a volume that is nearly full", async () => {
     const { db, pool } = database;
-    await db.insert(chainCursors).values([cursor("v4-pools", 305), cursor("locks", 290), cursor("anchors", 400)]);
     const { rows } = await pool.query<{ bytes: string }>("select pg_database_size(current_database()) as bytes");
     const bytes = Number(rows[0]?.bytes);
-    const lag = ["INDEXER_LAG", { streams: "anchors v4-pools" }];
-    expect(await findTrouble(db, bytes * 1.45)).toEqual([lag]);
-    expect(await findTrouble(db, bytes * 1.4)).toEqual([lag, ["DATABASE_FULL", { percent: 71 }]]);
+    expect(await findTrouble(db, bytes * 1.45)).toEqual([]);
+    expect(await findTrouble(db, bytes * 1.4)).toEqual([["DATABASE_FULL", { percent: 71 }]]);
   });
 });

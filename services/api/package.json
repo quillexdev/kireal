@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "node ../../scripts/bundle.mjs src/main.ts dist/main.js"
+    "build": "node ../../scripts/bundle.mjs src/main.ts dist/main.js && node ../../scripts/bundle.mjs src/migrate.ts dist/migrate.js"
   },
   "dependencies": {
     "@kireal/chain": "workspace:*",

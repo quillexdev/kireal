@@ -52,7 +52,7 @@ const endOf = (zeroForOne: boolean): bigint => (zeroForOne ? MIN_SQRT_PRICE + 1n
 export function sell(
   pool: PoolState,
   amountIn: bigint,
-  limit = endOf(pool.zeroForOne),
+  limit: bigint = endOf(pool.zeroForOne),
 ): { used: bigint; out: bigint; state: PoolState } {
   const { zeroForOne } = pool;
   let { sqrtPrice, tick, liquidity } = pool;

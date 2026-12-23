@@ -26,7 +26,7 @@ export class ContractWatch {
     return this.ready;
   }
 
-  async watch(signal: AbortSignal, everyMs = 60_000): Promise<void> {
+  async watch(signal: AbortSignal, everyMs: number): Promise<void> {
     while (!signal.aborted) {
       const ready = await this.check().catch((err) => {
         this.log.warn({ err }, "couldn't look for the contracts");

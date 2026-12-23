@@ -14,7 +14,7 @@ COPY engine/verdict.json engine/
 COPY packages packages
 COPY services/_shared services/_shared
 COPY services/api services/api
-RUN cd services/api && node ../../scripts/bundle.mjs src/main.ts dist/main.js && node ../../scripts/bundle.mjs src/migrate.ts dist/migrate.js
+RUN cd services/api && pnpm run build
 
 FROM node:24.24.0-bookworm-slim
 ENV NODE_ENV=production

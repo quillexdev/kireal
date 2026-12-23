@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { FakeChain } from "@kireal/chain/testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { random } from "../../../engine/vectors/random.mjs";
-import { percentRead } from "./progress.ts";
+import { percentRead, secondsBehind, secondsIdle } from "./progress.ts";
 
 describe("how much of the chain has been read", () => {
   it("is a hundred percent only when nothing is missing", () => {
@@ -36,5 +37,40 @@ describe("how much of the chain has been read", () => {
         before = percent;
       }
     }
+  });
+});
+
+describe("how late an index is", () => {
+  const CLOCK = 1_800_000_000;
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: CLOCK * 1000 }));
+  afterEach(() => void vi.useRealTimers());
+
+  /** For a node whose newest block has this time, and an index that ends 300 seconds before it. */
+  function index(time: number) {
+    const chain = new FakeChain();
+    chain.timestamp = BigInt(time - 300);
+    const newest = { number: chain.block, time };
+    return { chain, behind: (headBlock: bigint) => secondsBehind(chain.client, { headBlock }, newest) };
+  }
+
+  it("is the time between its last block and the newest one", async () => {
+    const { chain, behind } = index(CLOCK);
+    expect(await behind(400n)).toBe(300);
+    expect(chain.requests.map(({ block }) => block)).toEqual([400n]);
+    // The node may not have a newer block yet, so it isn't asked for one.
+    expect([await behind(1_000n), await behind(1_007n)]).toEqual([0, 0]);
+    expect(chain.requests).toHaveLength(1);
+  });
+
+  it("follows the clock if the node is late itself, but not if the chain's time is ahead of it", async () => {
+    const late = index(CLOCK - 3_600);
+    expect([await late.behind(400n), await late.behind(1_000n)]).toEqual([3_900, 3_600]);
+    // The private chain can jump ahead by months.
+    const ahead = index(CLOCK + 90 * 86_400);
+    expect([await ahead.behind(400n), await ahead.behind(1_000n)]).toEqual([300, 0]);
+  });
+
+  it("is also the time since it last got further", () => {
+    expect(secondsIdle({ updatedAt: new Date(Date.now() - 330_000) })).toBeCloseTo(330, 0);
   });
 });

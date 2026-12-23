@@ -41,12 +41,12 @@ const PER_SECOND = 10;
 const HEAD = 40_000_000n;
 
 describe("the status", () => {
-  /** An API next to a chain that is right on time. */
-  function api(changes: Partial<AppContext> = {}) {
+  /** An API next to a node whose newest block is this many seconds old. */
+  function api(changes: Partial<AppContext> = {}, age = 0) {
     const made = testApi(database.db, changes);
     const { chain } = made;
     chain.block = HEAD;
-    const born = secondsNow();
+    const born = secondsNow() - age;
     // The time of the block that was asked for last.
     const timestamp = () => BigInt(born) - (HEAD - (chain.requests.at(-1)?.block ?? HEAD)) / BigInt(PER_SECOND);
     Object.defineProperty(chain, "timestamp", { get: timestamp });
@@ -69,8 +69,11 @@ describe("the status", () => {
       .values({ stream, ...row, updatedAt: ago(written) })
       .onConflictDoUpdate({ target: chainCursors.stream, set: { ...row, updatedAt: ago(written) } });
   };
+  /** The same for all of them, as the indexer writes them. */
+  const cursors = (behind: number) =>
+    Promise.all(["v4-pools", "locks", "reports"].map((stream) => cursor(stream, behind)));
   beforeEach(async () => {
-    await Promise.all([beat("api", 1), beat("indexer", 20), beat("reporter", 40), cursor("v4-pools", 1)]);
+    await Promise.all([beat("api", 1), beat("indexer", 20), beat("reporter", 40), cursors(1)]);
   });
 
   it("is fine when all services are", async () => {
@@ -126,17 +129,27 @@ describe("the status", () => {
     await cursor("v4-pools", 0, 100);
     expect(await state()).toBe("ok");
     // The index of the locks only matters once their contract exists.
+    const beforeAndAfter = async () => [
+      await state({ watch: { ready: false } }),
+      await state({ watch: { ready: true } }),
+    ];
     await cursor("locks", 500);
-    expect([await state({ watch: { ready: false } }), await state({ watch: { ready: true } })]).toEqual([
-      "ok",
-      "delayed",
-    ]);
+    expect(await beforeAndAfter()).toEqual(["ok", "delayed"]);
+    // Then it's also missed if nobody has ever written it.
+    await database.db.delete(chainCursors).where(sql`stream = 'locks'`);
+    expect(await beforeAndAfter()).toEqual(["ok", "delayed"]);
     await database.db.delete(chainCursors);
-    expect(await state()).toBe("delayed");
+    expect(await beforeAndAfter()).toEqual(["delayed", "delayed"]);
+  });
+
+  it("notices a node that is behind the chain itself, although the index has nearly all of its blocks", async () => {
+    const states = async (age: number) => statesOf(await status(api({}, age).app));
+    expect(await states(110)).toEqual(["operational", "ok", "ok", "ok"]);
+    expect(await states(125)).toEqual(["delayed", "ok", "delayed", "ok"]);
   });
 
   it("isn't disturbed by an index that already has a newer block than the API's node", async () => {
-    await cursor("v4-pools", -2);
+    await cursors(-2);
     const { app, logged } = api();
     expect(statesOf(await status(app))).toEqual(["operational", "ok", "ok", "ok"]);
     expect(logged.filter(({ level }) => level === "warn")).toEqual([]);
