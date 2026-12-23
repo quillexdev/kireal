@@ -48,6 +48,8 @@ railway ssh --service workbench --environment rehearsal -- node /opt/run.mjs <co
 
 Perintah yang lebih lama dari 10 menit dijalankan dengan `--detach`, mengembalikan ID pekerjaan, dan ditanyakan lewat `status <id>`. Dengan begitu putusnya SSH tidak membatalkan pekerjaan.
 
+**Berubah:** `node scripts/system.mjs` menyalakan seluruh Kireal di workbench dari kode sebuah checkout, termasuk situs dan perintah `ops`, untuk menguji perubahan dari ujung ke ujung sebelum apa pun dideploy (D-85). Contoh: `node scripts/wb.mjs --dirty "node scripts/system.mjs 'ops acceptance reports:R1' 'ops acceptance web:W5'"`. Memori workbench yang terukur 8 GB, jadi paling banyak dua sistem berjalan bersamaan.
+
 ## 4. Perintah `ops`
 
 `autopilot` · `preflight-rpc` · `estimate-funding` · `contracts-test` · `contracts-build` · `contracts-deploy` · `contracts-verify` · `infra-deploy` · `rehearsal-reset` · `acceptance <suite|all>` · `gate-mainnet` · `canary` · `open-site` · `status`

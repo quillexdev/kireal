@@ -6,6 +6,7 @@
 //                                                           of this computer that aren't committed yet
 //   node scripts/wb.mjs --detach "<command>" ...            prints JOB:<id>
 //   node scripts/wb.mjs status <job> | log <job> [lines] [n] | list | stop <job>
+//   node scripts/wb.mjs get <folder in /work> <folder here>   brings files here, such as pictures
 //   node scripts/wb.mjs fix          formats HEAD there, writes the vectors again, and applies the difference here
 // The full output goes to .run/wb/. The last lines and EXIT:<code> are printed.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -40,6 +41,22 @@ while (argv.length) {
       pass.push(...argv.splice(0));
     } else if (a === "--timeout") pass.push(argv.shift());
   }
+}
+if (pass[0] === "get") {
+  const [, from, to] = pass;
+  if (!/^[\w./-]+$/.test(from ?? "") || !to) throw new Error("Usage: wb.mjs get <folder in /work> <folder here>");
+  const there = ["ssh", "--service", "workbench", "--environment", "rehearsal", "--", "sh", "-s"];
+  const { status, stdout, stderr } = spawnSync("railway", there, {
+    input: `cd '/work/${from}' && tar -cz . | base64 -w0\n`,
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+    shell: process.platform === "win32",
+  });
+  if (status !== 0) throw new Error(`The workbench didn't send ${from}: ${stderr.trim()}`);
+  mkdirSync(to, { recursive: true });
+  const unpacked = spawnSync("tar", ["-xzf", "-"], { cwd: to, input: Buffer.from(stdout.trim(), "base64") });
+  console.log(unpacked.status === 0 ? `${from} is in ${to}` : "The files can't be unpacked");
+  process.exit(unpacked.status ?? 1);
 }
 const query = ["status", "log", "list", "stop"].includes(pass[0]);
 if (!query) {

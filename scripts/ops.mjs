@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { readLine } from "./log-line.mjs";
 
 const [environment, ...args] = process.argv.slice(2);
 if (!["rehearsal", "staging", "production"].includes(environment) || args.length === 0) {
@@ -99,17 +100,9 @@ async function follow(run) {
 
 async function show(line) {
   if (line.trim() === "") return;
-  let entry;
-  try {
-    entry = JSON.parse(line);
-  } catch {
-    return console.log(line.slice(0, 600));
-  }
-  const { time = "", level, service, env, commit, msg, err, ...facts } = entry;
-  const why = (error) => (error ? `${error.message}${error.cause ? ` <- ${why(error.cause)}` : ""}` : "");
-  const more = Object.keys(facts).length > 0 ? JSON.stringify(facts).slice(0, 1_500) : "";
-  console.log([String(time).slice(11, 19), level, msg, why(err).slice(0, 900), more].filter(Boolean).join(" "));
-  if (msg === "needs a hand") await lendAHand(facts.hand);
+  const { entry, text } = readLine(line);
+  console.log(text);
+  if (entry?.msg === "needs a hand") await lendAHand(entry.hand);
 }
 
 /** Whether the command is one that asks for help. */

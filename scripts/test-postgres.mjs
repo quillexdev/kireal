@@ -17,11 +17,8 @@ const freePort = () =>
     });
   });
 
-export default async function setup(project) {
-  if (process.env.TEST_DATABASE_URL) {
-    project.provide("databaseUrl", process.env.TEST_DATABASE_URL);
-    return;
-  }
+/** A new server with an empty database. `stop` ends it and removes everything that it has kept. */
+export async function startPostgres() {
   // Postgres refuses to run as root, and that's what containers often use.
   const root = process.getuid?.() === 0;
   const id = (flag) => Number(execFileSync("id", [flag, "postgres"], { encoding: "utf8" }));
@@ -49,11 +46,23 @@ export default async function setup(project) {
       await new Promise((done) => setTimeout(done, 200));
     }
   }
-  project.provide("databaseUrl", `postgresql://postgres@127.0.0.1:${port}/postgres`);
-  return async () => {
+  const stop = async () => {
     const ended = new Promise((done) => server.once("exit", done));
-    server.kill("SIGINT");
-    await ended;
+    if (server.exitCode === null && server.signalCode === null) {
+      server.kill("SIGINT");
+      await ended;
+    }
     rmSync(folder, { recursive: true, force: true });
   };
+  return { url: `postgresql://postgres@127.0.0.1:${port}/postgres`, stop };
+}
+
+export default async function setup(project) {
+  if (process.env.TEST_DATABASE_URL) {
+    project.provide("databaseUrl", process.env.TEST_DATABASE_URL);
+    return;
+  }
+  const { url, stop } = await startPostgres();
+  project.provide("databaseUrl", url);
+  return stop;
 }

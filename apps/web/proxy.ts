@@ -4,7 +4,7 @@ import { site } from "@/lib/site";
 /** Everything that a page may load or talk to. Each page gets its own nonce, so only Kireal's own scripts run. */
 function policyFor(path: string, nonce: string): string {
   // On /verify people read the chain through a node of their choice. That page never loads any code for wallets.
-  const connect = path === "/verify" ? "https:" : `${site.apiUrl} ${site.rpcUrl}`;
+  const connect = `${path === "/verify" ? "https: " : ""}${site.apiUrl} ${site.rpcUrl}`;
   return [
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
