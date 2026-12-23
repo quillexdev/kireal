@@ -186,7 +186,7 @@ wagmi 3, konektor `injected` dengan EIP-6963. WalletConnect hanya aktif bila `NE
 | JS awal halaman publik | ≤ 160 KB gzip |
 | Hitung ulang laporan di ponsel kelas menengah | ≤ 3 detik |
 | Lebar layar | 360–1920 px tanpa gulir samping |
-| Peramban | Dua versi terakhir Chrome, Safari, Firefox, Edge |
+| Peramban | Dua versi terakhir Chrome, Safari, Firefox, Edge. Cara mengujinya: D-84 |
 
 SEO: metadata per halaman, `sitemap.xml`, `robots.txt`. `/r/[hash]` memakai kanonik ke dirinya sendiri. Situs `rehearsal` dan `staging` memakai `noindex`.
 

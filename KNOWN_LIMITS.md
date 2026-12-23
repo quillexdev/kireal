@@ -20,6 +20,78 @@ remove it. The site doesn't promise anything listed here.
   pair, the report mentions the pair and how much it holds, but its numbers don't include it.
 - **Remedy:** add a v2 pool type to a new file version, `kireal-snapshot,2`, in both engines.
 
+## Hooked pools
+
+- **What:** pools whose hook can change or refuse a swap aren't computed by Kireal's engines. Their numbers come from
+  Uniswap's quoter, and only count if a trial sale of the same size at the same block is paid in full.
+- **Why:** such a hook can do anything, so no formula can stand for it.
+- **Effect:**
+  - A hook whose pool holds real money could recognize a trial, pay it, and refuse real sales. The report can't see that.
+  - A pool that only accepts certain routers, or that wants extra data with each swap, counts as refusing.
+  - A sale is never split between a hooked pool and other pools, so a real sale that is split may get more.
+  - Custom amounts aren't available if a token only has hooked pools.
+- **Remedy:** none in general. A hook that many tokens use could get an engine of its own once its source is verified.
+
+## Searching by symbol on mainnet
+
+- **What:** on mainnet the search only finds a symbol or a name if somebody has asked for a report on that token before.
+- **Why:** Kireal asks the network's explorer for tokens that it doesn't know. The mainnet explorer refuses requests from
+  servers. Kireal doesn't work around that.
+- **Effect:** a search for another token ends with `No token found. Try its address.` An address always works.
+- **Remedy:** an API key from the explorer's operator, or a list of tokens that Kireal gathers itself from the pool index.
+
+## Wallets on phones
+
+- **What:** WalletConnect isn't built in. Kireal works with browser extensions, and with the browser inside a wallet app.
+- **Why:** its current version has a license of its own, and it needs an account that belongs to the owner.
+- **Effect:** in Safari or Chrome on a phone, `Connect wallet` says that no wallet was found, and how to go on.
+- **Remedy:** accept that license, create a project ID, and add the connector in `apps/web/lib/wagmi.ts`.
+
+## Public nodes only
+
+- **What:** both sources of every report are public nodes. Nobody has a contract with their operators.
+- **Why:** paid nodes need an account that belongs to the owner.
+- **Effect:** if all nodes of a source are down or limit Kireal, reports take longer, name only one source, or fail with a
+  message. The nodes forget old blocks after minutes. So `Check the inputs too` on `/verify` only works for new
+  reports, unless somebody enters the address of an archive node. Recomputing a report always works.
+- **Remedy:** put two paid nodes of different providers into `owner.env` as `RPC_URL_PRIMARY` and `RPC_URL_SECONDARY`,
+  run `node scripts/railway.mjs variables production api indexer reporter ops`, and deploy these services again.
+
+## Uniswap on the testnet
+
+- **What:** `staging` uses copies of Uniswap's contracts that Kireal deploys from the official bytecode.
+- **Why:** Uniswap has no official deployment on Robinhood Chain Testnet, only copies by strangers.
+- **Effect:** reports on the testnet only see pools in Kireal's own copies. Mainnet uses Uniswap's own contracts.
+- **Remedy:** enter the official addresses in `deployments/environments.json` once they exist.
+
+## Backups and alarms
+
+- **What:** the daily backups lie on a volume of the same provider as the database, and nobody gets a message when an
+  alarm is raised.
+- **Why:** storage at another provider and a webhook both need an account that belongs to the owner.
+- **Effect:** losing the whole Railway project would lose the backups too. Locks and anchors are on the chain and would be
+  read again from there. Reports that nobody kept would be gone. The volume holds 5 GB: seven backups while a compressed
+  one is smaller than about 700 MB, then fewer. The daily test that restores a backup works up to a database of about
+  1.75 GB. Alarms are in the database and in the logs.
+- **Remedy:** copy `/data/backups` of the service `ops` to another place now and then. Put `ALERT_WEBHOOK_URL` into
+  `owner.env`, run `node scripts/railway.mjs variables production indexer reporter ops`, and deploy them again.
+
+## Browsers
+
+- **What:** the acceptance suites run in Chromium. Firefox and WebKit, the engine of Safari, are checked with
+  `scripts/browsers.mjs`: every page and the main flows, on a computer, a phone and a tablet.
+- **Effect:** each engine was only tested in its newest version, and on emulated phones. Edge has Chromium's engine and
+  wasn't tested by itself. No real phone, wallet extension or screen reader was used.
+- **Remedy:** try the site once on the phones and with the wallets that matter most.
+
+## Domains
+
+- **What:** the site and the API run under the free addresses of Vercel and Railway.
+- **Why:** this build doesn't buy domains.
+- **Effect:** share links keep working only as long as these addresses belong to the projects.
+- **Remedy:** put `CUSTOM_DOMAIN` into `owner.env` and start the coding agent with `PROMPT.md` again. `docs/11` section 5
+  describes what it does then.
+
 ## Legal pages
 
 - **What:** `/terms` and `/privacy` are written in plain English and haven't been read by a lawyer.

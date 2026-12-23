@@ -1,7 +1,12 @@
 // The variables of every service (docs/11 section 7), except secrets. `railway.mjs variables` applies them.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+
+/** What the owner may add (docs/00). Git ignores the file, and an empty value means that there is none. */
+const OWNER_FILE = new URL("../owner.env", import.meta.url);
+const owner = existsSync(OWNER_FILE) ? parseEnv(readFileSync(OWNER_FILE, "utf8")) : {};
 
 /** Measured in S1 (reports/run-1/S1.md): the first list is the main source, the second one confirms it. */
 const NETWORKS = {
@@ -68,8 +73,15 @@ function chainVariables(env) {
     WETH_ADDRESS: env === "staging" ? TESTNET_WETH : uniswap.weth,
     USDG_ADDRESS: uniswap.usdg,
   };
+  const network = NETWORKS[PLACES[env].network];
+  // The owner's nodes are for mainnet and come first. Their addresses may contain a key, so the website never gets them.
+  const nodes = env === "production" && {
+    RPC_URLS_A: [owner.RPC_URL_PRIMARY, network.RPC_URLS_A].filter(Boolean).join(),
+    RPC_URLS_B: [owner.RPC_URL_SECONDARY, network.RPC_URLS_B].filter(Boolean).join(),
+  };
   return {
-    ...NETWORKS[PLACES[env].network],
+    ...network,
+    ...nodes,
     ...test,
     MATH_ADDRESS: known.math,
     LOCKS_ADDRESS: known.locks,
@@ -83,10 +95,11 @@ export function variablesOf(env, service, commit) {
   const base = { APP_ENV: env, APP_COMMIT: commit, PORT: "8080" };
   // Railway fills in the reference, so the password never passes through this computer.
   const backend = { ...base, DATABASE_URL: `\${{Postgres.DATABASE_URL}}`, ...chainVariables(env) };
+  const alerts = env !== "rehearsal" && owner.ALERT_WEBHOOK_URL && { ALERT_WEBHOOK_URL: owner.ALERT_WEBHOOK_URL };
   switch (service) {
     case "indexer":
     case "reporter":
-      return backend;
+      return { ...backend, ...alerts };
     case "api":
       return {
         ...backend,
@@ -98,6 +111,7 @@ export function variablesOf(env, service, commit) {
     case "ops":
       return {
         ...backend,
+        ...alerts,
         PUBLIC_API_URL: api,
         WEB_URL: web,
         // In the rehearsal, the suite "all" starts the autopilot itself, on a chain that it has just emptied.

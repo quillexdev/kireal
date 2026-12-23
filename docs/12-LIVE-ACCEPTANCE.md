@@ -91,7 +91,7 @@ Satu `differs` berarti bug. Cari penyebabnya, tambahkan snapshot-nya ke vektor u
 
 ## 6. Web (Playwright terhadap URL Vercel)
 
-Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite. **Berubah:** W3, W12, W13, dan W16 terbagi dalam beberapa kasus (D-77).
+Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite. **Berubah:** W3, W12, W13, dan W16 terbagi dalam beberapa kasus (D-77). Suite ini memakai Chromium. Firefox dan mesin Safari diperiksa dengan `scripts/browsers.mjs` dari workbench (D-84).
 
 | ID | Alur |
 |---|---|
