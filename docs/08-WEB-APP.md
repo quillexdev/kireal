@@ -56,8 +56,8 @@ Server merender laporan terakhir yang tersimpan, bila ada. Setelah itu browser m
 
 1. **Kepala:** simbol, nama, alamat (salin, explorer), tab `ETH` dan `USDG` bila keduanya ada.
 2. **Jawaban:** `If all {sellable} {SYMBOL} that can be sold went to the pools now, sellers would get {exit} {quote}.` Baris kedua: `That's {ratio} of its {face} {quote} face value.`
-   - Bila sebagian tidak terserap: `The pools run dry after {sold} {SYMBOL}. The rest couldn't be sold at any price.`
-   - Bila hanya pool ber-hook dan ukuran penuh ditolak: `The largest sale the pool would quote is {pct} of the supply, for {out} {quote}.`
+   - Bila sebagian tidak terserap: `The pools run dry after {sold} {SYMBOL}. The rest couldn't be sold at any price.` **Berubah:** bila masih ada pool yang tidak bisa dihitung Kireal, kalimatnya `The pools that Kireal can compute run dry after {sold} {SYMBOL}. Others might take some of the rest.`
+   - Bila hanya pool ber-hook dan ukuran penuh ditolak: `The largest sale the pool would quote is {pct} of what can be sold, for {out} {quote}.` Persennya memang dari `sellable`, bukan dari suplai.
 3. **Face and Content**, dengan penggeser ukuran jual (delapan titik). Kolom `Your amount` untuk jumlah sendiri, dihitung di browser dari snapshot yang sama: `Selling {amount} would get {out} {quote}, {impact} below the current price.` Hanya memakai pool yang dihitung mesin. Bila token hanya punya pool ber-hook: `Custom amounts aren't available, because this token's pools can only be priced by Uniswap's quoter.`
 4. **Exit curve:** grafik ukuran jual terhadap hasil, dengan garis face value sebagai pembanding.
 5. **Pools:** jenis, fee, harga, bagian yang diserap di ukuran terpilih, status chain check per baris. Pool ber-hook dipisah: `These pools use a hook that can change a swap. Their numbers come from Uniswap's quoter, not from Kireal's engine.` **Berubah:** `These pools use a hook that can change or refuse a swap. Their numbers come from Uniswap's quoter, not from Kireal's engine, and only count if a trial sale at the same block is paid in full.` (D-40)
@@ -74,7 +74,7 @@ Server merender laporan terakhir yang tersimpan, bila ada. Setelah itu browser m
 | `match` | `Matches Uniswap's quoter` |
 | `partial` | `Matches where the quoter could answer ({n} of {m})` |
 | `differs` | `Differs from Uniswap's quoter. Treat this report with care while we look into it.` |
-| `unavailable` | `Couldn't be checked. The node no longer has this block.` |
+| `unavailable` | `Couldn't be checked. Uniswap's quoter gave no answer.` Alasannya bisa banyak: gas quoter habis, jumlah yang terlalu besar (D-46), atau node yang diam |
 | `quoted` (D-44) | `Priced by Uniswap's quoter, and a trial sale was paid the same` |
 
 ## 5. Report permanen `/r/[hash]`
@@ -163,7 +163,7 @@ Jangan menulis kata audit di halaman ini, baik mengklaim maupun menyangkal.
 | Dompet: jaringan salah | `Switch to Robinhood Chain to continue.` + `Switch network` |
 | Saldo gas kurang | `You need about {amount} ETH for gas.` |
 | `InvalidSchedule` | `Line {n}: check the amount and dates.` |
-| `UnsupportedToken` | `This token takes a fee on transfers, so it can't be locked.` |
+| `UnsupportedToken` | `This token doesn't arrive in full, so it can't be locked. It may take a fee on transfers.` Kontrak hanya tahu bahwa yang tiba kurang |
 | `NothingToRelease` | `Nothing has vested since the last release.` |
 | `NotTransferable` | `This lock can't be moved to another address.` |
 | `AlreadyAnchored` | `You've already anchored this report.` |

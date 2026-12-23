@@ -66,7 +66,7 @@ type Report = {
 
 `spotPrice` adalah string desimal hasil pembagian bilangan bulat dengan 18 angka di belakang koma, hanya untuk tampilan.
 
-**Berubah:** nilai dan kolom tambahan ada di D-43, D-44, D-55, dan D-57. Bentuk yang berlaku ada di `/v1/openapi.json`.
+**Berubah:** nilai dan kolom tambahan ada di D-43, D-44, D-55, D-57, dan D-89. Bentuk yang berlaku ada di `/v1/openapi.json`.
 
 ```ts
 type Status = {

@@ -24,7 +24,7 @@ Hindari: hijau dan merah gaya bursa, gradien, koin 3D, angka berpendar, meteran 
 | `warn` | `#7F4F00` | `#F0BE6A` | Chain check sebagian, peringatan |
 | `danger` | `#B0271B` | `#FF9C8F` | Tidak cocok, galat |
 
-Kontras sudah dihitung: semua pasangan teks dengan `bg` ≥ 5,5:1, dan `line-strong` dengan `bg` ≥ 3:1. `streak` selalu berarti "yang benar-benar didapat". Exit ratio rendah **tidak** diberi warna `danger`. Status selalu disertai kata atau ikon.
+Kontras sudah dihitung: semua pasangan teks dengan `bg` ≥ 5,5:1, dan `line-strong` dengan `bg` ≥ 3:1. `streak` selalu berarti "yang benar-benar didapat". Pengecualiannya hanya aksi utama, tautan, garis fokus, dan teks yang sedang dipilih; langkah yang berjalan dan bingkai untuk berkas memakai `ink` (D-93). Exit ratio rendah **tidak** diberi warna `danger`. Status selalu disertai kata atau ikon.
 
 Tema mengikuti sistem, dengan pilihan di kaki halaman.
 
