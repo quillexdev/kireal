@@ -1,6 +1,6 @@
 [package]
 name = "kireal_engine"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 license = "MIT"
 description = "Kireal's second engine. It computes the same reports as packages/engine, byte for byte."

@@ -111,10 +111,17 @@ impl Edges {
     }
 }
 
+/// How many of the ticks are at `tick` or below it. `ticks` ascends.
+pub fn ticks_below(ticks: &[Tick], tick: i32) -> usize {
+    ticks.partition_point(|known| known.tick <= tick)
+}
+
 /// Uniswap looks for an initialized tick inside one word of 256 tick spacings, and stops at the edge of that word when
-/// there is none. Every stop rounds, so the empty ones matter too. `ticks` ascends.
+/// there is none. Every stop rounds, so the empty ones matter too. `below` is what `ticks_below` says about `tick`, which
+/// a sale counts along as it goes.
 pub fn next_boundary(
     ticks: &[Tick],
+    below: usize,
     tick: i32,
     spacing: i32,
     down: bool,
@@ -123,23 +130,7 @@ pub fn next_boundary(
     // `div_euclid` rounds down here, also for negative ticks. Upwards, the search starts one spacing further.
     let from = tick.div_euclid(spacing) + if down { 0 } else { 1 };
     let word = from.div_euclid(256);
-    let position = from * spacing;
-    let mut low = 0;
-    let mut high = ticks.len();
-    while low < high {
-        let middle = low + (high - low) / 2;
-        let passed = if down {
-            ticks[middle].tick <= position
-        } else {
-            ticks[middle].tick < position
-        };
-        if passed {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    let index = if down { low.checked_sub(1) } else { Some(low) };
+    let index = if down { below.checked_sub(1) } else { Some(below) };
     if let Some(i) = index
         && i < ticks.len()
         && ticks[i].tick.div_euclid(spacing).div_euclid(256) == word

@@ -1,7 +1,7 @@
 //! A sale into one pool.
 use crate::failure::Failure;
 use crate::step::swap_step;
-use crate::ticks::{Edges, MAX_SQRT_PRICE, MIN_SQRT_PRICE, Net, Tick, next_boundary, tick_at_sqrt_price};
+use crate::ticks::{Edges, MAX_SQRT_PRICE, MIN_SQRT_PRICE, Net, Tick, next_boundary, tick_at_sqrt_price, ticks_below};
 use crate::u256::{ONE, Q96, U256, ZERO, add, mul_div, mul_shift, sub, wide};
 
 /// What a sale changes in a pool.
@@ -60,8 +60,9 @@ pub fn sell(pool: &Pool, start: State, amount: U256, edges: &mut Edges) -> Resul
     } = start;
     let mut left = amount;
     let mut out = ZERO;
+    let mut below = ticks_below(&pool.ticks, tick);
     while !left.is_zero() && price != limit {
-        let boundary = next_boundary(&pool.ticks, tick, pool.spacing, pool.down, edges)?;
+        let boundary = next_boundary(&pool.ticks, below, tick, pool.spacing, pool.down, edges)?;
         let target = if pool.down {
             boundary.price.max(limit)
         } else {
@@ -73,6 +74,7 @@ pub fn sell(pool: &Pool, start: State, amount: U256, edges: &mut Edges) -> Resul
         if step.next == boundary.price {
             if let Some(net) = boundary.net {
                 liquidity = cross(liquidity, net, pool.down)?;
+                below = if pool.down { below - 1 } else { below + 1 };
             }
             tick = if pool.down { boundary.tick - 1 } else { boundary.tick };
         } else if step.next != price {

@@ -55,7 +55,8 @@ try {
   const seconds = (times) => times.map((ms) => (ms / 1000).toFixed(2)).join(", ");
   console.log(`${(text.length / 2 ** 20).toFixed(1)} MiB, ${mine.length} bytes of result, the same in both engines`);
   console.log(`TypeScript ${seconds(first)} s, second engine ${seconds(runs)} s, ${peak.toFixed(0)} MiB`);
-  if (Math.max(Math.min(...first), Math.min(...runs)) > SECONDS * 1000) throw new Error(`Slower than ${SECONDS} seconds`);
+  if (Math.max(Math.min(...first), Math.min(...runs)) > SECONDS * 1000)
+    throw new Error(`Slower than ${SECONDS} seconds`);
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }

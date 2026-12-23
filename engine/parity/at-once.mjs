@@ -25,6 +25,9 @@ function first() {
     const thread = new Worker(worker, { workerData: snapshot, resourceLimits: { maxOldGenerationSizeMb: MEBIBYTES } });
     thread.once("message", ({ result, code }) => (result ? done(Buffer.from(result)) : stop(new Error(code))));
     thread.once("error", stop);
+    thread.once("exit", (code) =>
+      stop(new Error(`The first engine has ended without a result, with exit code ${code}`)),
+    );
   });
 }
 function second() {
