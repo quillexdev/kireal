@@ -10,8 +10,9 @@
 //   node scripts/wb.mjs get <folder in /work> <folder here>   brings files here, such as pictures
 //   node scripts/wb.mjs fix          formats HEAD there, writes the vectors again, and applies the difference here
 // The full output goes to .run/wb/. The last lines and EXIT:<code> are printed.
+// A job goes on if the connection breaks. It's stopped when nobody has waited for it for five minutes.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 
@@ -43,19 +44,50 @@ while (argv.length) {
     } else if (a === "--timeout") pass.push(argv.shift());
   }
 }
+
+const windows = process.platform === "win32";
+/** Tests have shorter seconds. */
+const SECOND = Number(process.env.WB_SECOND ?? 1_000);
+const sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * SECOND));
+/** The last line of whatever the workbench's runner has to say. */
+const isComplete = (_code, text) => /(^|\n)(EXIT:\d+|RUNNING \S+)\s*$/.test(text);
+
+/**
+ * Runs a command on the workbench. Connections are refused or hang without an end now and then, so it's asked again.
+ * Everything that comes here may be done twice.
+ */
+async function ask(command, input, seconds, isAnswer = (code) => code === 0) {
+  let problem = "";
+  for (let i = 0; i < 5; i++) {
+    await sleep(i * 5);
+    const there = ["ssh", "--service", "workbench", "--environment", "rehearsal", "--", ...command];
+    const child = spawn("railway", there, { shell: windows, detached: !windows });
+    // A connection that ends early doesn't take the rest of its input.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+    const [out, err] = [[], []];
+    child.stdout.on("data", (data) => out.push(data));
+    child.stderr.on("data", (data) => err.push(data));
+    const end = new Promise((resolve) => child.on("error", resolve).on("close", resolve));
+    const code = await Promise.race([end, sleep(seconds).then(() => "It hangs.")]);
+    if (code === "It hangs.") {
+      const [name, ...args] = windows ? ["taskkill", "/t", "/f", "/pid", child.pid] : ["kill", "-9", "--", -child.pid];
+      spawnSync(name, args.map(String), { stdio: "ignore" });
+    }
+    const text = Buffer.concat(out).toString();
+    if (isAnswer(code, text)) return text;
+    problem = `${code} ${Buffer.concat(err).toString().trim()}`;
+  }
+  console.error(`The workbench can't be reached: ${problem}`);
+  process.exit(255);
+}
+
 if (pass[0] === "get") {
   const [, from, to] = pass;
   if (!/^[\w./-]+$/.test(from ?? "") || !to) throw new Error("Usage: wb.mjs get <folder in /work> <folder here>");
-  const there = ["ssh", "--service", "workbench", "--environment", "rehearsal", "--", "sh", "-s"];
-  const { status, stdout, stderr } = spawnSync("railway", there, {
-    input: `cd '/work/${from}' && tar -cz . | base64 -w0\n`,
-    encoding: "utf8",
-    maxBuffer: 1 << 30,
-    shell: process.platform === "win32",
-  });
-  if (status !== 0) throw new Error(`The workbench didn't send ${from}: ${stderr.trim()}`);
+  const packed = await ask(["sh", "-s"], `cd '/work/${from}' && tar -cz . | base64 -w0\n`, 300);
   mkdirSync(to, { recursive: true });
-  const unpacked = spawnSync("tar", ["-xzf", "-"], { cwd: to, input: Buffer.from(stdout.trim(), "base64") });
+  const unpacked = spawnSync("tar", ["-xzf", "-"], { cwd: to, input: Buffer.from(packed.trim(), "base64") });
   console.log(unpacked.status === 0 ? `${from} is in ${to}` : "The files can't be unpacked");
   process.exit(unpacked.status ?? 1);
 }
@@ -72,23 +104,16 @@ if (!query) {
   const i = pass.findIndex((x, n) => !x.startsWith("--") && pass[n - 1] !== "--timeout");
   pass.splice(i, 0, head);
 }
-const ssh = ["ssh", "--service", "workbench", "--environment", "rehearsal", "--"];
-const shell = process.platform === "win32";
 /** Puts a script on the workbench. SSH takes a file of any size on its input, but only a short command. */
-function send(name, text) {
+async function send(name, text) {
   const place = `/work/sent/${Date.now()}-${process.pid}-${name}`;
-  const { status, stderr } = spawnSync("railway", [...ssh, "install", "-D", "/dev/stdin", place], {
-    input: text,
-    shell,
-  });
-  if (status === 0) return place;
-  console.error(String(stderr));
-  process.exit(255);
+  await ask(["install", "-D", "/dev/stdin", place], text, 120);
+  return place;
 }
 for (const [i, text] of pass.entries()) {
   if (!text?.startsWith("@")) continue;
   const [name, ...rest] = text.slice(1).split(" ");
-  const place = send(name.split(/[\\/]/).at(-1), readFileSync(name, "utf8").replaceAll("\r\n", "\n"));
+  const place = await send(name.split(/[\\/]/).at(-1), readFileSync(name, "utf8").replaceAll("\r\n", "\n"));
   pass[i] = ["bash", place, ...rest].join(" ");
 }
 if (dirty) {
@@ -107,7 +132,7 @@ if (dirty) {
   ]);
   // Runs the command on its input in a copy of the checkout. The workspace's own links are relative, so in the copy
   // they lead to the copy's packages.
-  const place = send(
+  const place = await send(
     "copy.sh",
     `COMMAND=$(cat)
 set -e
@@ -142,31 +167,75 @@ exit $?
   for (let i = pass.length - 1; i >= 0 && !/^[0-9a-f]{40}$/.test(pass[i]); i--)
     pass[i] = `bash ${place} <<'COMMAND'\n${pass[i]}\nCOMMAND`;
 }
-const payload = Buffer.from(JSON.stringify(pass)).toString("base64url");
-const args = [...ssh, "node", "/opt/run.mjs", "--b64", payload];
 mkdirSync(".run/wb", { recursive: true });
 const file = `.run/wb/${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${process.pid}.log`;
-const log = createWriteStream(file);
-const child = spawn("railway", args, { shell, stdio: ["ignore", "pipe", "pipe"] });
-child.stdout.pipe(log, { end: false });
-child.stderr.pipe(log, { end: false });
-child.on("close", () => {
-  log.end(() => {
-    let text = stripVTControlCharacters(readFileSync(file, "utf8").replace(/\r/g, "")).trimEnd();
-    const patch = fix ? /^PATCH:(\S+)$/m.exec(text) : null;
-    if (patch) {
-      const difference = gunzipSync(Buffer.from(patch[1], "base64"));
-      if (difference.length > 0) execFileSync("git", ["apply", "--whitespace=nowarn", "-"], { input: difference });
-      text = text.replace(patch[0], difference.length > 0 ? "Applied the difference here." : "Nothing to change.");
-    }
-    const all = text.split("\n").map((line) => (line.length > 400 ? `${line.slice(0, 400)}...` : line));
-    const code = /^EXIT:(\d+)$/.exec(all.at(-1) ?? "");
-    if (all.length > lines) console.log(`... ${all.length - lines} earlier lines in ${file}`);
-    console.log(all.slice(-lines).join("\n"));
-    if (!code) {
-      console.log("No EXIT line: the connection was lost before the command ended.");
-      process.exit(255);
-    }
-    process.exit(Number(code[1]) > 255 ? 1 : Number(code[1]));
+const encode = (args) => Buffer.from(JSON.stringify(args)).toString("base64url");
+const answer = query ? await ask(["node", "/opt/run.mjs", "--b64", encode(pass)], "", 60, isComplete) : await run();
+let text = stripVTControlCharacters(answer.replace(/\r/g, "").replace(/\n# run \d+-\d+/g, "")).trimEnd();
+writeFileSync(file, `${text}\n`);
+const patch = fix ? /^PATCH:(\S+)$/m.exec(text) : null;
+if (patch) {
+  const difference = gunzipSync(Buffer.from(patch[1], "base64"));
+  if (difference.length > 0) execFileSync("git", ["apply", "--whitespace=nowarn", "-"], { input: difference });
+  text = text.replace(patch[0], difference.length > 0 ? "Applied the difference here." : "Nothing to change.");
+}
+const all = text.split("\n").map((line) => (line.length > 400 ? `${line.slice(0, 400)}...` : line));
+if (all.length > lines) console.log(`... ${all.length - lines} earlier lines in ${file}`);
+console.log(all.slice(-lines).join("\n"));
+process.exit(Math.min(Number(/^EXIT:(\d+)$/.exec(all.at(-1))[1]), 255));
+
+/** Starts the commands and waits for them, however many connections that takes. Returns all of their output. */
+async function run() {
+  // For a shell it's only a comment. The workbench finds the job by it.
+  const mark = `# run ${process.pid}-${Date.now()}`;
+  pass[pass.length - 1] += `\n${mark}`;
+  const detached = pass.includes("--detach");
+  const args = encode(
+    detached ? pass : ["--detach", ...(pass.includes("--timeout") ? [] : ["--timeout", "600"]), ...pass],
+  );
+  const request = `(${waitThere})(${JSON.stringify({ mark, args, seconds: detached ? 0 : (60 * SECOND) / 1_000 })});\n`;
+  for (let last = ""; ; ) {
+    const text = await ask(["node", "-"], request, 100, isComplete);
+    const [, id] = /(?:^|\n)RUNNING (\S+)\s*$/.exec(text) ?? [];
+    if (!id) return text;
+    if (detached) return `JOB:${id}\n\nEXIT:0`;
+    if (id !== last) console.log(`JOB:${id} is running.`);
+    last = id;
+  }
+}
+
+/** Runs on the workbench. Starts the job if nobody has yet, waits for it a while, and prints its output at the end. */
+async function waitThere({ mark, args, seconds }) {
+  const { existsSync, readdirSync, readFileSync, writeFileSync } = await import("node:fs");
+  const { spawn, spawnSync } = await import("node:child_process");
+  process.chdir(existsSync("/data") ? "/data/jobs" : "/work/jobs");
+  const runner = (...args) => {
+    return spawnSync("node", ["/opt/run.mjs", ...args], { encoding: "utf8", maxBuffer: 1 << 30 }).stdout;
+  };
+  const read = (name) => (existsSync(name) ? readFileSync(name, "utf8") : "");
+  let id = readdirSync(".").find((one) => read(`${one}/job.json`).includes(mark));
+  if (!id) {
+    id = /^JOB:(\S+)$/m.exec(runner("--b64", args))[1];
+    // Without a connection for five minutes, nobody waits for it any more.
+    const guard = `while sleep 20 && grep -q '"state": "running"' job.json; do
+      [ $(($(date +%s) - $(stat -c %Y watched))) -gt 300 ] && exec node /opt/run.mjs stop ${id}
+    done`;
+    if (seconds > 0) spawn("sh", ["-c", guard], { cwd: id, detached: true, stdio: "ignore" }).unref();
+  }
+  for (const end = Date.now() + seconds * 1_000; Date.now() < end; ) {
+    writeFileSync(`${id}/watched`, "");
+    if (/"state": "(done|stopped)"/.test(read(`${id}/job.json`))) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  const state = runner("status", id);
+  // The runner may be writing the file at this moment.
+  if (!state.startsWith(`job ${id}`) || /^RUNNING$/m.test(state)) return console.log(`RUNNING ${id}`);
+  const { commands, results } = JSON.parse(read(`${id}/job.json`));
+  const parts = commands.map((command, i) => {
+    const output = read(`${id}/${i + 1}.log`).slice(`$ ${command}\n`.length);
+    const { code, seconds } = results[i] ?? { code: "stopped", seconds: "?" };
+    if (commands.length === 1) return output;
+    return `\n===== ${code === 0 ? "PASS" : `FAIL (${code})`} [${i + 1}] ${command} (${seconds}s)\n${output}`;
   });
-});
+  console.log(`${read(`${id}/0.log`)}${parts.join("")}\n${state}`);
+}

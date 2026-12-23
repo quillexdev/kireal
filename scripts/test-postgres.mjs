@@ -42,7 +42,8 @@ export async function startPostgres() {
       execFileSync(join(BIN, "pg_isready"), ["-h", "127.0.0.1", "-p", String(port)], { stdio: "ignore" });
       break;
     } catch (error) {
-      if (attempt === 50) throw error;
+      // On a busy machine this can take a while.
+      if (attempt === 300) throw error;
       await new Promise((done) => setTimeout(done, 200));
     }
   }
