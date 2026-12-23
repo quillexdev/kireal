@@ -1,5 +1,6 @@
 // Creates the wallets of an environment (docs/10 section 6). Runs once, on the owner's computer.
 //   node services/ops/scripts/create-wallets.mjs [--rotate] <env> [<env>...]
+//     If it stops halfway, start it again without --rotate. It goes on with the same wallets.
 //   node services/ops/scripts/create-wallets.mjs --addresses <env>...   writes the addresses again, from the backup
 //   node services/ops/scripts/create-wallets.mjs --reveal <env>         only for the owner, in a terminal
 //
@@ -9,9 +10,9 @@
 //   pnpm --dir .run/wallets --ignore-workspace add viem@2.58.14 --ignore-scripts --config.minimum-release-age=4320
 import { spawn, spawnSync } from "node:child_process";
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -72,6 +73,8 @@ function decrypt(file, password) {
 
 const backupFile = (env) => join(secrets, `${env}.wallets.enc`);
 const passwordFile = (env) => join(secrets, `${env}.password.txt`);
+/** It's there for as long as Railway may have other wallets than the backup. Sealed variables don't show that. */
+const unfinishedFile = (env) => join(secrets, `${env}.unfinished`);
 const readBackup = (env) => decrypt(readFileSync(backupFile(env), "utf8"), readFileSync(passwordFile(env), "utf8"));
 
 /** Only the current user may open the folder. */
@@ -164,39 +167,53 @@ function publicAddresses(viem, wallets) {
   return addresses;
 }
 
+/** An old wallet may still hold funds, so its backup is kept. A run that was killed can have left only the password. */
+function putAway(env) {
+  const files = [backupFile(env), passwordFile(env)].filter((file) => existsSync(file));
+  if (files.length === 0) return;
+  const old = join(secrets, "old", `${env}-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`);
+  mkdirSync(old, { recursive: true });
+  for (const file of files) renameSync(file, join(old, basename(file)));
+}
+
 async function create(viem, env, rotate) {
   const { wallets: names } = ENVIRONMENTS[env];
-  const current = await variables(env);
-  const present = names.filter((name) => name in current);
-  if (present.length === names.length && !rotate) {
-    throw new Error(`${env} already has its wallets (${present.join(", ")}). Use --rotate to replace them.`);
+  const isUnfinished = existsSync(unfinishedFile(env));
+  const before = await variables(env);
+  const present = names.filter((name) => name in before);
+  // Railway lists a sealed variable as null.
+  const wasSealed = (name) => before[name] === null;
+  if (names.every(wasSealed) && !isUnfinished && !rotate) {
+    throw new Error(`${env} already has its wallets (${present.join(", ")}). Use --rotate to replace them`);
   }
-  let wallets;
   if (rotate || !existsSync(backupFile(env))) {
-    if (!rotate && present.length > 0) throw new Error(`${env} has ${present.join(", ")}, but there's no backup of it`);
-    if (existsSync(backupFile(env))) {
-      // An old wallet may still hold funds, so its backup is kept.
-      const old = join(secrets, "old", `${env}-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`);
-      mkdirSync(old, { recursive: true });
-      renameSync(backupFile(env), join(old, `${env}.wallets.enc`));
-      renameSync(passwordFile(env), join(old, `${env}.password.txt`));
+    if (!rotate && present.length > 0) {
+      throw new Error(`${env} has ${present.join(", ")}, but there's no backup of it. Use --rotate to replace it`);
     }
-    wallets = createWallets(viem, names);
+    putAway(env);
     const password = randomBytes(32).toString("base64url");
+    // This takes a moment. Whoever stops the script in it shouldn't find only one of the two files.
+    const backup = encrypt(createWallets(viem, names), password);
+    // Only now. As long as the old backup is in its place, going on would mean to keep the old wallets.
+    writeFileSync(unfinishedFile(env), "");
     writeFileSync(passwordFile(env), password, { mode: 0o600, flag: "wx" });
-    writeFileSync(backupFile(env), encrypt(wallets, password), { mode: 0o600, flag: "wx" });
+    writeFileSync(backupFile(env), backup, { mode: 0o600, flag: "wx" });
   }
   // From here on the backup is the only source, which also proves that it can be opened. If an earlier run stopped
   // halfway, this one continues with the same wallets.
-  wallets = readBackup(env);
-  const missing = names.filter((name) => rotate || !present.includes(name));
-  for (const name of missing) {
+  const wallets = readBackup(env);
+  for (const name of names) {
+    if (present.includes(name) && !isUnfinished && !rotate) continue;
     const to = ["--service", "ops", "--environment", env, "--skip-deploys"];
     await railway(["variable", "set", name, "--stdin", ...to], wallets[name]);
   }
   const stored = await variables(env);
-  const wrong = missing.filter((name) => stored[name] !== wallets[name]);
-  if (wrong.length > 0) throw new Error(`Railway didn't store ${wrong.join(", ")} of ${env} correctly`);
+  // A new value doesn't open a variable that was sealed, so nobody can compare it.
+  const isRight = (name) => stored[name] === wallets[name] || (stored[name] === null && wasSealed(name));
+  const wrong = names.filter((name) => !isRight(name));
+  if (wrong.length > 0) {
+    throw new Error(`Railway has another ${wrong.join(", ")} of ${env} than the backup. --rotate replaces both`);
+  }
   await seal(env, names);
   // Railway applies this in the background.
   for (let attempt = 1; ; attempt++) {
@@ -229,8 +246,16 @@ const viem = await loadViem();
 const file = existsSync(publicFile) ? JSON.parse(readFileSync(publicFile, "utf8")) : {};
 if (mode !== "--addresses") protectFolder();
 for (const env of envs) {
-  file[env] =
-    mode === "--addresses" ? publicAddresses(viem, readBackup(env)) : await create(viem, env, mode === "--rotate");
+  try {
+    file[env] =
+      mode === "--addresses" ? publicAddresses(viem, readBackup(env)) : await create(viem, env, mode === "--rotate");
+  } catch (error) {
+    if (existsSync(unfinishedFile(env)) && existsSync(backupFile(env))) {
+      console.error(`${env} isn't finished. Start this again without --rotate, and it goes on with the same wallets`);
+    }
+    throw error;
+  }
   writeFileSync(publicFile, `${JSON.stringify(file, null, 2)}\n`);
+  if (mode !== "--addresses") rmSync(unfinishedFile(env), { force: true });
   console.log(env, file[env]);
 }

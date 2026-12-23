@@ -1,4 +1,4 @@
-import { ask, BlockReader } from "@kireal/chain";
+import { ask, BlockReader, RequestBudget } from "@kireal/chain";
 import { type Address, vested } from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
 import { encodeFunctionData } from "viem";
@@ -26,7 +26,9 @@ export const endOf = ({ start, duration }: OwnLock) => start + duration;
 
 /** Every lock that some of Kireal's own wallets have created, read from the contract itself. */
 export async function locksBy({ client, contracts }: OpsContext, creators: readonly Wallet[]): Promise<OwnLock[]> {
-  const reader = new BlockReader(client, await client.getBlockNumber());
+  // Everybody's locks have to be read for that, and nobody can say how many there will be.
+  const budget = new RequestBudget(Number.POSITIVE_INFINITY);
+  const reader = new BlockReader(client, await client.getBlockNumber(), budget);
   const [count] = await reader.all([ask(contracts.locks, locksAbi, "lockCount", [])]);
   const ids = Array.from({ length: Number(count) }, (_, i) => BigInt(i + 1));
   const locks = await reader.all(ids.map((id) => ask(contracts.locks, locksAbi, "getLock", [id])));

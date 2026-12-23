@@ -1,4 +1,4 @@
-import { type ChainConfig, createRpc, type KirealContracts } from "@kireal/chain";
+import { type ChainConfig, createRpc, isNodeTrouble, type KirealContracts } from "@kireal/chain";
 import { type Connection, connect, opsRuns } from "@kireal/db";
 import { Alarms } from "@kireal/service-shared/alarms";
 import { chainVars, readChain, secondSourceVars, variable, volumeVars } from "@kireal/service-shared/env";
@@ -55,8 +55,16 @@ export interface CommandResult {
 }
 export type Command = (context: OpsContext, args: readonly string[]) => Promise<CommandResult>;
 
-/** Runs one command with everything it needs, keeps a record of it, and ends the process with its result. */
-export function runWithContext(name: string, command: Command, args: readonly string[]): Promise<void> {
+/**
+ * Runs one command with everything it needs, keeps a record of it, and ends the process with its result. With
+ * `asksNode`, it looks first whether there is a node, and whether that belongs to the right network.
+ */
+export function runWithContext(
+  name: string,
+  command: Command,
+  args: readonly string[],
+  { asksNode = false } = {},
+): Promise<void> {
   return start("ops", opsVars, async ({ env, log, life }) => {
     const { config, contracts } = readChain(env);
     const client = createRpc(env.RPC_URLS_A);
@@ -66,27 +74,45 @@ export function runWithContext(name: string, command: Command, args: readonly st
       onError: (err) => log.warn({ err }, "a database connection broke"),
     });
     life.onExit("database", database.close);
-    await assertChain(client, config.chainId, "RPC_URLS_A");
     const wallets = readWallets(env, config);
     const alarms = new Alarms(env.APP_ENV, log, database.db, env.ALERT_WEBHOOK_URL);
     const context: OpsContext = { env, log, life, chain: config, contracts, client, database, alarms, wallets };
-    const { passed, summary } = await recorded(context, name, () => command(context, args));
+    const run = async () => {
+      if (asksNode) await findNode(context, name);
+      return command(context, args);
+    };
+    const { passed, summary } = await recorded(context, name, run, args);
     log.info({ command: name, passed, summary: jsonValue(summary) }, passed ? "passed" : "failed");
     if (passed) await life.stop(`${name} is done`);
     else await life.stop(`${name} failed`, new Error(`${name} failed`));
   });
 }
 
-/** The database may not have its tables yet, or may be the thing that is broken. The command matters more. */
+async function findNode({ chain, client }: OpsContext, name: string): Promise<void> {
+  try {
+    await assertChain(client, chain.chainId, "RPC_URLS_A");
+  } catch (cause) {
+    if (!isNodeTrouble(cause)) throw cause;
+    throw new Error(`No node of RPC_URLS_A answers. "${name}" needs one, so it hasn't done anything`, { cause });
+  }
+}
+
+/**
+ * The database may not have its tables yet, or may be the thing that is broken. The command matters more. Its arguments
+ * stay in the record until it has a result, so that a run that was interrupted still says what it was about.
+ */
 export async function recorded(
   { database: { db }, env, log }: OpsContext,
   command: string,
   run: () => Promise<CommandResult>,
+  args: readonly string[] = [],
 ): Promise<CommandResult> {
   const lost = (err: unknown) => void log.warn({ err }, "couldn't record this command");
+  // The address of a node can hold a key. It can be an argument, and errors repeat it.
+  const about = args.length > 0 ? { args: args.map(scrub) } : {};
   const [row] = (await db
     .insert(opsRuns)
-    .values({ command, commit: env.APP_COMMIT })
+    .values({ command, commit: env.APP_COMMIT, summary: about })
     .returning({ id: opsRuns.id })
     .catch(lost)) ?? [undefined];
   const finish = async (result: CommandResult) => {
@@ -99,11 +125,8 @@ export async function recorded(
     await finish(result);
     return result;
   } catch (error) {
-    await finish({
-      passed: false,
-      // The address of a node can hold a key, and errors repeat it.
-      summary: { error: error instanceof Error ? scrub(error.message).slice(0, 500) : "unknown" },
-    });
+    const message = error instanceof Error ? scrub(error.message).slice(0, 500) : "unknown";
+    await finish({ passed: false, summary: { ...about, error: message } });
     throw error;
   }
 }

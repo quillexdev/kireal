@@ -1,5 +1,5 @@
 import type { OpsContext } from "../context.ts";
-import { sendAll } from "./send.ts";
+import { limitsOf, send, sendAll } from "./send.ts";
 import type { Wallet } from "./wallets.ts";
 
 /** Gas that transactions need, by estimate, with its price now. Prices can double before the last one is sent. */
@@ -40,4 +40,33 @@ export async function topUpAll(
 }
 export function topUp(context: OpsContext, wallet: Wallet, wanted: bigint): Promise<bigint> {
   return topUpAll(context, [wallet], wanted);
+}
+
+/**
+ * Sends what a wallet has left to the Treasury, so that everything is in one place. What this payment may cost at most
+ * stays behind. Only a node knows that, because on this chain gas also pays for data on Ethereum.
+ */
+export async function giveBack({ client, log, wallets }: OpsContext, wallet: Wallet): Promise<void> {
+  const [from, to] = [wallet.account.address, wallets.treasury.account.address];
+  const balance = await client.getBalance({ address: from });
+  if (balance === 0n) return;
+  // Only the address: with the account, viem adds a price, and nobody can pay that on top of everything that is there.
+  const limits = await limitsOf(client, { account: from, to, value: balance });
+  const value = balance - limits.gas * limits.maxFeePerGas;
+  if (value <= 0n) return;
+  await send(client, wallet, { to, value }, limits);
+  log.info({ from, value: String(value) }, "a wallet has sent the rest back to the Treasury");
+}
+
+/** Takes back what is left in the test wallets while none of them is in use. If one can't pay, it just keeps it. */
+export async function collect(context: OpsContext): Promise<void> {
+  const { life, log, wallets } = context;
+  await Promise.all(
+    wallets.tests.map((wallet) =>
+      giveBack(context, wallet).catch((err) => {
+        life.signal.throwIfAborted();
+        log.warn({ err, from: wallet.account.address }, "a test wallet couldn't send the rest back");
+      }),
+    ),
+  );
 }

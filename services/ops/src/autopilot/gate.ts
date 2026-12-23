@@ -3,6 +3,7 @@ import { createRpc } from "@kireal/chain";
 import { settings } from "@kireal/db";
 import type { Launch } from "@kireal/service-shared/launch";
 import { eq } from "drizzle-orm";
+import type { PublicClient } from "viem";
 import { z } from "zod";
 import type { OpsContext } from "../context.ts";
 
@@ -70,7 +71,7 @@ async function readEvidence({ database: { db } }: OpsContext): Promise<Evidence 
 
 /** What this environment has seen itself since the launch began. */
 export interface Seen {
-  /** Null until every suite has passed and the sources are published. */
+  /** Null until every suite has passed. */
   readonly testnet: string | null;
   readonly watch: string | null;
   /** From production. Null if it can't be asked, or hasn't checked anything yet. */
@@ -119,20 +120,56 @@ function licensesOf({ env }: OpsContext): string[] {
   return [...new Set(found)].sort();
 }
 
-/** Two nodes of the same provider could be wrong together. */
-export async function checkNodes({ env, chain }: OpsContext): Promise<GateItem> {
-  const [first, second] = [env.RPC_URLS_A[0], env.RPC_URLS_B?.[0]].map((url) => (url ? new URL(url) : null));
-  if (!first || !second) return itemOf("nodes", false, "There is only one");
-  // On the private chain, the two channels of the fault proxy stand for two providers.
-  const ownerOf = (url: URL) =>
-    env.APP_ENV === "rehearsal" ? url.pathname : url.hostname.split(".").slice(-2).join(".");
-  if (ownerOf(first) === ownerOf(second)) return itemOf("nodes", false, "Both belong to the same provider");
-  const [a, b] = [createRpc([first.href]), createRpc([second.href])];
-  const ids = await Promise.all([a.getChainId(), b.getChainId()]);
-  if (ids.some((id) => id !== chain.chainId)) return itemOf("nodes", false, "One of them is on another network");
-  const blockNumber = (await b.getBlockNumber()) - 20n;
-  const [one, two] = await Promise.all([a.getBlock({ blockNumber }), b.getBlock({ blockNumber })]);
-  const agree = one.hash === two.hash;
-  const names = `${ownerOf(first)} and ${ownerOf(second)}`;
-  return itemOf("nodes", agree, agree ? `${names} agree on block ${blockNumber}` : `${names} don't agree on a block`);
+/**
+ * The block that both nodes are asked about is so far behind them: half a minute on mainnet. Neither of them has to have
+ * the very newest ones, and every node still knows this one.
+ */
+const BEHIND = 300n;
+
+/** Why the two nodes don't confirm each other right now, in words for the launch page. */
+class Doubt extends Error {}
+
+/** Whether production reads from two nodes that agree. If one of them doesn't answer now, that's no error, but a no. */
+export async function checkNodes(context: OpsContext): Promise<GateItem> {
+  try {
+    return itemOf("nodes", true, await compareNodes(context));
+  } catch (error) {
+    if (!(error instanceof Doubt)) throw error;
+    return itemOf("nodes", false, error.message);
+  }
+}
+async function compareNodes({ env, chain, life, log }: OpsContext): Promise<string> {
+  const nodes = [env.RPC_URLS_A[0], env.RPC_URLS_B?.[0]].flatMap((text) => {
+    if (!text) return [];
+    const url = new URL(text);
+    // On the private chain, the two channels of the fault proxy stand for two providers.
+    const owner = env.APP_ENV === "rehearsal" ? url.pathname : url.hostname.split(".").slice(-2).join(".");
+    return [{ owner, client: createRpc([text]) }];
+  });
+  const [first, second] = nodes;
+  if (!first || !second) throw new Doubt("There is only one");
+  // Two nodes of the same provider could be wrong together.
+  if (first.owner === second.owner) throw new Doubt("Both belong to the same provider");
+  const askBoth = <T>(ask: (client: PublicClient) => Promise<T>) =>
+    Promise.all(
+      nodes.map(({ owner, client }) =>
+        ask(client).catch((err) => {
+          life.signal.throwIfAborted();
+          log.warn({ err, node: owner }, "a node doesn't answer");
+          throw new Doubt(`${owner} doesn't answer`);
+        }),
+      ),
+    ) as Promise<[T, T]>;
+
+  const ids = await askBoth((client) => client.getChainId());
+  if (ids.some((id) => id !== chain.chainId)) throw new Doubt("One of them is on another network");
+  const [one, two] = await askBoth((client) => client.getBlockNumber());
+  const [slow, fast, apart] = one < two ? [first, second, two - one] : [second, first, one - two];
+  if (apart > BEHIND) throw new Doubt(`${slow.owner} is ${apart} blocks behind ${fast.owner}`);
+  const blockNumber = (slow === first ? one : two) - BEHIND;
+  if (blockNumber < 0n) throw new Doubt(`The network doesn't have ${BEHIND} blocks yet`);
+  const [mine, other] = await askBoth((client) => client.getBlock({ blockNumber }));
+  const names = `${first.owner} and ${second.owner}`;
+  if (mine.hash !== other.hash) throw new Doubt(`${names} don't agree on block ${blockNumber}`);
+  return `${names} agree on block ${blockNumber}`;
 }

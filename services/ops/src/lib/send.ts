@@ -1,5 +1,5 @@
 import type { Address, Hex } from "@kireal/engine";
-import { type PublicClient, size, type TransactionReceipt, toHex } from "viem";
+import { type EstimateGasParameters, type PublicClient, size, type TransactionReceipt, toHex } from "viem";
 import type { Wallet } from "./wallets.ts";
 
 export interface Request {
@@ -12,30 +12,43 @@ export interface Request {
   readonly gas?: bigint;
 }
 
+/** What a transaction may cost at most. A node only takes it from a wallet that has all of that. */
+export interface Limits {
+  readonly gas: bigint;
+  readonly maxFeePerGas: bigint;
+  readonly maxPriorityFeePerGas: bigint;
+}
+
 /** Room for prices that move between the estimate and the block. On this chain, gas also pays for data on Ethereum. */
 const withRoom = (gas: bigint) => (gas * 13n) / 10n;
+
+/** What a node says about a transaction, with room for a rise. `gas` takes the place of its estimate. */
+export async function limitsOf(client: PublicClient, call: EstimateGasParameters, gas?: bigint): Promise<Limits> {
+  const [limit, fees] = await Promise.all([
+    gas ?? client.estimateGas(call).then(withRoom),
+    client.estimateFeesPerGas(),
+  ]);
+  return { gas: limit, maxFeePerGas: fees.maxFeePerGas * 2n, maxPriorityFeePerGas: fees.maxPriorityFeePerGas };
+}
 
 /**
  * Sends one transaction and waits until it is in a block. An estimate runs the transaction first, so one that would
  * fail is never sent and doesn't use up a nonce.
  */
-export async function send(client: PublicClient, wallet: Wallet, request: Request): Promise<TransactionReceipt> {
+export async function send(
+  client: PublicClient,
+  wallet: Wallet,
+  request: Request,
+  limits?: Limits,
+): Promise<TransactionReceipt> {
   const { to, data, value = 0n } = request;
   const account = wallet.account;
   const nonce = request.nonce ?? (await client.getTransactionCount({ address: account.address, blockTag: "pending" }));
-  const call = { account, to, value, ...(data === undefined ? {} : { data }) };
-  const [gas, fees] = await Promise.all([
-    request.gas ?? client.estimateGas(call).then(withRoom),
-    client.estimateFeesPerGas(),
-  ]);
+  const call = { to, value, ...(data === undefined ? {} : { data }) };
   const hash = await wallet.sendTransaction({
-    to,
-    value,
-    ...(data === undefined ? {} : { data }),
+    ...call,
     nonce,
-    gas,
-    maxFeePerGas: fees.maxFeePerGas * 2n,
-    maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+    ...(limits ?? (await limitsOf(client, { account, ...call }, request.gas))),
   });
   const receipt = await client.waitForTransactionReceipt({ hash, pollingInterval: 500, timeout: 120_000 });
   if (receipt.status !== "success") throw new Error(`Transaction ${hash} of ${account.address} failed on the chain`);

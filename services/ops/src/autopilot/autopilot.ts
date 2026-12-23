@@ -2,21 +2,23 @@ import { settings } from "@kireal/db";
 import type { Address } from "@kireal/engine";
 import { LAUNCH_KEY, type Launch, launchSchema } from "@kireal/service-shared/launch";
 import { sleep } from "@kireal/service-shared/shutdown";
+import { eq } from "drizzle-orm";
 import { acceptance } from "../commands/acceptance.ts";
 import { type OpsContext, recorded } from "../context.ts";
-import { canaryHolds } from "./canary.ts";
-import { Funds, mainnetCost, testnetCost } from "./funds.ts";
+import { type Funds, mainnetFunds, testnetFunds } from "./funds.ts";
 import type { GateItem, Seen } from "./gate.ts";
 import { type Half, launchOf } from "./launch.ts";
 import { mainnetSteps } from "./mainnet.ts";
 import { readPeer } from "./peer.ts";
 import { Machine } from "./steps.ts";
-import { testnetSteps } from "./testnet.ts";
+import { type StepTools, testnetSteps } from "./testnet.ts";
 
 /** How often staging and production ask each other how far they are. */
 const EXCHANGE_MS = 30_000;
 /** How long to wait for the first answer. The other environment may not run yet. */
 const FIRST_ANSWER_MS = 120_000;
+/** How often it's asked during that time. */
+const ASK_AGAIN_MS = 10_000;
 
 interface RunningHalf extends Half {
   readonly machine: Machine;
@@ -30,72 +32,57 @@ interface RunningHalf extends Half {
 export class Autopilot {
   private readonly testnet: RunningHalf | null;
   private readonly mainnet: RunningHalf | null;
-  /** What the other environment has said last. */
+  /** What the other environment has said last to this process. */
   private peer: Launch | null = null;
+  /** What was written down before this process began, about both halves. */
+  private before: Launch | null = null;
+  /** Nothing is written before the steps and the funds have been read, because it would look as if there were none. */
+  private canWrite = false;
   private writing: Promise<void> = Promise.resolve();
 
-  constructor(private readonly context: OpsContext) {
-    const { alarms, env, client, wallets, log } = context;
+  constructor(
+    private readonly context: OpsContext,
+    private readonly firstAnswerMs = FIRST_ANSWER_MS,
+  ) {
+    const { alarms, env, wallets, log } = context;
     const address = wallets.treasury.account.address.toLowerCase() as Address;
-    const treasury = () => client.getBalance({ address });
     const common = { alarms, db: context.database.db, log, life: context.life, commit: env.APP_COMMIT };
     const machineTools = { ...common, changed: () => this.write() };
-    const toolsFor = (funds: Funds, half: () => RunningHalf | null, first: string) => ({
+    /** `first` is the step that waits for the funds, and `stage` is what the suites get. */
+    const toolsFor = (funds: Funds, half: () => RunningHalf | null, first: string, stage = context): StepTools => ({
       funds,
-      runSuite: (name: string) => this.runSuite(name),
-      refill: async () => {
-        await funds.refresh({ again: true });
-        if (funds.areShort) await half()?.machine.again(first);
-      },
+      runSuite: (name) => this.runSuite(name, stage),
+      askForFunds: async () => half()?.machine.again(first),
     });
 
-    const testnet = () => this.testnet;
-    const testnetFunds = new Funds(
-      {
-        balance: treasury,
-        cost: () => testnetCost(context, { suites: testnet()?.machine.stateOf("T6") !== "done" }),
-      },
-      log,
-    );
-    this.testnet =
-      env.APP_ENV === "production"
-        ? null
-        : {
-            address,
-            funds: testnetFunds,
-            machine: new Machine(
-              testnetSteps(context, { ...toolsFor(testnetFunds, testnet, "T1"), seen: () => this.seen() }),
-              machineTools,
-            ),
-          };
-
-    const mainnet = () => this.mainnet;
-    const mainnetFunds = new Funds(
-      {
-        balance: async () => (await treasury()) + (await canaryHolds(context)),
-        cost: () => mainnetCost(context),
-      },
-      log,
-    );
-    this.mainnet =
-      env.APP_ENV === "staging"
-        ? null
-        : {
-            address,
-            funds: mainnetFunds,
-            machine: new Machine(mainnetSteps(context, toolsFor(mainnetFunds, mainnet, "M2")), machineTools),
-          };
+    if (env.APP_ENV === "production") this.testnet = null;
+    else {
+      const funds = testnetFunds(context, () => this.testnet?.machine.stateOf("T6") === "done");
+      const tools = { ...toolsFor(funds, () => this.testnet, "T1"), seen: () => this.seen() };
+      this.testnet = { address, funds, machine: new Machine(testnetSteps(context, tools), machineTools) };
+    }
+    if (env.APP_ENV === "staging") this.mainnet = null;
+    else {
+      const funds = mainnetFunds(context);
+      // Without test wallets, suites only read. On mainnet there are none. The rehearsal does the same as production
+      // does, and the funds of this half are only for the contracts and the canary.
+      const reader = { ...context, wallets: { ...wallets, tests: [] } };
+      const tools = toolsFor(funds, () => this.mainnet, "M2", reader);
+      this.mainnet = { address, funds, machine: new Machine(mainnetSteps(context, tools), machineTools) };
+    }
   }
 
   /** Runs until every step of this environment is done. A step that needs an agent waits for one. */
   async run(): Promise<void> {
     const { testnet, mainnet } = this;
     await this.load();
-    // A new version changes nothing about a launch that is over.
-    if ((mainnet?.machine.stateOf("M5") ?? this.peer?.mainnet.state) !== "done") {
+    // A new version changes nothing about a launch that is over. Production may be away now, but it has said so before.
+    if ((mainnet?.machine.stateOf("M5") ?? this.other?.mainnet.state) !== "done") {
       await testnet?.machine.renew();
       await mainnet?.machine.renew();
     }
+    await Promise.all([testnet?.funds.refresh(), mainnet?.funds.refresh()]);
+    this.canWrite = true;
     await this.write();
     const inOrder = async ({ machine }: RunningHalf, ids: readonly string[]) => {
       for (const id of ids) await machine.finish(id);
@@ -125,12 +112,20 @@ export class Autopilot {
   async load(): Promise<void> {
     await this.testnet?.machine.load();
     await this.mainnet?.machine.load();
+    const { db } = this.context.database;
+    const [row] = await db.select().from(settings).where(eq(settings.key, LAUNCH_KEY));
+    this.before = launchSchema.safeParse(row?.value).data ?? null;
     if (this.testnet && this.mainnet) return;
     const { signal } = this.context.life;
-    for (let waited = 0; !(await this.askPeer()) && waited < FIRST_ANSWER_MS; waited += 10_000) {
-      await sleep(10_000, signal);
+    for (let waited = 0; !(await this.askPeer()) && waited < this.firstAnswerMs; waited += ASK_AGAIN_MS) {
+      await sleep(ASK_AGAIN_MS, signal);
       signal.throwIfAborted();
     }
+  }
+
+  /** What is known about the half that runs elsewhere. Until its first answer, that's what it said to an earlier process. */
+  private get other(): Launch | null {
+    return this.peer ?? this.before;
   }
 
   /** Whether the other environment has answered. */
@@ -145,28 +140,35 @@ export class Autopilot {
   }
 
   get launch(): Launch | null {
-    const { testnet, mainnet, peer } = this;
-    return launchOf(this.context.env.APP_COMMIT, { testnet, mainnet, peer });
+    const { testnet, mainnet, other, before } = this;
+    return launchOf(this.context.env.APP_COMMIT, { testnet, mainnet, peer: other, before });
   }
 
   /** What the checks for mainnet can use from this launch itself. */
   seen(): Seen {
     const { testnet, mainnet, peer } = this;
+    const version = this.context.env.APP_COMMIT;
+    // What an older version has done says nothing about this one.
     const noteOf = (id: string) => {
-      const note = testnet?.machine.detailOf(id).note;
-      return testnet?.machine.stateOf(id) === "done" ? (note ?? "Done") : null;
+      const { commit, note } = testnet?.machine.detailOf(id) ?? {};
+      return testnet?.machine.stateOf(id) === "done" && commit === version ? (note ?? "Done") : null;
     };
     const own = mainnet?.machine.detailOf("M1").items as GateItem[] | undefined;
+    // Only what production says now. What it said to an earlier process isn't a check.
     const other = peer && { commit: peer.commit, items: peer.gate.items };
+    const suites = noteOf("T6");
+    // The sources can take days, and they say nothing about whether the contracts work.
+    const sources = testnet?.machine.stateOf("T5") === "done" ? "" : ". The sources aren't confirmed yet";
     return {
-      testnet: noteOf("T5") && noteOf("T6"),
+      testnet: suites && suites + sources,
       watch: noteOf("T7"),
-      production: mainnet ? { commit: this.context.env.APP_COMMIT, items: own ?? [] } : other,
+      production: mainnet ? { commit: version, items: own ?? [] } : other,
     };
   }
 
-  private async runSuite(name: string): Promise<readonly string[]> {
-    const { summary } = await recorded(this.context, "acceptance", () => acceptance(this.context, [name]));
+  private async runSuite(name: string, stage: OpsContext): Promise<readonly string[]> {
+    const args = [name];
+    const { summary } = await recorded(stage, "acceptance", () => acceptance(stage, args), args);
     const cases = summary[name] as readonly { readonly id: string; readonly passed: boolean }[];
     if (cases.length === 0) return ["none of them ran"];
     return cases.filter(({ passed }) => !passed).map(({ id }) => id);
@@ -174,6 +176,7 @@ export class Autopilot {
 
   /** Writes down what the launch page shows. One write at a time, so that the newest state always comes last. */
   private write(): Promise<void> {
+    if (!this.canWrite) return Promise.resolve();
     const { database, log } = this.context;
     this.writing = this.writing.then(async () => {
       try {

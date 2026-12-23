@@ -5,7 +5,7 @@ import { jsonValue } from "@kireal/service-shared/json";
 import type { Launch } from "@kireal/service-shared/launch";
 import { type Log, scrub } from "@kireal/service-shared/log";
 import { type Life, sleep } from "@kireal/service-shared/shutdown";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 /** A step as the launch page shows it. */
 export type StepView = Launch["testnet"]["steps"][number];
@@ -31,8 +31,13 @@ export interface Step {
   readonly id: string;
   /** How often it may fail before it stops and needs an agent. */
   readonly attempts: number;
-  /** Whether its result only counts for the commit that it ran with. A new one starts it from nothing. */
+  /** Whether its result only counts for the commit that it ran with. */
   readonly everyCommit: boolean;
+  /**
+   * The names of details that stay when the step starts from nothing: what is still true then, and what nobody could
+   * find out again. All others are about the attempts before.
+   */
+  readonly keeps?: readonly string[];
   /**
    * Returns when the step is done, and throws if this attempt has failed. The process can end at any point of it, so
    * it always looks at what is already there before it does something.
@@ -51,19 +56,22 @@ const NEW: Row = { state: "pending", attempt: 0, detail: {}, startedAt: null, fi
 
 /** How long a step rests after it has failed. */
 const PAUSE_MS = 60_000;
+/** How often people hear again that a step needs an agent. */
+const REMIND_MS = 24 * 3_600_000;
 
 export interface MachineTools {
   readonly db: Database;
   readonly log: Log;
   readonly life: Pick<Life, "signal">;
   readonly commit: string;
-  /** Told when a step stops and needs an agent, because nobody may be looking at the launch page then. */
+  /** Told while a step needs an agent, because nobody may be looking at the launch page then. */
   readonly alarms: Pick<Alarms, "raise">;
   /** Called after every change. */
   readonly changed: () => Promise<void>;
   /** How long to wait before looking again whether an agent has reset a step, or whether the database is back. */
   readonly pollMs?: number;
   readonly pauseMs?: number;
+  readonly remindMs?: number;
 }
 
 /** Runs the steps of docs/15 section 5. What they reach is kept in the table `launch_steps`, and survives a restart. */
@@ -71,6 +79,9 @@ export class Machine {
   private readonly rows = new Map<string, Row>();
   private readonly pollMs: number;
   private readonly pauseMs: number;
+  private readonly remindMs: number;
+  /** When the webhook refused a message. The next one isn't sent at once. */
+  private refusedAt = 0;
 
   constructor(
     private readonly steps: readonly Step[],
@@ -78,6 +89,7 @@ export class Machine {
   ) {
     this.pollMs = tools.pollMs ?? 10_000;
     this.pauseMs = tools.pauseMs ?? PAUSE_MS;
+    this.remindMs = tools.remindMs ?? REMIND_MS;
   }
 
   /** Reads what earlier processes have reached. */
@@ -95,14 +107,19 @@ export class Machine {
     }
   }
 
-  /** With a new commit, everything starts again that isn't done, or whose result only counts for one commit. */
+  /**
+   * With a new commit, everything starts from nothing that isn't done, or whose result only counts for one commit. A
+   * step that is only waiting for its turn can still know something about an older one.
+   */
   async renew(): Promise<void> {
     const { commit, log } = this.tools;
-    for (const { id, everyCommit } of this.steps) {
+    for (const step of this.steps) {
+      const { id, everyCommit } = step;
       const { state, detail } = this.row(id);
-      if (state === "pending" || detail.commit === commit || (state === "done" && !everyCommit)) continue;
+      const isUntouched = state === "pending" && Object.keys(detail).length === 0;
+      if (isUntouched || detail.commit === commit || (state === "done" && !everyCommit)) continue;
       log.info({ step: id, was: state, before: detail.commit, now: commit }, "a new commit starts this step again");
-      await this.set(id, everyCommit ? NEW : { ...NEW, detail });
+      await this.set(id, fromNothing(step, detail));
     }
   }
 
@@ -130,13 +147,16 @@ export class Machine {
   async finish(id: string): Promise<void> {
     const step = this.steps.find((step) => step.id === id);
     if (!step) throw new Error(`There is no step ${id}`);
-    const { alarms, life, log } = this.tools;
+    const { life, log } = this.tools;
     for (;;) {
       const row = this.row(id);
       if (row.state === "done") return;
+      // Nothing begins any more in a process that is about to end.
+      life.signal.throwIfAborted();
       if (row.state === "needs_agent") {
+        await this.remind(id);
         await this.rest(this.pollMs);
-        await this.look(id);
+        await this.look(step);
         continue;
       }
       await this.set(id, { state: "running", startedAt: row.startedAt ?? new Date() });
@@ -146,8 +166,8 @@ export class Machine {
         await this.set(id, { state: "done", finishedAt: new Date() });
         log.info({ step: id }, "step done");
       } catch (err) {
-        // The next process goes on from here, so this isn't a failure.
-        if (life.signal.aborted) throw err;
+        // The next process goes on from here, so this isn't a failure, whatever the step says.
+        life.signal.throwIfAborted();
         const attempt = row.attempt + 1;
         const isLast = attempt >= step.attempts;
         const note = reasonOf(err);
@@ -157,8 +177,7 @@ export class Machine {
           attempt,
           detail: { ...this.detailOf(id), note },
         });
-        if (isLast) await alarms.raise("AUTOPILOT_STOPPED", { step: id, note });
-        else await this.rest(this.pauseMs);
+        if (!isLast) await this.rest(this.pauseMs);
       }
     }
   }
@@ -204,12 +223,30 @@ export class Machine {
     await changed();
   }
 
+  /** Says that a step needs an agent, and says it again once a day. A restart in between doesn't repeat it. */
+  private async remind(id: string): Promise<void> {
+    const { alarms, db } = this.tools;
+    const row = this.row(id);
+    const { note, toldAt } = row.detail;
+    // A clock that was wrong once can have left a time that is far ahead. That mustn't keep it quiet for longer.
+    if (typeof toldAt === "string" && Math.abs(Date.now() - Date.parse(toldAt)) < this.remindMs) return;
+    if (Math.abs(Date.now() - this.refusedAt) < this.pauseMs) return;
+    if (!(await alarms.raise("AUTOPILOT_STOPPED", { step: id, note }, id))) {
+      this.refusedAt = Date.now();
+      return;
+    }
+    const detail = { ...row.detail, toldAt: new Date().toISOString() };
+    this.rows.set(id, { ...row, detail });
+    // An agent can have reset it in the same moment, and then that counts.
+    const isStuck = and(eq(launchSteps.id, id), eq(launchSteps.state, "needs_agent"));
+    await this.insist(() => db.update(launchSteps).set({ detail }).where(isStuck));
+  }
+
   /** Reads one step again, because the command `launch-reset` runs in another process. */
-  private async look(id: string): Promise<void> {
+  private async look(step: Step): Promise<void> {
     const { db } = this.tools;
-    const [stored] = await this.insist(() => db.select().from(launchSteps).where(eq(launchSteps.id, id)));
-    if (stored?.state !== "pending") return;
-    await this.set(id, { ...NEW, detail: { ...(stored.detail as Detail), note: null } });
+    const [stored] = await this.insist(() => db.select().from(launchSteps).where(eq(launchSteps.id, step.id)));
+    if (stored?.state === "pending") await this.set(step.id, fromNothing(step, stored.detail as Detail));
   }
 
   /** Going on without having written something down could do it twice, so a missing database is waited for. */
@@ -229,6 +266,11 @@ export class Machine {
     await sleep(ms, signal);
     signal.throwIfAborted();
   }
+}
+
+/** A step at its beginning, with what stays of its details. */
+function fromNothing({ keeps = [] }: Step, detail: Detail): Row {
+  return { ...NEW, detail: Object.fromEntries(Object.entries(detail).filter(([name]) => keeps.includes(name))) };
 }
 
 /** The first sentence of an error, without the address of a node, which can hold a key. */

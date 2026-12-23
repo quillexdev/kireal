@@ -4,20 +4,32 @@ import { type Half, launchOf } from "./launch.ts";
 import type { Detail, StepView } from "./steps.ts";
 
 const COMMIT = "a".repeat(40);
-const ADDRESS = `0x${"5".repeat(40)}` as const;
+/** The first example of EIP-55, which says where the capital letters are. */
+const CHECKSUM = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+const ADDRESS = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed";
 type States = Readonly<Record<string, StepView["state"]>>;
 
 /** A half of the launch in which some steps have got this far. */
 function half(
   ids: string,
   states: States,
-  { asked = 30n, balance = 0n, details = {} as Record<string, Detail> } = {},
+  {
+    asked = 30n,
+    balance = 0n,
+    isKnown = true,
+    details = {},
+  }: {
+    readonly asked?: bigint;
+    readonly balance?: bigint | null;
+    readonly isKnown?: boolean;
+    readonly details?: Readonly<Record<string, Detail>>;
+  } = {},
 ): Half {
   const all = ids.split(" ");
   const stateOf = (id: string) => states[id] ?? "pending";
   return {
     address: ADDRESS,
-    funds: { asked, balance },
+    funds: { asked, balance, isKnown },
     machine: {
       views: all.map((id) => ({ id, state: stateOf(id), tx: null, note: null, at: null })),
       stateOf,
@@ -31,8 +43,10 @@ const MAINNET = "M1 M2 M3 M4 M5";
 const testnet = (states: States, rest?: Parameters<typeof half>[2]) => half(TESTNET, states, rest);
 const mainnet = (states: States, rest?: Parameters<typeof half>[2]) => half(MAINNET, states, rest);
 /** What the page gets, after the check that the API's description makes. */
-const launch = (first: Half | null, second: Half | null, peer: Launch | null = null) =>
-  launchSchema.parse(launchOf(COMMIT, { testnet: first, mainnet: second, peer }));
+const launch = (first: Half | null, second: Half | null, peer: Launch | null = null, before: Launch | null = null) =>
+  launchSchema.parse(launchOf(COMMIT, { testnet: first, mainnet: second, peer, before }));
+/** What it gets while the network hasn't said anything yet. */
+const UNKNOWN = { asked: 0n, balance: null, isKnown: false };
 
 describe("the test network on the launch page", () => {
   const stateFor = (states: States, details = {}) => launch(testnet(states, { details }), null).testnet.state;
@@ -41,8 +55,19 @@ describe("the test network on the launch page", () => {
     expect(stateFor({ T1: "waiting" })).toBe("waiting_for_funds");
     expect(stateFor({ ...done("T2 T3"), T1: "waiting", T4: "running" })).toBe("waiting_for_funds");
     expect(launch(testnet({}, { asked: 31n, balance: 7n }), null).testnet).toMatchObject({
-      address: ADDRESS,
+      address: CHECKSUM,
       requiredWei: "31",
+      balanceWei: "7",
+    });
+  });
+  it("names no amount before the network has said one, and keeps the balance that was read last", () => {
+    expect(launch(testnet({}, UNKNOWN), null).testnet.requiredWei).toBeNull();
+    // The balance can arrive before the costs.
+    const half = testnet({}, { ...UNKNOWN, balance: 7n });
+    expect(launch(half, null).testnet).toMatchObject({ requiredWei: null, balanceWei: "7" });
+    const before = launch(half, null);
+    expect(launch(testnet({}, UNKNOWN), null, null, before).testnet).toMatchObject({
+      requiredWei: null,
       balanceWei: "7",
     });
   });
@@ -66,9 +91,21 @@ describe("the checks for mainnet", () => {
     expect(gate.items.some(({ passed }) => passed)).toBe(false);
 
     const items = [{ id: "nodes", label: "Two nodes", passed: true, detail: "a and b" }];
-    const details = { T8: { items, checkedAt: 99 } };
+    const details = { T8: { commit: COMMIT, items, checkedAt: 99 } };
     expect(launch(testnet({ T8: "waiting" }, { details }), null).gate).toEqual({ passed: false, checkedAt: 99, items });
     expect(launch(testnet({ T8: "done" }, { details }), null).gate).toEqual({ passed: true, checkedAt: 99, items });
+  });
+  it("stay with the version that has passed them, because after the launch a newer one doesn't make them again", () => {
+    const old = "b".repeat(40);
+    const recordOf = (state: StepView["state"], detail: Detail) => {
+      const { commit, gate } = launch(testnet({ ...done("T1 T6 T7"), T8: state }, { details: { T8: detail } }), null);
+      return { commit, passed: gate.passed };
+    };
+    expect(recordOf("done", { commit: old })).toEqual({ commit: old, passed: true });
+    expect(recordOf("done", { commit: COMMIT })).toEqual({ commit: COMMIT, passed: true });
+    expect(recordOf("waiting", { commit: COMMIT })).toEqual({ commit: COMMIT, passed: false });
+    // Nobody knows which version this was about, so it mustn't look like the one that runs.
+    expect(recordOf("done", {}).commit).not.toBe(COMMIT);
   });
 });
 
@@ -89,11 +126,18 @@ describe("mainnet on the launch page", () => {
       testnet({}),
       mainnet({ ...done("M1"), M2: "waiting" }, { asked: 30n, balance: 12n }),
     );
-    expect(waiting).toMatchObject({ state: "waiting_for_funds", address: ADDRESS, requiredWei: "18" });
+    expect(waiting).toMatchObject({ state: "waiting_for_funds", address: CHECKSUM, requiredWei: "18" });
     const paid = launch(testnet({}), mainnet({ ...done("M1 M2"), M3: "running" }, { asked: 30n, balance: 40n }));
     expect(paid.mainnet).toMatchObject({ state: "running", requiredWei: "0" });
     expect(launch(testnet({}), mainnet({ ...done("M1 M2 M3"), M4: "needs_agent" })).mainnet.state).toBe("needs_agent");
     expect(launch(testnet({}), mainnet(done(MAINNET))).mainnet.state).toBe("done");
+  });
+  it("never names an amount that nobody knows, because the owner would send that", () => {
+    const states = { ...done("M1"), M2: "waiting" } as const;
+    for (const funds of [UNKNOWN, { ...UNKNOWN, balance: 5n }, { asked: 30n, balance: null }]) {
+      const { mainnet: waiting } = launch(testnet({}), mainnet(states, funds));
+      expect(waiting).toMatchObject({ state: "waiting_for_funds", address: CHECKSUM, requiredWei: null });
+    }
   });
   it("comes from production, as far as staging knows", () => {
     expect(launch(testnet({}), null).mainnet).toEqual({ state: "locked", address: null, requiredWei: null, steps: [] });

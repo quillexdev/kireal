@@ -14,11 +14,10 @@ import type { OpsContext } from "../context.ts";
 import { Api } from "../lib/api.ts";
 import { write } from "../lib/calls.ts";
 import { chainClock } from "../lib/clock.ts";
-import { costOf, topUp } from "../lib/funding.ts";
+import { costOf, giveBack, topUp } from "../lib/funding.ts";
 import { hasCode } from "../lib/infra-state.ts";
 import { lockEventsIn } from "../lib/locks.ts";
 import { checkPayment, endOf, locksBy, type OwnLock } from "../lib/own-locks.ts";
-import { send } from "../lib/send.ts";
 import type { Wallet } from "../lib/wallets.ts";
 import type { Attempt } from "./steps.ts";
 
@@ -27,7 +26,6 @@ export const CANARY_AMOUNT = 10n ** 14n;
 /** Wrapping, approving, locking, releasing twice, anchoring, unwrapping, and sending the rest back. */
 export const CANARY_GAS = 1_200_000n;
 const HOUR = 3_600n;
-const TRANSFER_GAS = 21_000n;
 
 const wethAbi = parseAbi([
   "function deposit() payable",
@@ -137,11 +135,10 @@ export async function runCanary(context: OpsContext, wait: Attempt["wait"]): Pro
     if (!(await isAnchored())) throw new Error("The website says that the report is anchored, but it isn't");
   }
 
-  const wrapped = await wethOf(context, wallet);
-  if (wrapped < CANARY_AMOUNT) throw new Error("The canary didn't get everything back");
-  await write(client, wallet, { address: weth, abi: wethAbi, functionName: "withdraw", args: [wrapped] });
-  await returnRest(context, wallet);
-  return { note: `Lock ${lock.id} paid the right amount in the middle and at the end, and a report was anchored`, tx };
+  if ((await wethOf(context, wallet)) < CANARY_AMOUNT) throw new Error("The canary didn't get everything back");
+  const note = `Lock ${lock.id} paid the right amount in the middle and at the end, and a report was anchored`;
+  const isBack = await returnRest(context);
+  return { note: isBack ? note : `${note}. What is left of the funds is still in the canary's wallet`, tx };
 }
 
 /**
@@ -188,14 +185,22 @@ async function hideLocks({ database: { db } }: OpsContext, ids: readonly bigint[
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
 }
 
-/** Sends what is left to the Treasury, so that the owner finds everything in one place. */
-async function returnRest({ client, wallets, log }: OpsContext, wallet: Wallet): Promise<void> {
-  const [balance, gasPrice] = await Promise.all([
-    client.getBalance({ address: wallet.account.address }),
-    client.getGasPrice(),
-  ]);
-  const value = balance - costOf(4n * TRANSFER_GAS, gasPrice);
-  if (value <= 0n) return;
-  await send(client, wallet, { to: wallets.treasury.account.address, value });
-  log.info({ value: String(value) }, "the canary has sent the rest back to the Treasury");
+/**
+ * Unwraps what the canary has and sends it to the Treasury, so that the owner finds everything in one place. The
+ * contracts have done their work by then, so if this doesn't work, the launch goes on. Returns whether it did.
+ */
+export async function returnRest(context: OpsContext): Promise<boolean> {
+  const { chain, client, life, log } = context;
+  const wallet = canaryWallet(context);
+  try {
+    const amount = await wethOf(context, wallet);
+    const weth = { address: chain.uniswap.weth, abi: wethAbi } as const;
+    if (amount > 0n) await write(client, wallet, { ...weth, functionName: "withdraw", args: [amount] });
+    await giveBack(context, wallet);
+    return true;
+  } catch (err) {
+    life.signal.throwIfAborted();
+    log.warn({ err }, "the canary couldn't send the rest back to the Treasury");
+    return false;
+  }
 }

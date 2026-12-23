@@ -11,8 +11,8 @@ import {
   v3FactoryAbi,
   v3PoolAbi,
 } from "@kireal/chain";
-import { v4Pools } from "@kireal/db";
-import { type Address, Q96 } from "@kireal/engine";
+import { reports, v4Pools } from "@kireal/db";
+import { type Address, MAX_SQRT_PRICE, MIN_SQRT_PRICE, Q96 } from "@kireal/engine";
 import { sleep } from "@kireal/service-shared/shutdown";
 import { inArray, or, sql } from "drizzle-orm";
 import type { OpsContext } from "../context.ts";
@@ -24,6 +24,8 @@ export interface LiveToken {
   readonly token: Address;
   readonly quote: QuoteAsset;
   readonly pool: QuotablePool;
+  /** Whether nobody has ever asked for a report about it here. */
+  readonly isNew: boolean;
 }
 
 /** Pools to look at before choosing. Most pools of a chain are empty. */
@@ -33,29 +35,60 @@ const STRETCHES = 12;
 const STRETCH = 200_000n;
 
 /**
- * Tokens with a pool that has liquidity, in random places of the chain, and from the deepest pool to the shallowest. No
- * token appears twice. Nobody chose them, and nobody should see which ones they are.
+ * Tokens with a pool that has liquidity, in random places of the chain. Those without a report come first, so that a
+ * second run looks at others than the first one. No token appears twice. Nobody chose them, and nobody should see which
+ * ones they are.
  */
 export async function liveTokens(context: OpsContext, count: number): Promise<Readonly<Record<Kind, LiveToken[]>>> {
   const [v3, v4] = await Promise.all([v3Candidates(context), v4Candidates(context)]);
+  const { db } = context.database;
+  const tokens = [...new Set([...v3, ...v4].map(({ token }) => token))];
+  const known = await db.selectDistinct({ token: reports.token }).from(reports).where(inArray(reports.token, tokens));
+  return choose(v3, v4, new Set(known.map(({ token }) => token)), count);
+}
+
+export interface Candidate extends Omit<LiveToken, "isNew"> {
+  /** What the pool would hold of the quote asset if its liquidity were the same at every price. In dollars or so. */
+  readonly depth: bigint;
+}
+
+/** Up to `count` tokens of each kind. `known` ones only fill the places that are left, and they come last. */
+export function choose(
+  v3: readonly Candidate[],
+  v4: readonly Candidate[],
+  known: ReadonlySet<Address>,
+  count: number,
+): Record<Kind, LiveToken[]> {
   const seen = new Set<Address>();
-  const choose = (candidates: readonly Candidate[]) => {
-    const fresh = candidates.filter(({ token }) => !seen.has(token) && seen.add(token));
-    const sorted = fresh.toSorted((a, b) => (a.depth > b.depth ? -1 : 1));
-    if (sorted.length <= count) return sorted;
-    return Array.from({ length: count }, (_, i) => sorted[Math.floor((i * sorted.length) / count)] as Candidate);
+  const pick = (candidates: readonly Candidate[]): LiveToken[] => {
+    const own = candidates.filter(({ token }) => !seen.has(token) && seen.add(token));
+    const fresh = ofEveryDepth(
+      own.filter(({ token }) => !known.has(token)),
+      count,
+    );
+    const others = ofEveryDepth(
+      own.filter(({ token }) => known.has(token)),
+      count - fresh.length,
+    );
+    const as =
+      (isNew: boolean) =>
+      ({ token, quote, pool }: Candidate) => ({ token, quote, pool, isNew });
+    return [...fresh.map(as(true)), ...others.map(as(false))];
   };
   const isHooked = ({ pool }: Candidate) => pool.kind === "v4" && hookChangesSwaps(pool.key.hooks);
   return {
-    v3: choose(v3),
-    v4: choose(v4.filter((candidate) => !isHooked(candidate))),
-    hooked: choose(v4.filter(isHooked)),
+    v3: pick(v3),
+    v4: pick(v4.filter((candidate) => !isHooked(candidate))),
+    hooked: pick(v4.filter(isHooked)),
   };
 }
 
-interface Candidate extends LiveToken {
-  /** What the pool would hold of the quote asset if its liquidity were the same at every price. In dollars or so. */
-  readonly depth: bigint;
+/** At most `count` of them, from the deepest pool to the shallowest, but mixed: some of every depth come first. */
+function ofEveryDepth(candidates: readonly Candidate[], count: number): Candidate[] {
+  const sorted = candidates.toSorted((a, b) => (a.depth > b.depth ? -1 : 1));
+  const size = Math.min(count, sorted.length);
+  const picked = Array.from({ length: size }, (_, i) => sorted[Math.floor((i * sorted.length) / size)] as Candidate);
+  return [0, 2, 1, 3].flatMap((start) => picked.filter((_, i) => i % 4 === start));
 }
 /** A dollar in the smallest unit, roughly. It only has to put pools of both assets into one order. */
 const DOLLAR: Record<QuoteAsset, bigint> = { ETH: 3n * 10n ** 14n, USDG: 10n ** 6n };
@@ -73,7 +106,8 @@ function sidesOf(context: OpsContext, currency0: Address, currency1: Address) {
   return null;
 }
 function depthOf(quote: QuoteAsset, zeroForOne: boolean, price: bigint, liquidity: bigint): bigint {
-  if (price === 0n || liquidity === 0n) return 0n;
+  // Reports leave out pools at the very end of all prices, so those say nothing about a report.
+  if (price <= MIN_SQRT_PRICE || price >= MAX_SQRT_PRICE || liquidity === 0n) return 0n;
   return (zeroForOne ? (liquidity * price) / Q96 : (liquidity * Q96) / price) / DOLLAR[quote];
 }
 
