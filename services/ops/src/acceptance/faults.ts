@@ -47,11 +47,11 @@ export async function faultsSuite(t: Suite, context: OpsContext): Promise<void> 
   const { play, ...stage } = stageOf(context);
   if (env.APP_ENV !== "rehearsal" || !play) throw new Error("Only the rehearsal environment may break");
   const api = new Api(context);
-  const pictures = "/data/faults";
+  const pictures = `${env.DATA_DIR}/faults`;
 
   /** Asks whoever has started this suite to do something, and waits until it's done. */
   const lend = async (hand: Hand): Promise<void> => {
-    const done = `/data/hand-${hand}`;
+    const done = `${env.DATA_DIR}/hand-${hand}`;
     rmSync(done, { force: true });
     log.info({ hand }, "needs a hand");
     await until(`"${hand}" by scripts/ops.mjs`, async () => existsSync(done), 180);

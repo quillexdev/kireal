@@ -1,13 +1,15 @@
 // The private chain of the rehearsal environment: anvil, a restricted public door, and a proxy that misbehaves on
 // request. It uses nothing but Node.js.
-//   8545   anvil itself. Only reachable inside Railway's private network, because it can change anything on the chain.
-//   PORT   the public RPC for browsers, without the methods that control anvil or sign for its accounts
-//   8546   /<channel>: the same RPC with faults that a test sets with PUT /control/<channel> (docs/11 section 2)
+//   ANVIL_PORT (8545)   anvil itself. Only reachable inside Railway's private network, because it can change anything
+//   PORT       (8080)   the public RPC for browsers, without the methods that control anvil or sign for its accounts
+//   FAULT_PORT (8546)   /<channel>: the same RPC with faults that a test sets with PUT /control/<channel> (docs/11
+//                       section 2)
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
-const ANVIL = "http://127.0.0.1:8545";
+const ANVIL_PORT = process.env.ANVIL_PORT ?? "8545";
+const ANVIL = `http://127.0.0.1:${ANVIL_PORT}`;
 const MAX_BODY = 8 * 1024 * 1024;
 
 async function readBody(request) {
@@ -109,7 +111,7 @@ export function faultServer({ upstream = ANVIL } = {}) {
 function run() {
   const args = [
     ["--host", "::"],
-    ["--port", "8545"],
+    ["--port", ANVIL_PORT],
     ["--chain-id", process.env.CHAIN_ID ?? "46630"],
     ["--block-time", "1"],
     // The newest rules that Robinhood Chain and Uniswap v4 both know.
@@ -131,7 +133,7 @@ function run() {
   // anvil writes its state before it ends. This process ends with it.
   for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => anvil.kill("SIGINT"));
   publicServer().listen(Number(process.env.PORT ?? 8080), "::");
-  faultServer().listen(8546, "::");
+  faultServer().listen(Number(process.env.FAULT_PORT ?? 8546), "::");
   console.log(JSON.stringify({ level: "info", service: "chain", msg: "listening" }));
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) run();

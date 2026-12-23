@@ -32,7 +32,7 @@ export function stageOf(context: OpsContext): Stage {
     log,
     signal: life.signal,
     // To bring them here: node scripts/ops.mjs <environment> --get pictures <folder>
-    pictures: "/data/pictures",
+    pictures: `${env.DATA_DIR}/pictures`,
     secrets: secretsOf(process.env),
     play: env.APP_ENV === "production" || wallets.tests.length === 0 ? null : playground(context),
   };

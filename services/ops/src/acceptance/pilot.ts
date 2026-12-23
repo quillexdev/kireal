@@ -1,11 +1,15 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 /** The usual port belongs to the process that this container runs all the time. */
-const PORT = 8_099;
+const PORT = Number(process.env.PORT ?? 8_080) + 19;
+/** Everything that a pilot starts inherits this variable, also a browser with a group of its own. */
+const MARK = "KIREAL_PILOT";
 
 /** The autopilot in a process of its own, started with the same command as in its container. */
 export class Pilot {
+  private readonly mark = randomUUID();
   private child: ChildProcess | null = null;
   private exited: Promise<string> = Promise.resolve("nothing");
 
@@ -17,7 +21,7 @@ export class Pilot {
     const [, main] = process.argv;
     if (!main) throw new Error("This process doesn't know its own file");
     const child = spawn(process.execPath, [...process.execArgv, main, "autopilot"], {
-      env: { ...process.env, PORT: String(PORT) },
+      env: { ...process.env, PORT: String(PORT), [MARK]: this.mark },
       stdio: ["ignore", "inherit", "inherit"],
       // It leads a group with everything that it starts, so that all of it can end at once, as in a container.
       detached: true,
@@ -37,7 +41,7 @@ export class Pilot {
     if (signal === "SIGTERM") process.kill(pid, signal);
     else process.kill(-pid, signal);
     const ending = await this.exited;
-    if (signal === "SIGKILL") killBrowsers();
+    if (signal === "SIGKILL") killBrowsers(this.mark);
     return ending;
   }
 
@@ -48,12 +52,12 @@ export class Pilot {
 }
 
 /** Playwright gives every browser a group of its own, which would go on without the process that has started it. */
-function killBrowsers(): void {
+function killBrowsers(mark: string): void {
+  const read = (pid: string, file: string) => readFileSync(`/proc/${pid}/${file}`, "utf8");
   for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
-      if (readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("chrome-headless-shell")) {
-        process.kill(Number(pid), "SIGKILL");
-      }
+      const isBrowser = read(pid, "cmdline").includes("chrome-headless-shell");
+      if (isBrowser && read(pid, "environ").includes(`${MARK}=${mark}`)) process.kill(Number(pid), "SIGKILL");
     } catch {
       // It has ended in the meantime.
     }

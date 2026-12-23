@@ -137,7 +137,7 @@ export async function launchSuite(
 
   /** Opens a page as somebody who has never heard of Kireal. */
   const visit = async <T>(name: string, run: (site: Site, page: Page) => Promise<T>): Promise<T> => {
-    const site = await Site.open({ ...stageOf(context), pictures: "/data/launch" });
+    const site = await Site.open({ ...stageOf(context), pictures: `${env.DATA_DIR}/launch` });
     try {
       return await site.visit({ name }, (page) => run(site, page));
     } finally {

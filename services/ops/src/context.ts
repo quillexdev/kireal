@@ -29,7 +29,9 @@ export const opsVars = {
   /** Signs the cookie with which Kireal's own tests see what is still closed. The website has the same one. */
   PREVIEW_SECRET: z.string().min(32).optional(),
   ALERT_WEBHOOK_URL: variable.url.optional(),
-  /** On the volume of this service. The database is on another one. */
+  /** The volume of this service, for pictures and other files that scripts/ops.mjs can bring from there. */
+  DATA_DIR: z.string().default("/data"),
+  /** On the same volume. The database is on another one. */
   BACKUP_DIR: z.string().default("/data/backups"),
 };
 type OpsEnv = Context<typeof opsVars>["env"];

@@ -54,6 +54,7 @@ export function testContext(database: TestDatabase, env: Partial<OpsContext["env
       DATABASE_URL: url.href,
       DATABASE_VOLUME_BYTES: 5_000_000_000,
       INTERNAL_HMAC_SECRET: "s".repeat(32),
+      DATA_DIR: folder,
       BACKUP_DIR: folder,
       ...env,
     },
