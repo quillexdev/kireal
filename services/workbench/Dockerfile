@@ -1,5 +1,5 @@
 # A remote terminal for fast checks. It holds no secrets. See docs/11 section 3.
-FROM node:24-bookworm
+FROM node:24.24.0-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo \
