@@ -57,7 +57,6 @@ contract LocksHandler is Test {
 
     mapping(address token => uint256) public deposited;
     mapping(address token => uint256) public paidOut;
-    mapping(address token => mapping(address account => uint256)) public received;
     mapping(uint256 lockId => uint256) public highestVested;
     mapping(string => uint256) public calls;
 
@@ -156,25 +155,51 @@ contract LocksHandler is Test {
         for (uint256 i; i < ids.length; ++i) {
             ids[i] = bound(uint256(keccak256(abi.encode(idSeed, i))), 1, locks.lockCount());
         }
-        uint256[] memory before = new uint256[](ids.length);
-        for (uint256 i; i < ids.length; ++i) {
-            before[i] = locks.getLock(ids[i]).released;
-        }
+        uint256[][] memory expected = _balances();
+        uint256 paying = _addWhatIsDue(ids, expected);
         try locks.releaseMany(ids) returns (uint256 released) {
+            assertEq(released, paying);
             assertGt(released, 0);
-            for (uint256 i; i < ids.length; ++i) {
-                bool repeated;
-                for (uint256 j; j < i; ++j) {
-                    if (ids[j] == ids[i]) repeated = true;
-                }
-                if (repeated) continue;
-                KirealLocks.Lock memory l = locks.getLock(ids[i]);
-                paidOut[l.token] += l.released - before[i];
-                received[l.token][l.beneficiary] += l.released - before[i];
-            }
             ++calls["releaseMany"];
         } catch (bytes memory reason) {
+            assertEq(paying, 0);
             assertEq(bytes4(reason), KirealLocks.NothingToRelease.selector);
+            ++calls["releaseMany refused"];
+        }
+        uint256[][] memory held = _balances();
+        for (uint256 t; t < held.length; ++t) {
+            assertEq(held[t], expected[t], "I6: somebody got something else");
+        }
+    }
+
+    /// @dev What every actor holds of every token.
+    function _balances() private view returns (uint256[][] memory held) {
+        held = new uint256[][](tokens.length);
+        for (uint256 t; t < held.length; ++t) {
+            held[t] = new uint256[](actors.length);
+            for (uint256 a; a < actors.length; ++a) {
+                held[t][a] = tokens[t].balanceOf(actors[a]);
+            }
+        }
+    }
+
+    /// @dev Adds what each lock owes its beneficiary now, once for a lock that is named twice, and counts those locks.
+    function _addWhatIsDue(uint256[] memory ids, uint256[][] memory held) private returns (uint256 paying) {
+        for (uint256 i; i < ids.length; ++i) {
+            bool repeated;
+            for (uint256 j; j < i; ++j) {
+                if (ids[j] == ids[i]) repeated = true;
+            }
+            uint256 due = locks.releasable(ids[i]);
+            if (repeated || due == 0) continue;
+            ++paying;
+            KirealLocks.Lock memory l = locks.getLock(ids[i]);
+            paidOut[l.token] += due;
+            for (uint256 t; t < tokens.length; ++t) {
+                for (uint256 a; a < actors.length; ++a) {
+                    if (address(tokens[t]) == l.token && actors[a] == l.beneficiary) held[t][a] += due;
+                }
+            }
         }
     }
 
@@ -215,7 +240,6 @@ contract LocksHandler is Test {
     function _paid(KirealLocks.Lock memory l, uint256 held, uint256 amount) private {
         assertEq(IToken(l.token).balanceOf(l.beneficiary), held + amount, "I6: the beneficiary got something else");
         paidOut[l.token] += amount;
-        received[l.token][l.beneficiary] += amount;
     }
 }
 

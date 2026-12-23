@@ -10,7 +10,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "typecheck": "node scripts/parallel.mjs --recursive typecheck",
+    "typecheck": "tsc --noEmit && node scripts/parallel.mjs --recursive typecheck",
     "lint": "biome ci .",
     "format": "biome check --write .",
     "test": "vitest run",

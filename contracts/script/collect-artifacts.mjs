@@ -1,13 +1,15 @@
 // Copies what Foundry needs from the npm packages, after checking their versions:
+//   node contracts/script/collect-artifacts.mjs [folder]     into this package, or into another folder
 //   deps/             the MIT-licensed Solidity that Kireal's contracts import
 //   test/artifacts/   Uniswap's own compiled contracts, for tests and test networks only
 // Uniswap's PoolManager and v3 are never compiled here, because their compiler versions are fixed.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const place = resolve(process.argv[2] ?? root);
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const versions = { ...manifest.dependencies, ...manifest.devDependencies };
 const require = createRequire(join(root, "package.json"));
@@ -24,7 +26,7 @@ function find(name) {
   throw new Error(`${name} isn't installed`);
 }
 
-const deps = join(root, "deps");
+const deps = join(place, "deps");
 rmSync(deps, { recursive: true, force: true });
 cpSync(find("@openzeppelin/contracts"), join(deps, "@openzeppelin/contracts"), {
   recursive: true,
@@ -60,7 +62,7 @@ const artifacts = [
   ["@uniswap/v4-periphery", "foundry-out/StateView.sol/StateView.json"],
   ["@uniswap/v4-periphery", "foundry-out/V4Quoter.sol/V4Quoter.json"],
 ];
-const target = join(root, "test/artifacts");
+const target = join(place, "test/artifacts");
 rmSync(target, { recursive: true, force: true });
 mkdirSync(target, { recursive: true });
 for (const [name, file] of artifacts) {

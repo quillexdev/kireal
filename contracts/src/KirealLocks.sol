@@ -10,9 +10,20 @@ import {VestingMath} from "./VestingMath.sol";
 /// @notice Holds tokens and releases them on a schedule that nobody can change, including whoever made the lock.
 ///         There is no owner, no fee and no emergency withdrawal.
 ///
-///         Tokens that charge a fee on transfer are refused. Tokens that change balances by themselves aren't
-///         supported: if this contract's balance shrinks, the last releases of that token can fail. A token that can
-///         freeze addresses can also stop releases. Other tokens' locks are never affected.
+///         For ERC-20 tokens only. An NFT with the ID 1 would be taken as an amount of 1, and it could never leave,
+///         because ERC-721 doesn't have the function that releases need.
+///
+///         A token is refused unless exactly the full amount arrives when the lock is made. A fee on top of the amount,
+///         or one that starts later, isn't noticed. With a fee on top, every release takes more out of this contract
+///         than the lock says, so the last releases of that token can fail. With a fee that starts later, the
+///         beneficiary gets less than the lock says.
+///
+///         A release always pays everything that has vested and can't be split. A token that limits how much may move
+///         at once, or how much an address may hold, can keep it from paying, and waiting only makes the amount larger.
+///
+///         Tokens that change balances by themselves aren't supported: if this contract's balance shrinks, the last
+///         releases of that token can fail. A token that can freeze addresses can also stop releases. Other tokens'
+///         locks are never affected.
 contract KirealLocks is ReentrancyGuard {
     using SafeERC20 for IERC20;
 

@@ -23,6 +23,16 @@ const mutations = [
     "safeTransfer(l.beneficiary, amount)",
     "safeTransfer(msg.sender, amount)",
   ],
+  [
+    "releaseMany pays whoever made the lock",
+    LOCKS,
+    "if (_release(lockIds[i]) != 0) ++releasedCount;",
+    `Lock storage l = _existing(lockIds[i]);
+            address right = l.beneficiary;
+            l.beneficiary = l.creator;
+            if (_release(lockIds[i]) != 0) ++releasedCount;
+            l.beneficiary = right;`,
+  ],
   ["Anyone can move a lock to another address", LOCKS, "if (msg.sender != l.beneficiary) revert NotBeneficiary();", ""],
   ["A fixed lock can change hands", LOCKS, "if (!l.transferable) revert NotTransferable();", ""],
   ["Anyone can accept a lock", LOCKS, "if (msg.sender != pendingBeneficiary[lockId]) revert NotBeneficiary();", ""],
@@ -82,6 +92,13 @@ const mutations = [
     "fee = FullMath.mulDiv(ethIn, feeBps, BPS);",
   ],
   ["A curve buys back more than it sold", MATH, "if (newY > k / x0) revert ExceedsCirculating();", ""],
+  ["Selling too much gives another reason", MATH, "revert ExceedsCirculating();", "revert InvalidInput();"],
+  [
+    "A step that is refused gives another reason",
+    MATH,
+    "feePips >= PIPS) revert InvalidInput();",
+    "feePips >= PIPS) revert ExceedsCirculating();",
+  ],
   ["Reserves round in the trader's favor", MATH, "(a - 1) / b + 1", "a / b"],
   ["A step without input fails", MATH, "if (amountRemaining == 0) {", "if (amountRemaining == type(uint256).max) {"],
   ["A later anchor replaces the first", REPORTS, "if (first) firstAnchor", "firstAnchor"],

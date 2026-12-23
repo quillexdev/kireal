@@ -15,7 +15,8 @@ const limits = {
   // Containers report the host's cores, so the workbench passes its own limit.
   maxWorkers: Number(process.env.PARALLEL_LIMIT) || undefined,
 };
-const where = (ending: string) => ["packages", "services", "apps/web"].map((folder) => `${folder}/**/*${ending}`);
+const folders = ["packages", "services", "apps/web", "scripts", "contracts/script", "engine/rust"];
+const where = (ending: string) => folders.map((folder) => `${folder}/**/*${ending}`);
 
 export default defineConfig({
   test: {

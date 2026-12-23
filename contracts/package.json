@@ -8,6 +8,7 @@
     "artifacts": "node script/collect-artifacts.mjs",
     "cases": "node script/parity-cases.mjs",
     "check-build": "node script/check-build.mjs",
+    "check-coverage": "node script/check-coverage.mjs",
     "mutate": "node script/mutate.mjs"
   },
   "dependencies": {

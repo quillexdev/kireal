@@ -8,7 +8,16 @@ import {stdError, Test, Vm} from "forge-std/Test.sol";
 import {KirealLocks} from "../src/KirealLocks.sol";
 import {KirealMath} from "../src/KirealMath.sol";
 import {FeeToken, NoReturnToken, PlainToken} from "./infra/TestTokens.sol";
-import {CallbackToken, FalseToken, ITokenHooks, SeizableToken} from "./mocks/HostileTokens.sol";
+import {
+    CallbackToken,
+    FalseToken,
+    ITokenHooks,
+    LateFeeToken,
+    LimitedToken,
+    SeizableToken,
+    SurchargeToken,
+    TestNft
+} from "./mocks/HostileTokens.sol";
 
 abstract contract LocksBase is Test {
     uint64 internal constant NOW = 1_800_000_000;
@@ -443,6 +452,90 @@ contract KirealLocksReleaseTest is LocksBase {
         vm.warp(uint256(s.start) + s.duration);
         if (paid < s.amount) locks.release(1);
         assertEq(token.balanceOf(bob), s.amount);
+    }
+}
+
+/// @dev What the comment of KirealLocks says about tokens that it can't handle. Nobody can correct it once the contract
+///      is deployed.
+contract KirealLocksStrangeTokenTest is LocksBase {
+    /// @dev Two of the usual locks for bob, 1,000 tokens each.
+    function _lockTwice(PlainToken strange) private {
+        strange.mint(alice, 1e24);
+        vm.startPrank(alice);
+        strange.approve(address(locks), type(uint256).max);
+        locks.create(address(strange), _one(_schedule()));
+        locks.create(address(strange), _one(_schedule()));
+        vm.stopPrank();
+    }
+
+    function test_aLimitPerTransferStopsReleasesForGood() public {
+        LimitedToken limited = new LimitedToken();
+        _lockTwice(limited);
+        limited.setLimit(100e18);
+        vm.warp(NOW + 100 hours);
+        assertEq(locks.release(1), 100e18);
+        // The second lock waited one hour longer. From now on, its amount is above the limit and only grows.
+        vm.warp(NOW + 101 hours);
+        vm.expectRevert(LimitedToken.AboveLimit.selector);
+        locks.release(2);
+        vm.warp(NOW + 1000 hours);
+        vm.expectRevert(LimitedToken.AboveLimit.selector);
+        locks.release(2);
+        assertEq(locks.releasable(2), 1000e18);
+        assertEq(limited.balanceOf(bob), 100e18);
+    }
+
+    function test_aFeeOnTopIsNotNoticedAndTheLastReleaseFails() public {
+        SurchargeToken surcharge = new SurchargeToken();
+        _lockTwice(surcharge);
+        assertEq(surcharge.balanceOf(address(locks)), 2000e18);
+        vm.warp(NOW + 1000 hours);
+        assertEq(locks.release(1), 1000e18);
+        assertEq(surcharge.balanceOf(bob), 1000e18);
+        // The fee came out of the second lock's tokens.
+        assertEq(surcharge.balanceOf(address(locks)), 990e18);
+        assertEq(locks.lockedOf(address(surcharge)), 1000e18);
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, address(locks), 990e18, 1000e18)
+        );
+        locks.release(2);
+    }
+
+    function test_aFeeThatStartsLaterIsPaidByTheBeneficiary() public {
+        LateFeeToken late = new LateFeeToken();
+        _lockTwice(late);
+        late.startCharging();
+        vm.warp(NOW + 1000 hours);
+        vm.expectEmit(address(locks));
+        emit KirealLocks.LockReleased(1, bob, 1000e18);
+        assertEq(locks.release(1), 1000e18);
+        assertEq(late.balanceOf(bob), 990e18);
+        // The other lock still gets everything that the contract owes it.
+        assertEq(late.balanceOf(address(locks)), locks.lockedOf(address(late)));
+    }
+
+    function test_anNftWithTheIdOneNeverLeaves() public {
+        TestNft nft = new TestNft();
+        nft.mint(alice, 1);
+        nft.mint(alice, 2);
+        KirealLocks.Schedule memory s = _schedule();
+        vm.startPrank(alice);
+        nft.setApprovalForAll(address(locks), true);
+        s.amount = 2;
+        vm.expectRevert(KirealLocks.UnsupportedToken.selector);
+        locks.create(address(nft), _one(s));
+        s.amount = 1;
+        locks.create(address(nft), _one(s));
+        vm.stopPrank();
+        assertEq(nft.ownerOf(1), address(locks));
+        assertEq(nft.ownerOf(2), alice);
+
+        vm.warp(NOW + 5000 hours);
+        assertEq(locks.releasable(1), 1);
+        // The NFT has no such function, so it gives no reason.
+        vm.expectRevert(bytes(""));
+        locks.release(1);
+        assertEq(nft.ownerOf(1), address(locks));
     }
 }
 

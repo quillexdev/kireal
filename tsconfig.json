@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["node"], "allowJs": true },
+  "include": [
+    "vitest.config.ts",
+    "contracts/script",
+    "engine/rust/*.ts",
+    "scripts",
+    "services/chain",
+    "services/ops/scripts",
+    "services/rattle-forge",
+    "services/workbench"
+  ]
+}
