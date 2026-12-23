@@ -5,9 +5,9 @@
 - Basis: `${PUBLIC_API_URL}/v1`. JSON UTF-8. Hono + Zod, skema OpenAPI 3.1 dihasilkan dari Zod dan disajikan di `/v1/openapi.json`.
 - Jumlah: string desimal dalam satuan terkecil. Waktu: detik Unix. Alamat: huruf kecil.
 - CORS: semua `GET` terbuka. `POST` hanya dari `WEB_ORIGIN` dan klien tanpa `Origin` (CLI).
-- Batas laju per IP: 120/menit untuk `GET`, 6/menit untuk membuat laporan. Respons 429 menyertakan `Retry-After`.
+- Batas laju per IP: 120/menit untuk `GET`, 6/menit untuk membuat laporan. Respons 429 menyertakan `Retry-After`. **Berubah:** 6/menit hanya menghitung permintaan yang butuh pekerjaan baru, dan setiap pengunjung boleh mencari 20 alamat baru per menit (D-56).
 - Paginasi: `?limit=` (bawaan 25, maks 100) dan `?cursor=`. Respons: `{ "items": [...], "nextCursor": "…" | null }`.
-- Laporan, snapshot, dan hasil: `Cache-Control: public, max-age=31536000, immutable`. Daftar: 10 detik.
+- Laporan, snapshot, dan hasil: `Cache-Control: public, max-age=31536000, immutable`. Daftar: 10 detik. **Berubah:** hanya kedua berkas sebuah laporan yang tidak pernah berubah. JSON laporan disimpan 10 detik, karena memuat catatan anchor (D-55).
 
 ```json
 { "error": { "code": "REPORT_NOT_FOUND", "message": "This report doesn't exist.", "requestId": "…" } }

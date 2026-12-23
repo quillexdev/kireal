@@ -10,7 +10,7 @@
 | Explorer | `https://robinhoodchain.blockscout.com` | `https://explorer.testnet.chain.robinhood.com` |
 | API verifikasi | `https://robinhoodchain.blockscout.com/api/` | `https://explorer.testnet.chain.robinhood.com/api/` |
 | Faucet | n/a | `https://faucet.testnet.chain.robinhood.com` |
-| Definisi viem | `robinhood` | `robinhoodTestnet` |
+| Definisi viem (**Berubah:** tidak dipakai, D-91) | `robinhood` | `robinhoodTestnet` |
 | Multicall3 | `0xcA11bde05977b3631167028862bE2a173976CA11` | Sama |
 | WETH | `0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73` | `0x7943e237c7F95DA44E0301572D358911207852Fa` |
 | USDG (6 desimal) | `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168` | Tidak ditemukan alamat resmi |
@@ -26,6 +26,8 @@
 | `PoolManager` (v4), mulai blok 9070 | `0x8366a39cc670b4001a1121b8f6a443a643e40951` |
 | `StateView` | `0xf3334192d15450cdd385c8b70e03f9a6bd9e673b` |
 | `V4Quoter` | `0x8dc178efb8111bb0973dd9d722ebeff267c98f94` |
+| `UniswapInterfaceMulticall`, untuk bertanya ke quoter dengan batas gas per pertanyaan | `0x282a3c4d320cc7f0d5eaf56b8029e4b88338f0a3` |
+| `UniswapV2Factory`, hanya untuk menyebut bahwa ada pasangan v2 (D-57) | `0x8bceaa40b9acdfaedf85adf4ff01f5ad6517937f` |
 
 **Testnet:** alamat resmi tidak ditemukan saat spesifikasi ditulis. Pada S1, cari di repo dan halaman deployment Uniswap. Bila memang tidak ada, autopilot memasang salinan untuk pengujian (§3).
 
@@ -49,8 +51,10 @@ Hanya untuk `rehearsal`, dan untuk `staging` bila Uniswap resmi tidak ada di san
 | 7 | `PoolSwapTest` |
 | 8 | `V3Helper` buatan sendiri |
 | 9–12 | Token uji: 18 desimal, 6 desimal, berbiaya transfer, tanpa nilai kembali |
+| 13 | `Create2Deployer` buatan sendiri, yang memasang hook uji |
+| 14 | `UniswapInterfaceMulticall` |
 
-- Hook uji yang mengambil fee harus punya alamat dengan bit izin yang benar. Cari *salt*-nya, lalu pasang lewat kontrak `CREATE2` buatan sendiri setelah nonce 12. Hook uji lain: yang hanya menghitung, yang hanya tahu likuiditas baru, yang menolak semua penjualan, dan yang berbohong kepada quoter (D-40). `infra-deploy` memasang apa pun yang belum ada, jadi boleh dijalankan lagi.
+- Hook uji yang mengambil fee harus punya alamat dengan bit izin yang benar. Cari *salt*-nya, lalu pasang lewat `Create2Deployer`. Hook uji lain: yang hanya menghitung, yang hanya tahu likuiditas baru, yang menolak semua penjualan, dan yang berbohong kepada quoter (D-40). `infra-deploy` memasang apa pun yang belum ada, jadi boleh dijalankan lagi.
 - TestInfra terpisah dari Treasury supaya nonce Treasury tetap bersih.
 - `PoolManager` berlisensi BUSL-1.1, yang mengizinkan pemakaian non-produksi, dan jaringan uji termasuk di dalamnya. Lisensinya menjadi MIT paling lambat 15 Juni 2027.
 - Langkah yang sama dipakai di `rehearsal` dan testnet, jadi sudah teruji sebelum testnet.
@@ -105,6 +109,8 @@ Pemilik mengirim ke **satu alamat Treasury** per lingkungan. Kireal tidak punya 
 testnet = 3 × (deploy 3 kontrak + infrastruktur uji bila perlu + acceptance penuh)
 mainnet = 3 × (deploy 3 kontrak + canary) + nilai yang dikunci canary
 ```
+
+**Berubah:** biaya data hanya dihitung untuk yang dideploy. Gas untuk suite dan canary adalah angka tetap yang diukur di `rehearsal` dan diukur ulang setiap kali kasusnya bertambah. Faktor 3 menutup selisihnya.
 
 Angkanya diperbarui tiap jam sampai saldo masuk, dibulatkan ke atas, dan ditampilkan di `/launch`. Autopilot memeriksa saldo tiap 60 detik. Agent tidak memakai faucet.
 

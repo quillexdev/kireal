@@ -13,14 +13,14 @@ Hindari: hijau dan merah gaya bursa, gradien, koin 3D, angka berpendar, meteran 
 | Token | Terang | Gelap | Pemakaian |
 |---|---|---|---|
 | `bg` | `#F1F3F6` | `#0E1117` | Latar |
-| `surface` | `#FFFFFF` | `#171B24` | Panel, tabel, modal |
+| `surface` | `#FFFFFF` | `#171B24` | Panel, modal. **Berubah:** tabel berdiri di atas `bg` (D-93) |
 | `ink` | `#171A21` | `#E8EBF1` | Teks, garis face value |
 | `muted` | `#545C6B` | `#A0A9BA` | Teks sekunder |
 | `line` | `#D9DEE6` | `#272D39` | Garis hias |
 | `line-strong` | `#7D8696` | `#646D7E` | Batas input dan kontrol |
 | `streak` | `#8E1B52` | `#F48FBB` | Exit value, aksi utama, tautan |
 | `on-streak` | `#FFFFFF` | `#0E1117` | Teks di atas `streak` |
-| `ok` | `#0F6E56` | `#63D0AE` | Hanya "Match" dan "Confirmed" |
+| `ok` | `#0F6E56` | `#63D0AE` | Pemeriksaan yang lolos dan langkah yang selesai. **Berubah:** bukan hanya "Match" dan "Confirmed" (D-93) |
 | `warn` | `#7F4F00` | `#F0BE6A` | Chain check sebagian, peringatan |
 | `danger` | `#B0271B` | `#FF9C8F` | Tidak cocok, galat |
 
@@ -35,19 +35,21 @@ Tema mengikuti sistem, dengan pilihan di kaki halaman.
 | Judul dan UI | **Instrument Sans** 400/500/600 | Lewat `next/font`, di-host sendiri. **Berubah:** di dalam CSS (D-79) |
 | Alamat, hash, isi berkas | **JetBrains Mono** 400/500 | Tidak dipakai untuk label biasa |
 
-Skala: 13 / 15 / 17 / 22 / 30 / 42 / 64 px. Isi 17 px dengan tinggi baris 1,55. Kalimat jawaban 30–42 px, 500, tinggi baris 1,2. Angka memakai `tabular-nums` (dalam kalimat Docs dan halaman teks: lebar alami, D-83). Lebar baca maksimal 66 karakter. Label memakai *sentence case*. **Berubah:** di layar sentuh, huruf dalam kolom isian 16 px (D-81).
+Skala: 13 / 15 / 17 / 22 / 30 / 42 / 64 px. Isi 17 px dengan tinggi baris 1,55. Kalimat jawaban 30–42 px, 500, tinggi baris 1,2. Angka memakai `tabular-nums` (dalam kalimat Docs dan halaman teks: lebar alami, D-83). Lebar baca maksimal 66 karakter. Label memakai *sentence case*. **Berubah:** di layar sentuh, huruf dalam kolom isian 16 px (D-81), kecuali di tabel jadwal mulai lebar 1.280 px. Huruf mono di dalam sebuah baris sedikit lebih kecil daripada teks di sekitarnya, karena tampak lebih besar (D-93).
 
 ## 4. Ruang dan bentuk
 
-- Kelipatan 4: 4, 8, 12, 16, 24, 32, 48, 72, 120.
+- Kelipatan 4: 4, 8, 12, 16, 24, 32, 48, 72, 120. **Berubah:** ditambah 20, 28, 40, dan 56, serta langkah kecil (2, 6, 10, dan 14) di dalam sebuah komponen (D-93).
 - Lebar isi 1.120 px, halaman baca 720 px.
 - Sudut 2 px untuk kontrol, 0 untuk panel dan grafik. Bentuk tegas seperti lembar uji.
-- Pemisah utama adalah garis dan jarak. Bayangan hanya untuk modal dan menu.
+- Pemisah utama adalah garis dan jarak. Bayangan hanya untuk modal, menu, dan toast, karena ketiganya melayang di atas halaman.
 - Halaman tidak dibangun dari deretan kartu.
 
 ## 5. Komponen
 
 `Button` (primary, secondary, quiet; sedang memuat; nonaktif dengan alasan), `TokenSearch`, `AddressChip`, `Amount` (maks 6 angka penting, nilai penuh di tooltip, `<0.000001 ETH` untuk nilai sangat kecil), `Ratio`, `Answer`, `FaceAndContent`, `ExitCurve`, `SizeSlider`, `PoolTable`, `CheckTag`, `ScheduleChart`, `ScheduleTable`, `DataTable` (menjadi daftar di < 640 px), `Field`, `Dialog`, `Toast`, `HashCompare`, `StepProgress`, `EmptyState`, `ErrorState`, `Skeleton`, `CodeBlock`, `WalletModal`.
+
+**Berubah:** empat di antaranya punya nama lain di kode: `Ratio` adalah `formatRatio` di mesin, `PoolTable` adalah `Pools`, `Toast` adalah `toast()` dan `Toasts`, dan `WalletModal` terbagi menjadi `wallet/connect.tsx` dan `wallet/wallets.tsx`.
 
 `Ratio`: satu angka desimal di atas 10%, dua angka di bawahnya, `<0.01%` untuk yang lebih kecil. Tidak pernah dibulatkan menjadi `0%`. Tepat seluruhnya ditulis `100%` (D-76).
 

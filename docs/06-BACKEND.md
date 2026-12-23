@@ -7,7 +7,7 @@
 - Log JSON lewat `pino` dengan `service`, `env`, `requestId`, `token`, `reportHash`. Header otorisasi dan URL RPC berisi API key disensor.
 - `SIGTERM`: berhenti mengambil pekerjaan, selesaikan yang berjalan (maks 25 detik), tutup koneksi.
 - `indexer` memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu.
-- **`awaiting_contracts`:** bila alamat kontrak Kireal belum punya kode, service tetap `ready`. Laporan berjalan normal, hanya fitur Locks dan Anchor yang menunggu. Diperiksa ulang setiap 60 detik.
+- **`awaiting_contracts`** (di kode: `contractsReady: false`, dan aliran `waiting` di log `indexer`): bila alamat kontrak Kireal belum punya kode, service tetap `ready`. Laporan berjalan normal, hanya fitur Locks dan Anchor yang menunggu. Diperiksa ulang setiap 60 detik. **Berubah:** `api` dan `reporter` memeriksanya setiap 15 detik, supaya halaman yang terbuka lebih cepat tahu.
 - Migrasi hanya dijalankan `api` lewat *pre-deploy command*. Service lain menunggu versi skema yang diharapkan sampai 5 menit, lalu berhenti dengan pesan jelas.
 
 ## 2. Skema (Postgres)
@@ -85,7 +85,7 @@ create table contract_artifacts (
   primary key (name, commit)
 );
 create table settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now());
--- keys: site_open, locks_open, hidden_locks
+-- keys: site_open, locks_open, new_locks_paused, notice, hidden_locks
 create table launch_steps (
   id text primary key, state text not null, attempt integer not null default 0,
   detail jsonb not null default '{}', started_at timestamptz, finished_at timestamptz
@@ -102,7 +102,7 @@ create table heartbeats (
 
 Baris `reports` tidak pernah diubah atau dihapus. Migrasi yang mengubah format memakai versi berkas baru (`kireal-result,2`), dan versi lama tetap bisa dihitung ulang.
 
-**Berubah:** kolom dan tabel tambahan ada di D-32, D-44, dan D-52. Skema yang berlaku ada di `packages/db/migrations`.
+**Berubah:** kolom dan tabel tambahan ada di D-32, D-44, D-52, dan D-89. Skema yang berlaku ada di `packages/db/migrations`.
 
 ## 3. Indexer
 
@@ -142,7 +142,7 @@ stateDiagram-v2
 **Langkah**
 
 1. Validasi token: ada kode, `decimals()` ≤ 36, `totalSupply()` > 0. Simbol dan nama dibersihkan dari karakter kontrol dan pengubah arah, dipotong 32 karakter.
-2. Pilih blok `B` = blok terbaru RPC A. Tunggu sampai RPC B melihat blok itu (maks 5 detik), lalu cocokkan **hash blok** dari keduanya. Berbeda berarti salah satu di cabang lain: ulangi dengan blok baru.
+2. Pilih blok `B` = blok terbaru RPC A. Tunggu sampai RPC B melihat blok itu (maks 5 detik), lalu cocokkan **hash blok** dari keduanya. Berbeda berarti salah satu di cabang lain: ulangi dengan blok baru. **Berubah:** RPC A sudah dibaca selama RPC B ditunggu (D-90).
 3. Baca semua data `04` §2 di blok `B`, digabung lewat Multicall3 (maks 500 panggilan per permintaan).
 4. Untuk pool ber-hook, panggil `V4Quoter.quoteExactInputSingle` di blok `B` untuk delapan ukuran.
    **Berubah:** setiap kuotasi harus terbukti terbayar oleh penjualan percobaan (D-40, D-42).
@@ -174,7 +174,7 @@ stateDiagram-v2
 
 **Berubah:** setiap backup juga dicoba dipulihkan setiap hari (`restore-test`), dan arti kegagalan `lock-audit` ada di D-67.
 
-Tidak ada job yang membuat laporan sendiri. Riwayat hanya berisi laporan yang benar-benar diminta orang.
+Tidak ada job yang membuat laporan sendiri. Riwayat hanya berisi laporan yang benar-benar diminta orang. **Berubah:** suite `reports-live` dan canary juga meminta laporan di production, sebelum dan sesudah situs dibuka (D-56). Laporan itu dibuat dengan cara yang sama dan ikut dihitung di statistik.
 
 ## 6. Ketahanan
 

@@ -10,6 +10,8 @@
 - Keluaran: `kireal-result,1` lewat stdout. Kode keluar sesuai `04` §9.3.
 - Tidak ada jaringan, berkas, waktu, atau rahasia.
 
+**Berubah:** program ini juga punya mode `kireal_engine math` untuk menghitung satu fungsi (D-30). Tingkat yang berjalan sekarang adalah L0, karena paket Railway yang dipakai tidak cukup besar untuk membangun toolchain Rattle (D-23).
+
 Rattle dipilih karena build-nya gagal bila bukti tidak lolos. Overflow dan indeks di luar batas menjadi kewajiban bukti, bukan bug yang ditemukan belakangan.
 
 ## 2. Fakta yang membentuk rancangan
@@ -49,7 +51,7 @@ L0 dan L1 memakai source yang sama. `.rs` di Rattle memakai "dialek Rust": overf
 
 ## 4. Service `rattle-forge`
 
-Tujuan: menghasilkan toolchain, lalu biner mesin beserta verdict-nya. Satu volume dipasang di `/forge`.
+Tujuan: menghasilkan toolchain, lalu biner mesin beserta verdict-nya. Satu volume dipasang di `/forge`. **Berubah:** volumenya tidak dipasang, karena bootstrap tidak bisa berjalan di paket ini (D-23).
 
 **Langkah**
 
@@ -177,6 +179,8 @@ pub fn curve_sell(state: Curve, tokens: U256) -> Option<Sale>
 **Dilarang** membuat build lolos dengan `proved = False`, `unproved`, `axioms`, melemahkan `ensures`, atau memperketat `requires`. Bila sebuah klaim tidak terbukti, turunkan statusnya di tabel properti.
 
 ## 7. Verdict dan pengiriman ke reporter
+
+**Berubah:** verdict dibaca dari `engine/verdict.json` di repo, dan biner dari rilis yang disebut `engine/release.json` beserta hash-nya (D-51, D-61).
 
 Setiap build menghasilkan `verdict.json`:
 

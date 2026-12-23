@@ -78,7 +78,7 @@ Baca: `06` §1–§3, `17` §5.
 
 ### S6 · Reporter
 Baca: `06` §4–§6.
-**Gerbang:** R1–R15 lulus di `rehearsal`, dan 5 token mainnet dibaca dari `workbench` cocok dengan quoter. Menemukan masalah chain asli di sini jauh lebih murah daripada di S12.
+**Gerbang:** R1–R17 lulus di `rehearsal`, dan 5 token mainnet dibaca dari `workbench` cocok dengan quoter. Menemukan masalah chain asli di sini jauh lebih murah daripada di S12.
 
 ### S7 · API
 Baca: `07`.
@@ -181,7 +181,7 @@ Pada M3, kontrak sudah ada tetapi UI Locks dan Anchor baru terbuka setelah M4 lu
 | TypeScript 7 bermasalah dengan alat lain | 5.9.3 |
 | Kontrak gagal kompilasi | Perbaiki tulisan, pertahankan perilaku dan ABI |
 | Build uji gagal karena versi compiler Uniswap | Jangan kompilasi source-nya. Pakai artefak resmi (`03` §8) |
-| Foundry tidak menemukan paket di balik symlink pnpm | `node-linker=hoisted` di `.npmrc` |
+| Foundry tidak menemukan paket di balik symlink pnpm | `nodeLinker: hoisted` di `pnpm-workspace.yaml` (D-21) |
 | Stack too deep | Pecah ke fungsi internal, baru `via_ir = true` |
 | Toolchain Rattle gagal | L0 (`05` §3). Ini hasil yang sah, bukan kegagalan |
 | Mesin berbeda dari quoter pada jenis pool tertentu | Cari penyebabnya lewat §2 di `14`. Jenis pool boleh dipindahkan ke jalur kuotasi **hanya** bila penyebabnya terbukti di source kontraknya dan cirinya bisa dibaca di chain, misalnya bit hook. Tidak pernah menurut alamat token atau pool, dan tidak pernah sekadar agar uji lulus. Jelaskan di `/docs` |

@@ -39,7 +39,7 @@ Sudah ada pihak yang membahas likuiditas keluar di chain ini, misalnya Stalkchai
 | **Lock** | Token yang dikunci dengan jadwal tetap |
 | **Chain check** | Perbandingan dengan quoter Uniswap di blok yang sama |
 
-Jangan memakai "guaranteed", "safe", "scam", "rug", "buy", "sell now", "undervalued", atau skor dan peringkat token. Kireal menampilkan angka, bukan penilaian.
+Jangan memakai "guaranteed", "safe", "scam", "rug", "buy", "sell now", "undervalued", atau skor dan peringkat token. Kireal menampilkan angka, bukan penilaian. **Berubah:** "buy" dan "sell now" dilarang sebagai ajakan, tetapi boleh menyebut sebuah transaksi, misalnya `Add a buy` di Curve lab (D-87).
 
 ## 5. Fitur v1
 
@@ -107,7 +107,8 @@ Kondisi sistem dari pengukuran nyata.
 | Laporan dengan chain check cocok, dari yang bisa diperiksa | 100% |
 | Laporan yang cocok saat dihitung ulang | 100% |
 | Waktu dari tempel alamat sampai laporan tampil (median) | ≤ 8 detik |
-| Laporan yang dibagikan atau dibuka ulang | ≥ 20% |
+
+**Berubah:** ukuran keempat, laporan yang dibagikan atau dibuka ulang, dihapus (D-86).
 
 ## 9. Catatan hukum untuk pemilik
 

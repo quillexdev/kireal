@@ -175,7 +175,7 @@ Jangan menulis kata audit di halaman ini, baik mengklaim maupun menyangkal.
 
 ## 12. Dompet
 
-wagmi 3, konektor `injected` dengan EIP-6963. WalletConnect hanya aktif bila `NEXT_PUBLIC_WC_PROJECT_ID` ada. Tanpa dompet: `No wallet found.` / `Install a wallet extension, or open this page in your wallet's browser.` Setiap transaksi: simulasi → `Confirm in your wallet` → `Sending` → `Confirmed`. wagmi hanya dimuat di rute yang membutuhkannya.
+wagmi 3, konektor `injected` dengan EIP-6963. **Berubah:** WalletConnect tidak dipasang (D-70). Tanpa dompet: `No wallet found.` / `Install a wallet extension, or open this page in your wallet's browser.` Setiap transaksi: simulasi → `Confirm in your wallet` → `Sending` → `Confirmed`. wagmi hanya dimuat di rute yang membutuhkannya.
 
 ## 13. Kualitas
 
@@ -190,7 +190,7 @@ wagmi 3, konektor `injected` dengan EIP-6963. WalletConnect hanya aktif bila `NE
 
 SEO: metadata per halaman, `sitemap.xml`, `robots.txt`. `/r/[hash]` memakai kanonik ke dirinya sendiri. Situs `rehearsal` dan `staging` memakai `noindex`.
 
-CSP ketat dengan nonce lewat `proxy.ts`, `worker-src 'self' blob:`, `connect-src` hanya API, RPC, dan WalletConnect bila aktif. Satu pengecualian: hanya rute `/verify` menambahkan `https:`, karena pengguna boleh memilih node sendiri. Rute itu tidak memuat kode dompet. `frame-ancestors 'none'`. Tidak ada pelacak pihak ketiga. Nama dan simbol token selalu dirender sebagai teks.
+CSP ketat dengan nonce lewat `proxy.ts`, `worker-src 'self' blob:`, `connect-src` hanya API dan RPC. Satu pengecualian: hanya rute `/verify` menambahkan `https:`, karena pengguna boleh memilih node sendiri. Rute itu tidak memuat kode dompet. `frame-ancestors 'none'`. Tidak ada pelacak pihak ketiga. Nama dan simbol token selalu dirender sebagai teks.
 
 ## 14. Launch (`/launch`)
 

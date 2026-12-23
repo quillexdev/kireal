@@ -1,6 +1,6 @@
 # 03 · Smart contract
 
-> Sumber di bawah **belum pernah dikompilasi**. Perilaku dan ABI (`17` §4) bersifat mengikat. Tulisannya boleh diperbaiki agar lolos compiler. Kompilasi pertama: langkah S3.
+> Sumber di bawah adalah rancangan awal. Yang berlaku adalah `contracts/src`, yang dikompilasi dan diuji sejak S3 (`reports/run-1/S3.md`). Perilaku dan ABI (`17` §4) bersifat mengikat. Bagian yang berbeda ditandai **Berubah**.
 
 ## 1. Ringkasan
 
@@ -41,6 +41,8 @@ Nilainya sama di semua jaringan. Uji di `rehearsal` memajukan waktu chain privat
 ## 4. `KirealMath.sol`
 
 Rumus Uniswap diambil langsung dari pustaka resmi `@uniswap/v4-core` 1.0.2. Berkas `FullMath`, `TickMath`, `SqrtPriceMath`, dan `SwapMath` berlisensi MIT. **Jangan mengimpor `Pool.sol` atau `PoolManager.sol`** ke kontrak ini, karena keduanya BUSL-1.1.
+
+**Berubah:** `swapStep` dengan jumlah 0 dihitung lewat jalur masukan pasti dengan fee 0, supaya jawabannya sama dengan kedua mesin (D-28).
 
 ```solidity
 // SPDX-License-Identifier: MIT
@@ -379,6 +381,8 @@ contract KirealReports {
 
 ## 7. `foundry.toml`
 
+**Berubah:** `libs` hanya berisi `lib`, `allow_paths` kosong, dan sumber dari npm dibaca dari `contracts/deps/`, tempat `collect-artifacts.mjs` menyalin berkas yang versinya sudah diperiksa (D-29).
+
 ```toml
 [profile.default]
 src = "src"
@@ -439,6 +443,8 @@ Handler melibatkan beberapa token, token ERC-777 yang memanggil balik, token ber
 | Artefak | Sumber | Argumen |
 |---|---|---|
 | `UniswapV3Factory` | `@uniswap/v3-core` 1.0.1, `artifacts/contracts/UniswapV3Factory.sol/` | Tidak ada |
+| `UniswapV3Pool` | `@uniswap/v3-core` 1.0.1, `artifacts/contracts/UniswapV3Pool.sol/` | Dibuat oleh factory. Hanya ABI-nya yang dipakai |
+| `UniswapInterfaceMulticall` | `@uniswap/v3-periphery` 1.4.4, `artifacts/contracts/lens/UniswapInterfaceMulticall.sol/` | Tidak ada |
 | `QuoterV2` | `@uniswap/v3-periphery` 1.4.4, `artifacts/contracts/lens/QuoterV2.sol/` | factory, WETH |
 | `PoolManager` | `@uniswap/v4-core` 1.0.2, `out/PoolManager.sol/` | pemilik awal |
 | `PoolModifyLiquidityTest`, `PoolSwapTest` | `@uniswap/v4-core` 1.0.2, `out/` | PoolManager |

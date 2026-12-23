@@ -27,7 +27,9 @@ repo → workbench → rehearsal (gladi penuh) → staging siap → production t
 | `ops` | semua | `/readyz` saat `autopilot` | 4 vCPU / 8 GB | Foundry, Node, Playwright |
 | `chain` | `rehearsal` | RPC | 2 vCPU / 4 GB, volume 5 GB | `anvil` di port publik, dan **proxy gangguan** di port privat 8546 (lihat di bawah) |
 | `workbench` | `rehearsal` | `/healthz` | 8 vCPU / 16 GB, volume 30 GB | Tanpa rahasia |
-| `rattle-forge` | `rehearsal` | n/a | Maksimum satu replika, volume 60 GB | Tanpa rahasia |
+| `rattle-forge` | `rehearsal` | n/a | Maksimum satu replika, volume 60 GB | Tanpa rahasia. **Berubah:** tanpa volume (D-23) |
+
+**Berubah:** paket yang dipakai memberi paling banyak 8 GB memori per replika dan 5 GB per volume, jadi ukuran di atas diturunkan (D-23). Ukuran yang berlaku ada di `scripts/railway.mjs`.
 
 **Proxy gangguan.** Program kecil di service `chain` yang meneruskan RPC ke `anvil`. Di `rehearsal`, `RPC_URLS_B` menunjuk ke sana. Suite `faults` mengaturnya lewat jaringan privat: matikan, lambatkan, atau ubah jawaban satu metode. Tanpa ini F2 dan F3 tidak bisa diuji.
 
@@ -35,7 +37,7 @@ repo → workbench → rehearsal (gladi penuh) → staging siap → production t
 
 ## 3. Workbench
 
-Service yang selalu menyala selama Run 1, berisi Node, pnpm, Foundry, Rust, Slither, dan salinan repo di volume. **Tidak memegang kunci atau variabel rahasia.**
+Service yang selalu menyala selama Run 1, berisi Node, pnpm, Foundry, Rust, Slither, dan salinan repo di volume. **Tidak memegang kunci atau variabel rahasia.** **Berubah:** volumenya hanya 5 GB (D-23), jadi salinan repo ada di disk container dan hanya log yang ada di volume. Setelah deploy ulang, repo diambil dan dipasang lagi.
 
 ```
 railway ssh --service workbench --environment rehearsal -- node /opt/run.mjs <commit> "<perintah>"
@@ -55,7 +57,7 @@ Perintah yang lebih lama dari 10 menit dijalankan dengan `--detach`, mengembalik
 `autopilot` · `preflight-rpc` · `estimate-funding` · `contracts-test` · `contracts-build` · `contracts-deploy` · `contracts-verify` · `infra-deploy` · `rehearsal-reset` · `acceptance <suite|all>` · `gate-mainnet` · `canary` · `open-site` · `status`
 
 - Sekali jalan: `OPS_COMMAND`, kebijakan restart `NEVER`. `autopilot`: `ON_FAILURE`. **Berubah:** aturan mulai ulang ALWAYS, dan daftar perintahnya bertambah (D-64). Dari komputer agent, perintah dijalankan dengan `node scripts/ops.mjs <environment> <perintah>` (D-68).
-- Hasil ditulis ke tabel `ops_runs` dan log dalam bentuk JSON.
+- Hasil ditulis ke tabel `ops_runs` dan log dalam bentuk JSON. **Berubah:** `check-contracts`, `preflight-rpc`, dan `try-reports` hanya membaca jaringan publik. Ketiganya bisa berjalan di mana saja, mencetak tabel, dan tidak dicatat.
 - `contracts-build` berjalan di tahap build image dan menyimpan artefak, standard JSON input, serta bytecode ke dalam image. Yang dideploy ke testnet dan mainnet adalah artefak yang sama dengan yang diuji di `rehearsal`.
 - `contracts-deploy` menolak berjalan bila: chain ID RPC tidak cocok, nonce Treasury bukan yang diharapkan, kode sudah ada di alamat tujuan, atau chain `4663` tanpa gerbang yang lulus untuk commit yang sama.
 - `infra-deploy` menolak chain `4663`, dan melanjutkan dari nonce yang belum terpakai bila dimulai ulang.
@@ -111,8 +113,8 @@ Alamat infrastruktur uji dihitung dari nonce dompet TestInfra, jadi juga diketah
 
 | Service | Nama |
 |---|---|
-| `reporter` | `DATABASE_VOLUME_BYTES` (opsional, bawaan 5.000.000.000, juga untuk `api`). Mesin kedua dibaca dari `engine/release.json` (D-51) |
-| `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_INFRA_PRIVATE_KEY` dan `TEST_MNEMONIC` (bukan production), `CANARY_PRIVATE_KEY` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `PREVIEW_SECRET`, dan yang opsional: `DATABASE_VOLUME_BYTES`, `ALERT_WEBHOOK_URL`, `BACKUP_DIR` (bawaan `/data/backups`) |
+| `reporter` | `DATABASE_VOLUME_BYTES` (opsional, bawaan 5.000.000.000, juga untuk `api`), `REPORT_CONCURRENCY` (opsional, bawaan 4: laporan yang dibuat bersamaan). Mesin kedua dibaca dari `engine/release.json` (D-51) |
+| `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_INFRA_PRIVATE_KEY` dan `TEST_MNEMONIC` (bukan production), `CANARY_PRIVATE_KEY` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `PREVIEW_SECRET`, dan yang opsional: `DATABASE_VOLUME_BYTES`, `ALERT_WEBHOOK_URL`, `DATA_DIR` (bawaan `/data`), `BACKUP_DIR` (bawaan `/data/backups`). Di `rehearsal` juga `ANVIL_URL`, pintu privat rantai uji |
 
 **Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_MATH_ADDRESS`, `NEXT_PUBLIC_LOCKS_ADDRESS`, `NEXT_PUBLIC_REPORTS_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `PREVIEW_SECRET`, sama dengan milik `ops`, untuk memeriksa cookie bertanda tangan yang membuka Locks bagi suite canary. Semuanya dipasang dengan `node scripts/vercel.mjs variables <environment>`. **Berubah:** `NEXT_PUBLIC_WC_PROJECT_ID` tidak dipakai (D-70).
 
@@ -128,7 +130,7 @@ Setiap service memvalidasi variabelnya dengan Zod saat mulai dan berhenti dengan
 4. **Cek pasca-deploy** lewat RPC: alamat sama dengan perhitungan, bytecode sama dengan artefak, `VERSION() = 1`, konstanta sesuai `03` §3, dan `KirealMath` menjawab semua vektor fungsi tunggal dengan benar.
 5. `deployments/<chainId>.json` ditulis ke database dan disajikan di `/v1/config`. Agent meng-commit berkasnya pada sesi berikutnya.
 
-Versi baru `KirealLocks` tidak memindahkan kunci lama. Indexer mendukung daftar alamat.
+Versi baru `KirealLocks` tidak memindahkan kunci lama. **Berubah:** `indexer`, database, API, dan situs mengenal tepat satu alamat. Versi kedua butuh pekerjaan di keempatnya lebih dulu (D-92).
 
 ## 9. Bentuk `/v1/launch`
 
@@ -153,4 +155,4 @@ type Launch = {
 | Web | Promote deployment Vercel sebelumnya |
 | Service | Redeploy image Railway sebelumnya |
 | Database | Migrasi selalu maju dan kompatibel satu versi ke belakang |
-| Kontrak | Tidak bisa ditarik. Terbitkan versi baru, arahkan UI ke sana, kunci lama tetap ditampilkan dan bisa dicairkan |
+| Kontrak | Tidak bisa ditarik. Terbitkan versi baru, arahkan UI ke sana, kunci lama tetap ditampilkan dan bisa dicairkan. Untuk `KirealLocks`, D-92 lebih dulu |

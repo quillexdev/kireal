@@ -7,8 +7,10 @@ remove it. The site doesn't promise anything listed here.
 
 - **What:** the Railway workspace is on the Hobby plan. The specification assumes Pro.
 - **Why:** plans are the owner's choice, and this build doesn't change paid plans.
-- **Effect:** a replica gets at most 8 GB of memory and a volume holds at most 5 GB. Services are sized to fit.
-- **Remedy:** move the workspace to Pro, then raise the sizes in `docs/11` section 2.
+- **Effect:** a replica gets at most 8 GB of memory and a volume holds at most 5 GB. Services are sized to fit. If the
+  database ever fills 90% of its volume, new reports stop until there is more room. Everything else keeps working.
+- **Remedy:** move the workspace to Pro, raise the sizes in `scripts/railway.mjs` and run
+  `node scripts/railway.mjs setup`. `docs/14` section 2 describes what to do about a full database.
 
 ## Launch curves and Uniswap v2
 
@@ -31,6 +33,26 @@ remove it. The site doesn't promise anything listed here.
   - A sale is never split between a hooked pool and other pools, so a real sale that is split may get more.
   - Custom amounts aren't available if a token only has hooked pools.
 - **Remedy:** none in general. A hook that many tokens use could get an engine of its own once its source is verified.
+
+## Tokens with very many locks
+
+- **What:** a token with roughly 80,000 locks or more can't get new reports.
+- **Why:** a report reads every lock of its token from both sources, and has 30 seconds and 400 requests for everything.
+  Locks can't be deleted, and anybody can create one, even for a single unit of a token.
+- **Effect:** somebody could stop new reports for a token on purpose, with about 800 transactions that need 8 billion gas
+  together. The page would say that the token has too many locks. Reports that exist already stay, and can still be
+  computed again. These numbers are calculated, not tried.
+- **Remedy:** take the terms of older locks, which never change, from Kireal's own index, and only compare their sum with
+  the contract.
+
+## Another version of the lock contract
+
+- **What:** the indexer, the database, the API and the site know exactly one `KirealLocks` contract.
+- **Why:** there is only one, and its locks are told apart by their number alone.
+- **Effect:** the contract can't be changed. If a mistake is found in it, a corrected one can't simply stand next to it:
+  after changing the address, the site would no longer show the old locks. They'd stay on the chain, and anybody could
+  still release them there.
+- **Remedy:** tell locks apart by contract and number in all four places before a second contract is deployed.
 
 ## Searching by symbol on mainnet
 
@@ -101,6 +123,11 @@ remove it. The site doesn't promise anything listed here.
 ## Second engine
 
 - **What:** the second engine is written in Rust. The two Rattle levels of `docs/05` don't exist.
-- **Why:** building the Rattle compiler takes 32 GiB of memory and 12 cores. A Railway replica on this plan has 8 GiB and 8 cores, and no other machine was available.
-- **Effect:** two independent engines and Uniswap's quoter still have to agree on every report. Nothing is formally proved, and the site doesn't say that it is.
-- **Remedy:** set `RATTLE_SSH_TARGET` in `owner.env` to a Linux machine with 32 GiB and 12 cores, then run `services/rattle-forge/forge.sh` there.
+- **Why:** building the Rattle compiler takes 32 GiB of memory and 12 cores. A Railway replica on this plan has 8 GiB and
+  8 cores, and no other machine was available.
+- **Effect:** two independent engines still have to agree on every report, and Uniswap's quoter is asked about every sale.
+  Nothing is formally proved, and the site doesn't say that it is.
+- **Remedy:** run `services/rattle-forge/forge.sh` on a Linux machine with 32 GiB and 12 cores. It builds Rattle's
+  compiler, and that's as far as the script goes. Then `engine/rust` has to be built with this compiler, pass the
+  comparison in `docs/05` section 8, be published as level `rattle-safe`, and be deployed with `reporter`. Nobody has
+  done these steps yet, and the source may need changes for them. `docs/05` section 5 describes the proofs beyond that.

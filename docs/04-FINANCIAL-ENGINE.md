@@ -16,7 +16,7 @@ ETH dan WETH diperlakukan sebagai satu aset (`quote` = alamat nol, 18 desimal). 
 
 ## 2. Mengumpulkan data (snapshot)
 
-Semua pembacaan dilakukan pada **satu blok L2 yang sama**, yaitu blok terbaru saat permintaan dimulai. Hash blok itu dari kedua RPC harus sama sebelum data lain dibaca.
+Semua pembacaan dilakukan pada **satu blok L2 yang sama**, yaitu blok terbaru saat permintaan dimulai. Hash blok itu dari kedua RPC harus sama sebelum data lain dibaca. **Berubah:** hash dari sumber kedua dicocokkan selagi sumber pertama sudah dibaca. Bila berbeda, tidak ada yang terbit (D-90).
 
 | Data | Sumber |
 |---|---|
@@ -125,7 +125,7 @@ vested(t) = 0                                    bila t < cliff atau t < start
 | V1 | Tidak pernah turun seiring waktu |
 | V2 | Tidak pernah melebihi `total`, dan sama dengan `total` sejak `start + duration` |
 
-**Tekanan pencairan.** Untuk setiap kunci yang cair dalam 90 hari, Kireal menghitung `sell` atas jumlah yang cair pada keadaan pool **hari ini**. UI menyebutnya "if it were sold into today's pools".
+**Tekanan pencairan.** Untuk setiap kunci yang cair dalam 90 hari, Kireal menghitung `sell` atas jumlah yang cair pada keadaan pool **hari ini**. UI menyebutnya `If sold into today's pools` (`08` §4).
 
 ## 9. Berkas
 
@@ -203,6 +203,8 @@ Kode ini **sudah dijalankan** saat spesifikasi ditulis:
 Belum dibandingkan dengan kontrak yang berjalan. Itu tugas `PoolParity` (`03` §8) dan pemeriksaan quoter (`06` §4).
 
 Kode ini sudah cukup cepat untuk produksi. Yang harus ditambahkan saat memindahkannya: tipe yang ketat, pemeriksaan luapan 256 bit pada setiap penjumlahan dan perkalian (JavaScript tidak meluap, Solidity dan mesin kedua gagal), dan laporan progres untuk browser. Dua penghematan di `route` dan `sqrtPriceAtTick` tidak mengubah hasil. Mesin kedua butuh penghematan yang sama agar memenuhi `05` §8.
+
+**Berubah:** `swapStep` sebagai fungsi tunggal menolak fee 100% (`feePips` 1.000.000) di kedua mesin, seperti `KirealMath` (`03` §4). Kode di bawah masih menjawabnya. Laporan tidak pernah memuat pool seperti itu (D-27).
 
 ```js
 import { keccak256, toBytes } from 'viem';

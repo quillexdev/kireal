@@ -14,6 +14,9 @@ Robinhood Chain at one block and works out what those pools would really pay.
 
 Kireal shows numbers. It doesn't rate tokens or tell anyone what to do with them.
 
+The site's only address is **<https://kireal-app.vercel.app>**. It opens with the first release. Don't connect a wallet to
+anything else that uses Kireal's name.
+
 ## How a report is made
 
 1. Read every pool at one block, from two separate sources if both answer in time.
@@ -37,6 +40,9 @@ other exchanges and gas aren't included.
 | `KirealReports` | Records when a report hash first appeared on chain                  |         No         | None  |
 
 There is no upgrade, no pause and no emergency withdrawal.
+
+[`deployments/environments.json`](deployments/environments.json) lists the addresses, those on Robinhood Chain under
+`production`. They were fixed before the contracts existed. The site's page about its contracts shows whether they do.
 
 ## Repository
 

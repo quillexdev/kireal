@@ -20,7 +20,7 @@ Agent tidak akan bertanya apa pun selama bekerja. Jalankan di komputer yang dipa
 |---|---|---|
 | 1 | Pasang Git, Node.js 24, pnpm, GitHub CLI, Railway CLI, Vercel CLI | Alat kerja agent |
 | 2 | `gh auth login` | Repo publik |
-| 3 | `railway login`, dengan paket **Pro** aktif | Batas waktu build dan memori paket kecil tidak cukup |
+| 3 | `railway login`, dengan paket **Pro** aktif | Batas waktu build dan memori paket kecil tidak cukup. **Berubah:** Run 1 berjalan di paket Hobby (D-23) |
 | 4 | `railway ssh keys add` | Agent menjalankan pemeriksaan di Railway, bukan di komputer Anda |
 | 5 | `vercel login` | Web |
 | 6 | Atur alat agent agar **tidak meminta izin per perintah** untuk folder ini | Setiap permintaan izin menghentikan pengerjaan |
@@ -36,6 +36,8 @@ CUSTOM_DOMAIN=
 ALERT_WEBHOOK_URL=
 RATTLE_SSH_TARGET=      # user@host, Linux x86-64, 12 core, RAM 32 GB
 ```
+
+**Berubah:** `WC_PROJECT_ID` tidak dipakai, karena WalletConnect tidak dipasang (D-70).
 
 Dua RPC berbeda sangat disarankan, karena setiap laporan membaca banyak data dan mencocokkannya dari dua sumber.
 

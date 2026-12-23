@@ -41,7 +41,7 @@ packages/chain/src/
   explorer.ts
 packages/db/        src/schema.ts src/client.ts src/lock.ts migrations/*.sql
 packages/cli/src/main.ts
-services/_shared/   env.ts log.ts health.ts shutdown.ts heartbeat.ts
+services/_shared/src/    env.ts log.ts health.ts shutdown.ts heartbeat.ts
 services/api/src/        main.ts app.ts routes/*.ts middleware/*.ts openapi.ts
 services/indexer/src/    main.ts v4-pools.ts locks.ts anchors.ts jobs/*.ts
 services/reporter/src/   main.ts pipeline.ts engine-b.ts store.ts
@@ -54,14 +54,16 @@ contracts/               docs/03, lib/forge-std, script/collect-artifacts.mjs, t
 engine/rust engine/rattle engine/vectors
 apps/web/
   app/(site)/…           rute docs/08 §2
-  app/launch/page.tsx    bukan production
+  app/(site)/launch/page.tsx   bukan production
   components/ui components/report components/locks components/labs
   components/report/face-and-content.tsx
-  lib/api.ts lib/wagmi.ts lib/config.ts lib/errors.ts lib/format.ts
+  lib/api.ts lib/wagmi.ts lib/site.ts lib/errors.ts lib/format.ts
   workers/engine.worker.ts
   content/docs/*.mdx
   proxy.ts               header dan CSP
 ```
+
+Setelan situs yang tetap ada di `lib/site.ts`. Yang datang dari `/v1/config` dibaca dengan `useConfig` di `components/site/providers.tsx`. **Berubah:** setelan pnpm ada di `pnpm-workspace.yaml`, bukan `.npmrc` (D-21), dan `services/rattle-forge` hanya menghasilkan L0 di paket Railway ini (D-23).
 
 ## 3. Tanda tangan modul
 
@@ -89,11 +91,11 @@ export function readTokenSafely(c: PublicClient, token: Address, block: bigint):
 export function hookChangesSwaps(hook: Address): boolean;               // bit docs/04 §2
 ```
 
-**Berubah:** `sell` menerima batas harga opsional, dan `buildSnapshot` serta `checkAgainstQuoter` menerima hal-hal yang sudah dibaca pemanggilnya (D-58).
+**Berubah:** `sell` menerima batas harga opsional, dan `buildSnapshot` serta `checkAgainstQuoter` menerima hal-hal yang sudah dibaca pemanggilnya (D-58). `hookChangesSwaps` memeriksa empat bit izin, bukan tiga (D-40).
 
 ## 4. ABI
 
-Sudah lolos `parseAbi` viem 2.58.15. Suite `contracts` membandingkannya dengan artefak Foundry, dan selisih apa pun menggagalkan gerbang S3. `KirealLocks` juga bisa mengembalikan galat OpenZeppelin `ReentrancyGuardReentrantCall()` dan `SafeERC20FailedOperation(address token)`.
+Sudah lolos `parseAbi` viem 2.58.15 (**Berubah:** yang dipakai 2.58.14, D-22). Suite `contracts` membandingkannya dengan artefak Foundry, dan selisih apa pun menggagalkan gerbang S3. `KirealLocks` juga bisa mengembalikan galat OpenZeppelin `ReentrancyGuardReentrantCall()` dan `SafeERC20FailedOperation(address token)`.
 
 ```ts
 export const mathAbi = parseAbi([
@@ -165,7 +167,7 @@ export const reportsAbi = parseAbi([
 **Umum**
 - Komputer kerja mungkin Windows. Skrip lokal ditulis dalam Node (`.mjs`), bukan Bash. Skrip di container dipanggil dengan `sh skrip.sh` atau `bash skrip.sh`.
 - `JSON.stringify` gagal pada `bigint`. Pakai serializer bersama, jangan menambal `BigInt.prototype`.
-- `numeric` dari Postgres datang sebagai string. Ubah ke `bigint` di satu tempat, yaitu `packages/db`.
+- `numeric` dari Postgres datang sebagai string. Ubah ke `bigint` di satu tempat, yaitu `packages/db`. Kecuali dua jumlah yang dihitung oleh database sendiri: `unlocksAhead` di `api` dan `compareTokens` di `lock-audit`.
 - `@noble/hashes` v2 memakai jalur impor berakhiran `.js`. Yang dipakai adalah `keccak_256`, **bukan** `sha3_256`.
 - Mengurutkan alamat dan ID: huruf kecil, perbandingan byte. Jangan `localeCompare`.
 
@@ -182,13 +184,13 @@ export const reportsAbi = parseAbi([
 - *Advisory lock* harus memakai koneksi khusus, bukan dari pool.
 - Berkas di container hilang saat deploy ulang. Yang harus bertahan ditaruh di database atau volume.
 - Kode keluar `railway ssh` tidak dijelaskan di dokumentasinya. Pakai baris `EXIT:<kode>`.
-- Service `ops` yang selesai tidak boleh dianggap *crash*. Setel kebijakan restart sesuai `11` §4.
+- Service `ops` yang selesai tidak boleh dianggap *crash*. Setel kebijakan restart sesuai `11` §4. **Berubah:** `ops` selalu menyala, dengan aturan ALWAYS (D-64).
 
 **Next.js 16**
 - `middleware.ts` menjadi `proxy.ts`. `params` dan `searchParams` berupa Promise.
-- CSP dengan nonce mewajibkan halaman dirender dinamis. Yang di-cache adalah datanya.
+- CSP dengan nonce mewajibkan halaman dirender dinamis. Yang di-cache adalah datanya. **Berubah:** paling lama 5 detik, dan bukan lewat penyimpanan data Next.js (D-80).
 - Web Worker: `new Worker(new URL("../workers/engine.worker.ts", import.meta.url), { type: "module" })`. CSP butuh `worker-src 'self' blob:`.
-- wagmi hanya dimuat di rute yang butuh dompet, lewat `next/dynamic`.
+- wagmi hanya dimuat di rute yang butuh dompet, lewat `next/dynamic`. **Berubah:** lewat `ui/later.tsx` (D-69).
 
 **viem dan chain**
 - Kunci **semua** panggilan laporan ke `blockNumber` yang sama. Satu panggilan `latest` saja merusak laporan.
@@ -201,12 +203,12 @@ export const reportsAbi = parseAbi([
 **Foundry**
 - Kontrak Kireal hanya mengimpor `@uniswap/v4-core/src/libraries/{FullMath,TickMath,SqrtPriceMath,SwapMath}.sol`. Berkas itu saling mengimpor secara relatif dan tidak butuh `solmate` atau `lib/` lain.
 - `PoolManager` dikunci ke 0.8.26 dan v3 ke 0.7.6. **Jangan pernah mengompilasinya.** Pasang bytecode resmi (`03` §8).
-- Foundry sering gagal mengikuti symlink pnpm. Setel `node-linker=hoisted` di `.npmrc` akar.
+- Foundry sering gagal mengikuti symlink pnpm. Setel `nodeLinker: hoisted` di `pnpm-workspace.yaml` (D-21).
 - `vm.readFile` butuh `fs_permissions` dari `03` §7.
 - Pasang versi Foundry yang dikunci, dan cocokkan SHA-256-nya.
 
 **anvil (`rehearsal`)**
-- Jangan fork RPC publik, karena state lama ditolak. Mulai dari chain kosong dengan `--host :: --port $PORT --chain-id 46630 --block-time 1 --state /data/state.json --allow-origin "*"`. Pastikan state 300 blok terakhir bisa dibaca, karena laporan dan quoter membaca blok yang sudah lewat.
+- Jangan fork RPC publik, karena state lama ditolak. Mulai dari chain kosong dengan `--host :: --port $PORT --chain-id 46630 --block-time 1 --state /data/state.json --allow-origin "*"`. Pastikan state 300 blok terakhir bisa dibaca, karena laporan dan quoter membaca blok yang sudah lewat. **Berubah:** `$PORT` milik pintu publik yang membatasi metode, dan `anvil` sendiri hanya mendengarkan di port privat (D-33).
 - Multicall3: baca kode dari testnet dengan `eth_getCode`, pasang dengan `anvil_setCode` di alamat yang sama.
 - WETH: pakai kontrak uji sendiri, karena WETH asli berada di belakang proxy.
 
@@ -230,7 +232,7 @@ USER node
 CMD ["node", "--enable-source-maps", "dist/main.js"]
 ```
 
-`pg` dan `pg-boss` ikut dibundel. Modul opsional `pg-native` ditandai `external`. Image reporter menambah tahap yang mengunduh biner mesin B dan memeriksa SHA-256.
+`pg` dan `pg-boss` ikut dibundel. Modul opsional `pg-native` ditandai `external`. Image reporter menambah tahap yang mengunduh biner mesin B dan memeriksa SHA-256. **Berubah:** Dockerfile yang berlaku ada di setiap service. Semuanya memasang pnpm lewat `npm` dan hanya menyalin paket yang dipakainya.
 
 Bila `corepack` tidak ada di image Node yang dipakai, pasang pnpm versi terkunci lewat `npm i -g pnpm@<versi>`.
 
@@ -238,17 +240,19 @@ Bila `corepack` tidak ada di image Node yang dipakai, pasang pnpm versi terkunci
 
 | Fitur | Kontrak | Backend | Web | Uji |
 |---|---|---|---|---|
-| F1 Exit report | n/a | reporter | `/t/[address]` | R1–R15, W3, W4, `reports-live` |
+| F1 Exit report | n/a | reporter | `/t/[address]` | R1–R17, W3, W4, `reports-live` |
 | F2 Permanent report | n/a | `GET /v1/reports/…` | `/r/[hash]`, worker | W5, W6, F4 |
 | F3 Chain check | n/a | `check.ts` | `CheckTag` | R1–R9, `reports-live` |
 | F4 Anchor | `KirealReports` | `anchors.ts` | Tombol Anchor | L8, W9 |
 | F5 Locks | `KirealLocks` | `locks.ts` | `/locks` | L1–L6, W7, W8 |
 | F6 Unlock pressure | `vestedAt` | `GET /v1/tokens/…` | Bagian Unlocks | L7 |
-| F7 Curve lab | `curveBuy`, `curveSell` | n/a | `/lab/curve` | C1–C3, W10 |
-| F8 Vesting lab | `vested` | n/a | `/lab/vesting` | V1, V2, W7, W10 |
+| F7 Curve lab | `curveBuy`, `curveSell` | n/a | `/lab/curve` | Sifat C1–C3, W10 |
+| F8 Vesting lab | `vested` | n/a | `/lab/vesting` | Sifat V1 dan V2, W7, W10 |
 | F9 Math explorer | `KirealMath` | `verdict.json` | `/lab/math` | `MathParity`, W10 |
 | F10 Developer | ABI | OpenAPI | `/docs`, CLI | `api` |
 | F11 History | n/a | `history` | Grafik | W3 |
-| F12 Status | n/a | `/v1/status` | `/status` | F3, F6 |
+| F12 Status | n/a | `/v1/status` | `/status` | A5, `status.db.test.ts`, W1 |
+
+"Sifat" berarti sifat mesin di `04` §7 dan §8. Suite `content` dan `reports-live` juga punya kasus bernama C1–C11 dan V1–V5, yang berbeda (D-66).
 
 S11 menuntut setiap baris punya bukti lulus.

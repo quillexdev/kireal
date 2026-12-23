@@ -22,7 +22,7 @@ Tidak ada pengujian lokal dan tidak ada CI. Semua berjalan di Railway terhadap s
 | `web` (§6) | ✓ | ✓ | W1–W6, W12, W13, W15 |
 | `content` (§7 bawah) | ✓ | ✓ | ✓ |
 
-`rehearsal-reset` mengosongkan chain dan database, lalu memulai dari Treasury tanpa saldo. Suite `all` menjalankan autopilot dari keadaan itu, mengirim saldo setelah 60 detik seperti yang akan dilakukan pemilik, lalu semua suite. Harus lulus **3× berturut-turut**.
+`rehearsal-reset` mengosongkan chain dan database, lalu memulai dari Treasury tanpa saldo. Suite `all` menjalankan autopilot dari keadaan itu, mengirim saldo setelah 60 detik seperti yang akan dilakukan pemilik, lalu semua suite yang bertanda `rehearsal` di tabel, kecuali `contracts`, `engine`, dan `faults`. Harus lulus **3× berturut-turut**. `faults` dijalankan sendiri di S10, karena mematikan service.
 
 ## 2. Suite `reports`
 
@@ -91,7 +91,7 @@ Satu `differs` berarti bug. Cari penyebabnya, tambahkan snapshot-nya ke vektor u
 
 ## 6. Web (Playwright terhadap URL Vercel)
 
-Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite. **Berubah:** W3, W12, W13, dan W16 terbagi dalam beberapa kasus (D-77). Suite ini memakai Chromium. Firefox dan mesin Safari diperiksa dengan `scripts/browsers.mjs` dari workbench (D-84).
+Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite. **Berubah:** W3, W9, W12, dan W16 terbagi dalam beberapa kasus (D-77). Suite ini memakai Chromium. Firefox dan mesin Safari diperiksa dengan `scripts/browsers.mjs` dari workbench (D-84).
 
 | ID | Alur |
 |---|---|
