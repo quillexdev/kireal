@@ -1,13 +1,24 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEAD, MAINNET, v2FactoryAbi, v2PairAbi, v4PoolId } from "@kireal/chain";
+import { DEAD, MAINNET, type SnapshotMeta, v2FactoryAbi, v2PairAbi, v4PoolId } from "@kireal/chain";
 import { contract, nodeError } from "@kireal/chain/testing";
-import { type Address, computeReport, parseSnapshot } from "@kireal/engine";
+import {
+  type Address,
+  computeReport,
+  type HookedPool,
+  type PoolState,
+  parseResult,
+  parseSnapshot,
+  SIZES,
+  type Snapshot,
+  sqrtPriceAtTick,
+  writeSnapshot,
+} from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import environments from "../../../deployments/environments.json" with { type: "json" };
-import { report } from "./report.ts";
+import { report, reportText } from "./report.ts";
 import { call, TOKEN, V3_POOL, V4_POOL, World } from "./testing.ts";
 
 let world: World;
@@ -17,6 +28,9 @@ beforeEach(async () => {
 afterEach(() => world.stop());
 
 const place = () => join(mkdtempSync(join(tmpdir(), "kireal-")), "token.snapshot");
+/** What the whole of the test token is worth. */
+const ANSWER =
+  "If all 999,500 TEST that can be sold went to the pools now, sellers would get 19,606.9 ETH. That's 1.96% of its 999,500 ETH face value.";
 const { uniswap } = MAINNET;
 
 describe("report", () => {
@@ -25,7 +39,9 @@ describe("report", () => {
     const { code, out, err } = await call("report", TOKEN, "--rpc", world.rpc, "--out", file);
     const bytes = new Uint8Array(readFileSync(file));
     const { hash } = computeReport(bytes);
-    expect(out).toBe(`Token         TEST, ${TOKEN}
+    expect(out).toBe(`${ANSWER}
+
+Token         TEST, ${TOKEN}
 Block         20000, 2027-01-15 08:00:00 UTC
 Supply        1M TEST
 Not counted   500 TEST
@@ -210,5 +226,93 @@ ${hash}
     expect(await wrong(TOKEN, "--rpc", world.rpc, "--quote", "DAI")).toEqual([64, "--quote is ETH or USDG"]);
     expect((await wrong(TOKEN, "--rpc", world.rpc, "--out", join(place(), "x"))).join()).toMatch(/^1,ENOENT/);
     expect([world.fake.requests, world.searched]).toEqual([[], []]);
+  });
+});
+
+// The website reads this file when it's built, and its sentences don't need it.
+vi.mock("../../../apps/web/lib/site.ts", () => ({ site: {} }));
+
+describe("the answer in words", () => {
+  const ONE = 10n ** 18n;
+  const price = sqrtPriceAtTick(0);
+  const base = { id: `0x${"33".repeat(20)}`, zeroForOne: true, sqrtPrice: price, tick: 0 } as const;
+  const wide: PoolState = { ...base, kind: "v3", liquidity: 100n * ONE, fee: 3000n, spacing: 60, ticks: [] };
+  /** Nobody buys below its only tick. */
+  const small: PoolState = { ...wide, ticks: [{ tick: -600, net: 100n * ONE }] };
+  /** A pool whose hook has a say. The quoter answers for sizes up to `bps`, and pays one ETH for so many tokens. */
+  const hooked = (bps: number, tokens = 2n): HookedPool => ({
+    id: `0x${"44".repeat(32)}`,
+    zeroForOne: true,
+    sqrtPrice: price,
+    quotes: new Map(
+      SIZES.filter((size) => size <= bps).map((size) => [size, (1_000n * ONE * BigInt(size)) / 10_000n / tokens]),
+    ),
+  });
+  const snapshot = (pools: readonly PoolState[], others: readonly HookedPool[] = []): Snapshot => ({
+    chainId: 4663n,
+    block: 20_000n,
+    timestamp: 1_800_000_000n,
+    token: { address: TOKEN, decimals: 18 },
+    quote: { address: DEAD, decimals: 18 },
+    supply: 1_000n * ONE,
+    excluded: [],
+    pools,
+    hooked: others,
+  });
+  const leftOut = (reason: SnapshotMeta["skipped"][number]["reason"], count = 1, listed = count) => ({
+    skipped: Array.from({ length: listed }, () => ({ id: `0x${"55".repeat(32)}` as const, reason })),
+    skippedCounts: { [reason]: count },
+  });
+  const nothing = {
+    symbol: "TEST",
+    name: null,
+    v4Pools: [],
+    v2: null,
+    lockedUntil: null,
+    skipped: [],
+    skippedCounts: {},
+  };
+
+  /** The same report as the API gives it to the website, as far as the sentences need it. */
+  const published = (bytes: Uint8Array, { symbol, skipped, skippedCounts }: SnapshotMeta) => {
+    const { token, hooked } = parseSnapshot(bytes);
+    return {
+      token: { symbol, decimals: token.decimals },
+      quote: { asset: "ETH" },
+      sizes: parseResult(computeReport(bytes).result).sizes.map(({ bps, amount, sold, out, faceValue, best }) => ({
+        bps,
+        amount: `${amount}`,
+        faceValue: `${faceValue}`,
+        engine: { sold: `${sold}`, out: `${out}`, legs: [] },
+        best: { source: best.source, pool: best.index, out: `${best.out}` },
+      })),
+      hookedPools: hooked,
+      skippedPools: skipped,
+      skippedCount: Object.values(skippedCounts).reduce((sum, count) => sum + count, 0),
+    };
+  };
+
+  const DRY = /The pools run dry after [\d.]+ TEST\. The rest couldn't be sold at any price\.$/;
+  const OPEN = /The pools that Kireal can compute run dry after [\d.]+ TEST\. Others might take some of the rest\.$/;
+  it.each<[string, RegExp, Snapshot, Partial<SnapshotMeta>?]>([
+    ["everything can be sold", /^If all 1,000 TEST .+ That's 9\.\d+% of its 1,000 ETH face value\.$/, snapshot([wide])],
+    ["the token has no name for itself", /^If all 1,000 tokens that can be sold/, snapshot([wide]), { symbol: null }],
+    ["the pools are too small", DRY, snapshot([small])],
+    ["the other pools are empty", DRY, snapshot([small]), leftOut("NO_LIQUIDITY", 3)],
+    ["a pool beyond the limit wasn't computed", OPEN, snapshot([small]), leftOut("BEYOND_LIMIT")],
+    ["a pool with too many ticks wasn't computed", OPEN, snapshot([small]), leftOut("TOO_MANY_TICKS")],
+    ["the list of other pools was cut", OPEN, snapshot([small]), leftOut("NO_LIQUIDITY", 101, 100)],
+    ["a pool with a hook would pay less", OPEN, snapshot([small], [hooked(10_000, 1_000n)])],
+    ["a pool with a hook would pay more", /500 ETH\. That's 50\.0% of [^.]+\.$/, snapshot([small], [hooked(10_000)])],
+    ["a hook refuses large sales", /^The largest sale .+ is 25% of .+ for 125 ETH\.$/, snapshot([], [hooked(2_500)])],
+    ["a hook refuses every sale", /^No pool would quote a sale of this token\.$/, snapshot([], [hooked(0)])],
+  ])("is the website's if %s", async (_, words, content, changes = {}) => {
+    const site = "../../../apps/web/lib/report.ts";
+    const { answerText } = (await import(site)) as { answerText: (report: unknown) => string };
+    const bytes = writeSnapshot(content);
+    const meta: SnapshotMeta = { ...nothing, ...changes };
+    const [answer] = reportText(bytes, meta, "ETH").split("\n");
+    expect(answer).toMatch(words);
+    expect(answer).toBe(answerText(published(bytes, meta)));
   });
 });

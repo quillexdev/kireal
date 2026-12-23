@@ -17,7 +17,7 @@ import {
   type SnapshotMeta,
   type V4Pool,
 } from "@kireal/chain";
-import { type Address, computeReport, parseResult, parseSnapshot } from "@kireal/engine";
+import { type Address, computeReport, parseResult, parseSnapshot, type ReportSize } from "@kireal/engine";
 import { formatAmount, formatRatio, formatUnits } from "@kireal/engine/format";
 import type { AbiEvent } from "viem";
 import { Api, EXIT, misused, type Output, readOptions, readUrl, Stop, table, timeText } from "./common.ts";
@@ -141,8 +141,41 @@ class Listener extends LogReader {
   }
 }
 
+const percent = (bps: number) => `${formatUnits(BigInt(bps), 2)}%`;
+
+interface Units {
+  readonly tokens: (value: bigint) => string;
+  readonly money: (value: bigint) => string;
+}
+/**
+ * What a report comes down to, in the words of the website (answerText in apps/web/lib/report.ts). `hasOthers` says
+ * that there are pools whose part in a sale nobody computed, and that might buy some of what the others don't.
+ */
+function answerText(sizes: readonly ReportSize[], { tokens, money }: Units, hasOthers: boolean): string {
+  const whole = sizes.at(-1);
+  const largest = sizes.findLast(({ best }) => best.source !== "none");
+  if (!whole || !largest) return "No pool would quote a sale of this token.";
+  if (largest !== whole) {
+    const { bps, best } = largest;
+    return `The largest sale the pool would quote is ${percent(bps)} of what can be sold, for ${money(best.out)}.`;
+  }
+  const { amount, sold, faceValue, best } = whole;
+  const ratio = formatRatio(best.out, faceValue);
+  const sentences = [
+    `If all ${tokens(amount)} that can be sold went to the pools now, sellers would get ${money(best.out)}.`,
+  ];
+  if (ratio !== null) sentences.push(`That's ${ratio} of its ${money(faceValue)} face value.`);
+  if (best.source === "engine" && sold < amount) {
+    const [which, rest] = hasOthers
+      ? ["The pools that Kireal can compute", "Others might take some of the rest."]
+      : ["The pools", "The rest couldn't be sold at any price."];
+    sentences.push(`${which} run dry after ${tokens(sold)}. ${rest}`);
+  }
+  return sentences.join(" ");
+}
+
 /** A report as a page of text, with its hash at the end. */
-function reportText(bytes: Uint8Array, meta: SnapshotMeta, asset: QuoteAsset): string {
+export function reportText(bytes: Uint8Array, meta: SnapshotMeta, asset: QuoteAsset): string {
   const { result, hash } = computeReport(bytes);
   const { block, timestamp, token, quote, supply, pools, hooked } = parseSnapshot(bytes);
   const { sellable, face, sizes } = parseResult(result);
@@ -150,6 +183,11 @@ function reportText(bytes: Uint8Array, meta: SnapshotMeta, asset: QuoteAsset): s
   const tokens = (value: bigint) => `${formatAmount(value, token.decimals)} ${symbol}`;
   const money = (value: bigint) => `${formatAmount(value, quote.decimals)} ${asset}`;
   const left = Object.values(meta.skippedCounts).reduce((sum, count) => sum + count, 0);
+  const hasOthers =
+    hooked.length > 0 ||
+    // The list can be cut, and then it doesn't show the pools beyond the limit.
+    left > meta.skipped.length ||
+    meta.skipped.some(({ reason }) => reason === "BEYOND_LIMIT" || reason === "TOO_MANY_TICKS");
 
   const facts = [
     ["Token", `${symbol}, ${token.address}`],
@@ -162,20 +200,17 @@ function reportText(bytes: Uint8Array, meta: SnapshotMeta, asset: QuoteAsset): s
   ];
   const quoted = sizes.some(({ best }) => best.source === "hook");
   const sales = sizes.map(({ bps, amount, faceValue, best: { source, out } }) => {
-    const size = [`${formatUnits(BigInt(bps), 2)}%`, tokens(amount)];
+    const size = [percent(bps), tokens(amount)];
     if (source === "none") return [...size, "Not quoted", ""];
     const mark = quoted ? (source === "hook" ? " *" : "  ") : "";
     return [...size, `${money(out)}${mark}`, formatRatio(out, faceValue) ?? ""];
   });
-  const whole = sizes.at(-1);
   const notes = [
     quoted && "* From Uniswap's quoter, because the pool uses a hook that can change a sale.",
-    whole?.best.source === "engine" &&
-      whole.sold < whole.amount &&
-      `The pools run dry after ${tokens(whole.sold)}. The rest couldn't be sold at any price.`,
     meta.v2 && `This token also has a Uniswap v2 pair, ${meta.v2.pair}. Reports cover v3 and v4 pools only.`,
   ].filter((note) => typeof note === "string");
   return [
+    `${answerText(sizes, { tokens, money }, hasOthers)}\n`,
     table(facts),
     table([["Sale", "Tokens", "Exit value", "Of face value"], ...sales], [0, 1, 2, 3]),
     ...(notes.length > 0 ? [`${notes.join("\n")}\n`] : []),
