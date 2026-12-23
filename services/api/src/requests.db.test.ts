@@ -139,6 +139,47 @@ describe("asking for a report", () => {
     for (const left of [other, (await take()).id]) await finish(left, { hash: hash(3) });
   });
 
+  it("gives the report of a job that ends while somebody asks", async () => {
+    const token = newToken();
+    const queue = reportQueue(boss);
+    const running = async (job: ReportJob) => {
+      // The last moment at which it can end. Its report is there already.
+      await database.db.insert(reports).values(reportRow(21, { token }));
+      return queue.running(job);
+    };
+    expect(await hashIn(askFor(api({ queue: { ...queue, running } }), token, "ETH"))).toBe(hash(21));
+  });
+
+  it("makes one job for each token, however many ask and however fast it's done", async () => {
+    const app = api();
+    const wanted = Array.from({ length: 10 }, newToken);
+    const made: Address[] = [];
+    let isOver = false;
+    const reporter = async () => {
+      for (;;) {
+        const [job] = await boss.fetch<ReportJob>(REPORT_QUEUE);
+        if (job) {
+          const n = 100 + made.push(job.data.token);
+          await database.db.insert(reports).values(reportRow(n, { token: job.data.token }));
+          await finish(job.id, { hash: hash(n) });
+        } else if (isOver) return;
+      }
+    };
+    const seen = new Set<number>();
+    const visitor = async (first: number) => {
+      for (let i = 0; i < 20; i++) {
+        const { status } = await askFor(app, wanted[(first + i) % wanted.length] as Address, "ETH");
+        seen.add(status);
+      }
+    };
+    const visitors = Promise.all(Array.from({ length: 40 }, (_, i) => visitor(i))).finally(() => {
+      isOver = true;
+    });
+    await Promise.all([visitors, reporter()]);
+    expect([...made].sort()).toEqual([...wanted].sort());
+    expect([...seen].sort()).toEqual([200, 202]);
+  });
+
   it("refuses to sell an asset for itself, and assets that the chain doesn't have", async () => {
     const app = api();
     expect(await refusal(askFor(app, WETH, "ETH"))).toEqual(noPools("ETH"));
@@ -223,7 +264,7 @@ describe("the daily limit", () => {
   it("counts what was made since midnight UTC, whether it worked or not", async () => {
     const { db, close } = await createTestDatabase(inject("databaseUrl"));
     const job = "0190a0b0-0000-7000-8000-000000000001";
-    const queue = { request: async () => job, find: async () => null };
+    const queue = { running: async () => null, request: async () => job, find: async () => null };
     const app = (limits: Partial<AppContext>) => testApi(db, { queue, ...limits }).app;
     const allowed = (reportsPerDay: number) => app({ reportsPerDay });
     const today = sql`date_trunc('day', now(), 'UTC')`;

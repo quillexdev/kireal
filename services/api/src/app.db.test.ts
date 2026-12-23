@@ -16,7 +16,11 @@ beforeAll(async () => {
 afterAll(() => database.close());
 afterEach(() => database.db.delete(settings));
 
-const queue = { request: async () => "0190a0b0-0000-7000-8000-000000000001", find: async () => null };
+const queue = {
+  running: async () => null,
+  request: async () => "0190a0b0-0000-7000-8000-000000000001",
+  find: async () => null,
+};
 const api = (changes: Partial<AppContext> = {}) => testApi(database.db, { queue, ...changes });
 /** An API whose first question always fails like this. */
 const broken = (error: unknown) => api({ settings: () => Promise.reject(error) });

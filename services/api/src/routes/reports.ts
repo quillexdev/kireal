@@ -5,6 +5,7 @@ import { quoteAssets, quoteTokens } from "@kireal/chain";
 import { type ChainCheck, reportFailures, reportStages, reports } from "@kireal/db";
 import { type Address, type Hex, KirealError } from "@kireal/engine";
 import { memo } from "@kireal/service-shared/memo";
+import type { ReportJob } from "@kireal/service-shared/queue";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { TypedResponse } from "hono";
 import type { AppContext, AppEnv } from "../context.ts";
@@ -114,6 +115,33 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
     return rows[0]?.full ?? false;
   });
 
+  /** The newest report, if it still counts as new. */
+  const freshReport = async ({ token, quote }: ReportJob): Promise<Hex | null> => {
+    const { rows } = await db.execute<{ hash: Hex }>(sql`
+      select hash from (
+        select ${reports.hash}, ${reports.createdAt}, ${reports.blockNumber}, ${size} as size from ${reports}
+        where ${reports.token} = ${token} and ${reports.quote} = ${quote} order by ${reports.blockNumber} desc limit 10
+      ) as newest
+      where created_at > now() - make_interval(secs => greatest(${FRESH_SECONDS}::int, size / ${BYTES_PER_SECOND}::int))
+      order by block_number desc limit 1`);
+    return rows[0]?.hash ?? null;
+  };
+  /**
+   * Finds or makes the job for a report. The reporter stores a report before it ends its job. So if no job is running any
+   * more, its report is there, as long as somebody looks in this order. Equal requests share one answer. Otherwise, one
+   * of them could make a second job after another one's has already finished.
+   */
+  const jobOrReport = memo<{ readonly hash: Hex } | { readonly jobId: string }>(
+    { ttlMs: 0, max: 1_000 },
+    async (wanted) => {
+      const job = JSON.parse(wanted) as ReportJob;
+      const jobId = await queue.running(job);
+      if (jobId !== null) return { jobId };
+      const hash = await freshReport(job);
+      return hash === null ? { jobId: await queue.request(job) } : { hash };
+    },
+  );
+
   app.openapi(askRoute, async (c) => {
     const { address: token } = c.req.valid("param");
     const { quote } = c.req.valid("json");
@@ -123,18 +151,14 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
       throw new KirealError("NO_POOLS", { quote });
     }
     c.header("Cache-Control", "no-store");
-    const { rows } = await db.execute<{ hash: Hex }>(sql`
-      select hash from (
-        select ${reports.hash}, ${reports.createdAt}, ${reports.blockNumber}, ${size} as size from ${reports}
-        where ${reports.token} = ${token} and ${reports.quote} = ${quote} order by ${reports.blockNumber} desc limit 10
-      ) as newest
-      where created_at > now() - make_interval(secs => greatest(${FRESH_SECONDS}::int, size / ${BYTES_PER_SECOND}::int))
-      order by block_number desc limit 1`);
-    if (rows[0]) return c.json({ hash: rows[0].hash }, 200);
+    const job: ReportJob = { token, quote };
+    const hash = await freshReport(job);
+    if (hash !== null) return c.json({ hash }, 200);
 
     if (!c.get("signed")) requests.take(clientOf(c));
     if (await full()) throw new KirealError("REPORTS_BUSY");
-    return c.json({ jobId: await queue.request({ token, quote }) }, 202);
+    const found = await jobOrReport(JSON.stringify(job));
+    return "hash" in found ? c.json(found, 200) : c.json(found, 202);
   });
 
   app.openapi(jobRoute, async (c) => {

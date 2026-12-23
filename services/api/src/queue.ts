@@ -8,25 +8,29 @@ export interface QueuedReport {
   readonly outcome: ReportOutcome | null;
 }
 export interface ReportQueue {
-  /** The job that makes this report: a new one, or the one that waits or runs already. */
+  /** The job for this report that waits or runs already. */
+  running(job: ReportJob): Promise<string | null>;
+  /** A new job for this report, or the one that somebody else has just made. */
   request(job: ReportJob): Promise<string>;
   find(id: string): Promise<QueuedReport | null>;
 }
 
 export function reportQueue(boss: PgBoss): ReportQueue {
+  const running = async (job: ReportJob): Promise<string | null> => {
+    const [newest] = await boss.findJobs<ReportJob>(REPORT_QUEUE, {
+      where: { singletonKey: jobKey(job) },
+      orderBy: { createdOn: "desc" },
+      limit: 1,
+    });
+    return newest && ["created", "retry", "active"].includes(newest.state) ? newest.id : null;
+  };
   return {
+    running,
     async request(job) {
-      const singletonKey = jobKey(job);
       // The other job can finish between the two questions. Then there is room for a new one.
       for (let round = 0; round < 5; round++) {
-        const id = await boss.send(REPORT_QUEUE, job, { singletonKey });
+        const id = (await boss.send(REPORT_QUEUE, job, { singletonKey: jobKey(job) })) ?? (await running(job));
         if (id !== null) return id;
-        const [newest] = await boss.findJobs<ReportJob>(REPORT_QUEUE, {
-          where: { singletonKey },
-          orderBy: { createdOn: "desc" },
-          limit: 1,
-        });
-        if (newest && ["created", "retry", "active"].includes(newest.state)) return newest.id;
       }
       throw new Error("The queue neither takes the job nor has it");
     },

@@ -29,7 +29,8 @@ afterAll(() => database.close());
 afterEach(() => vi.useRealTimers());
 
 const JOB = "0190a0b0-0000-7000-8000-000000000001";
-const newApp = () => testApi(database.db, { queue: { request: async () => JOB, find: async () => null } }).app;
+const queue = { running: async () => null, request: async () => JOB, find: async () => null };
+const newApp = () => testApi(database.db, { queue }).app;
 const from = (client: string, more: Readonly<Record<string, string>> = {}) => ({
   headers: { "X-Real-IP": client, ...more },
 });

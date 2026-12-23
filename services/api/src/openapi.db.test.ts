@@ -32,7 +32,11 @@ afterAll(() => database.close());
 
 const JOB = "0190a0b0-0000-7000-8000-000000000001";
 const waiting: QueuedReport = { id: JOB, state: "waiting", outcome: null };
-const queue = { request: async () => JOB, find: async (id: string) => (id === JOB ? waiting : null) };
+const queue = {
+  running: async () => null,
+  request: async () => JOB,
+  find: async (id: string) => (id === JOB ? waiting : null),
+};
 const api = (changes: Partial<AppContext> = {}) => testApi(database.db, { queue, ...changes });
 
 const documentOf = async (app: App): Promise<ApiDocument> =>

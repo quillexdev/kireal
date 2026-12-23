@@ -71,6 +71,7 @@ export function testApi(db: Database, changes: Partial<AppContext> = {}): TestAp
     client,
     head,
     queue: {
+      running: () => Promise.reject(new Error("This test has no queue")),
       request: () => Promise.reject(new Error("This test has no queue")),
       find: async () => null,
     },
