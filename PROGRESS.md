@@ -60,8 +60,11 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 - Checks on the workbench, on the pushed commit: `node scripts/wb.mjs "<command>" "<command>"`. All commands run at the
   same time. `node scripts/wb.mjs fix` formats the pushed commit there and applies the difference here.
 - S2: `pnpm exec vitest run packages/engine packages/cli`
-- S3, first: `cd contracts && node script/collect-artifacts.mjs && forge build && node script/check-build.mjs && node script/parity-cases.mjs >/dev/null && forge fmt --check src test script && node script/check-coverage.mjs`
-- S3, then at the same time: `forge test --threads 4 --match-contract "LocksInvariant"`, `forge test --no-match-contract "V[34]Parity|Invariant"`, `forge test --match-contract "V[34]Parity"`, `node contracts/script/mutate.mjs 3 1/3` (and 2/3, 3/3). Slither and coverage run in a copy of the folder, because they write to `out/`: `slither . --config-file slither.config.json` and `forge coverage`
+- S3, about a minute: `node contracts/script/collect-artifacts.mjs && node contracts/script/parity-cases.mjs >/dev/null`,
+  then in `contracts`: `forge fmt --check src lens test script`, `forge build -j 2`, `node script/check-build.mjs`,
+  `forge test -j 2`, `node script/check-coverage.mjs`, `node script/check-compiler.mjs`. At the same time in copies of
+  their own, after the same first line: `node contracts/script/mutate.mjs 1 1/3` (and 2/3, 3/3), and in `contracts`
+  `slither . --config-file slither.config.json`. Each `wb.mjs` command gets its own copy when it has `--dirty`
 - S4: `node scripts/engine-release.mjs` builds, checks and publishes. It needs a new version in `engine/rust/Cargo.toml`
 
 - Deploying a service: commit and push, make a clean copy of that commit (`git worktree add --detach <folder> <commit>`,
