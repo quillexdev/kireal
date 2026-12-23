@@ -73,8 +73,8 @@ describe("schema", () => {
       })
       .sort();
     await database.close();
-    // No version writes this one any more, so a later file can drop it.
-    expect(actual).toEqual([...expected, "v4_pools.swap_hook bool NO"].sort());
+    // Nothing uses this one any more. A later file can drop it, once no running version names it.
+    expect(actual).toEqual([...expected, "tokens.created_block int8 YES"].sort());
   });
 
   it("keeps the largest amounts and raw bytes exact", async () => {

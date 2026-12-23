@@ -90,6 +90,7 @@ const checkingText = (lastAnswer: number | null) =>
 
 const ENOUGH = "Once there's enough, everything else happens by itself.";
 const EXPLANATIONS: Record<Exclude<NextStep["kind"], "funds">, string> = {
+  pricing: "This page changes by itself.",
   working: "This page changes by itself.",
   watching: "The checks for mainnet run after that.",
   failed: "Nothing goes to mainnet before all of them pass.",
@@ -110,7 +111,7 @@ function WhatToDo({ next, launch }: { readonly next: NextStep; readonly launch: 
       return next.network === "testnet" ? (
         <TestnetFunds
           address={next.address}
-          required={BigInt(launch.testnet.requiredWei)}
+          required={BigInt(launch.testnet.requiredWei ?? next.missing)}
           balance={BigInt(launch.testnet.balanceWei)}
         />
       ) : (

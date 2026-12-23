@@ -11,12 +11,15 @@ const LEVELS = {
   RECOMPUTE_MISMATCH: "critical",
   LOCK_DRIFT: "critical",
   ENGINE_HASH: "critical",
+  INDEX_GAP: "critical",
   SOURCES_DISAGREE: "high",
   AUTOPILOT_STOPPED: "high",
   REPORT_FAILURES: "high",
   INDEXER_LAG: "high",
   DATABASE_FULL: "high",
   NEW_FEE_TIER: "high",
+  SERVICE_DOWN: "high",
+  JOB_OVERDUE: "high",
   BACKUP_FAILED: "medium",
 } as const;
 export type AlarmName = keyof typeof LEVELS;

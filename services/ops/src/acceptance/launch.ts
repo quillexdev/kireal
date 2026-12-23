@@ -186,14 +186,15 @@ export async function launchSuite(
         "The autopilot's first news",
         async () => {
           const { testnet } = await launch().catch(() => ({ testnet: null }));
-          return testnet?.state === "waiting_for_funds" && BigInt(testnet.requiredWei) > 0n && launch();
+          return testnet?.state === "waiting_for_funds" && testnet.requiredWei !== null && launch();
         },
         180,
       );
       equal([news.testnet.address, news.testnet.balanceWei], [treasury, "0"], "who needs funds, and what is there");
       saysNothingAboutMainnet(news);
       const { title, wei } = await askedFor("testnet");
-      ensure(wei >= BigInt(news.testnet.requiredWei), `The page asks for less than ${news.testnet.requiredWei} wei`);
+      const needed = BigInt(news.testnet.requiredWei ?? 0);
+      ensure(needed > 0n && wei >= needed, `The page asks for ${wei} wei, and ${needed} are needed`);
       await untilSteps("The first interruption", 5, () => !left.has("T1"));
       await sleep(Math.max(0, begin + OWNER_SECONDS * 1_000 - Date.now()), life.signal);
       equal([await nonceOf(treasury), await client.getBalance({ address: treasury })], [0, 0n], "before the payment");

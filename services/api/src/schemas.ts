@@ -21,6 +21,9 @@ export const asset = z.enum(["ETH", "USDG"]);
 const words = z.string().nullable().openapi({
   description: "Written by whoever made the token. Show it as plain text, together with the address.",
 });
+const correction = z.string().nullable().openapi({
+  description: "What turned out to be wrong with this report, in Kireal's words. Null if nothing is known to be.",
+});
 
 export const errorSchema = z
   .object({ error: z.object({ code: z.enum(API_CODES), message: z.string(), requestId: z.string() }) })
@@ -129,6 +132,7 @@ export const reportSchema = z
     engines: z.object({ a: z.string(), b: z.string(), level: z.enum(["rust", "rattle-safe", "rattle-proved"]) }),
     snapshotBytes: z.int().openapi({ description: "The size of the snapshot before compression" }),
     createdAt: seconds,
+    correction,
     anchors: z.array(anchorSchema).openapi({ description: "The oldest 20" }),
     anchorCount: z.int(),
   })
@@ -146,14 +150,24 @@ export const reportItem = z
     face: amount,
     exitFull: amount.nullable().openapi({ description: "What the whole sellable supply gets. Null if nobody knows." }),
     chainCheck,
+    correction,
     createdAt: seconds,
   })
   .openapi("ReportItem");
 export type ReportItem = z.infer<typeof reportItem>;
 
 export const historyPoint = z
-  .object({ hash, blockTime: seconds, face: amount, exitFull: amount.nullable() })
+  .object({
+    hash,
+    blockNumber: z.string(),
+    blockTime: seconds,
+    face: amount,
+    exitFull: amount.nullable(),
+    chainCheck,
+    correction,
+  })
   .openapi("HistoryPoint");
+export type HistoryPoint = z.infer<typeof historyPoint>;
 
 export const jobSchema = z
   .object({

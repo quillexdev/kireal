@@ -1,10 +1,20 @@
-import type { Job, Lock, LockDetail, Report, ReportItem, Status, Token, TokenRef } from "@kireal/api/schemas";
+import type {
+  HistoryPoint,
+  Job,
+  Lock,
+  LockDetail,
+  Report,
+  ReportItem,
+  Status,
+  Token,
+  TokenRef,
+} from "@kireal/api/schemas";
 import type { ApiCode } from "@kireal/engine/errors";
 import type { Address, Hex } from "@kireal/engine/types";
 import { ApiError } from "./errors";
 import { site } from "./site";
 
-export type { Job, Lock, LockDetail, Report, ReportItem, Status, Token, TokenRef };
+export type { HistoryPoint, Job, Lock, LockDetail, Report, ReportItem, Status, Token, TokenRef };
 export type Asset = "ETH" | "USDG";
 export const ASSETS = { ETH: { symbol: "ETH", decimals: 18 }, USDG: { symbol: "USDG", decimals: 6 } } as const;
 
@@ -19,7 +29,11 @@ export interface Config {
   readonly locksOpen: boolean;
   /** When that began, in Unix seconds. Null while it isn't so, or if nobody wrote it down. */
   readonly locksOpenSince: number | null;
+  /** New locks aren't offered for now. Existing ones work as before. */
+  readonly newLocksPaused: boolean;
   readonly siteOpen: boolean;
+  /** What every page says first. `since` is in Unix seconds. */
+  readonly notice: { readonly text: string; readonly since: number } | null;
   readonly quotes: readonly { readonly asset: Asset; readonly address: Address; readonly decimals: number }[];
   readonly version: string;
   readonly commit: string;
@@ -27,12 +41,6 @@ export interface Config {
 export interface Page<T> {
   readonly items: readonly T[];
   readonly nextCursor: string | null;
-}
-export interface HistoryPoint {
-  readonly hash: Hex;
-  readonly blockTime: number;
-  readonly face: string;
-  readonly exitFull: string | null;
 }
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {

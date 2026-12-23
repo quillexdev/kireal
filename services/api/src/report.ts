@@ -12,13 +12,13 @@ const decompress = promisify(gunzip);
 const MAX_ANCHORS = 20;
 /** The bit pattern that v4 uses for "the hook decides the fee". */
 const DYNAMIC_FEE = 0x800000;
-/** Reports never change, so the ones that people look at right now are kept. Their anchors aren't part of this. */
+/** Reports never change, so the ones that people look at right now are kept. What is added later isn't part of this. */
 const KEPT = 200;
 const kept = new Map<Hex, Described>();
 /** Reports that are being read. A link that many people open at once is only read for the first one. */
 const reading = new Map<Hex, Promise<Described | null>>();
 
-type Described = Omit<Report, "anchors" | "anchorCount">;
+type Described = Omit<Report, "correction" | "anchors" | "anchorCount">;
 type Row = typeof reports.$inferSelect;
 
 async function findReport(db: Database, hash: Hex): Promise<Described | null> {
@@ -51,7 +51,7 @@ export async function readReport(db: Database, hash: Hex): Promise<Report | null
   const report = await findReport(db, hash);
   if (!report) return null;
   const mine = eq(anchors.reportHash, hash);
-  const [first, [total]] = await Promise.all([
+  const [first, [total], [own]] = await Promise.all([
     db
       .select({ by: anchors.byAddress, time: anchors.blockTime, tx: anchors.txHash, first: anchors.first })
       .from(anchors)
@@ -59,9 +59,11 @@ export async function readReport(db: Database, hash: Hex): Promise<Report | null
       .orderBy(desc(anchors.first), anchors.blockNumber, anchors.logIndex)
       .limit(MAX_ANCHORS),
     db.select({ count: count() }).from(anchors).where(mine),
+    db.select({ correction: reports.correction }).from(reports).where(eq(reports.hash, hash)),
   ]);
   return {
     ...report,
+    correction: own?.correction ?? null,
     anchors: first.map(({ time, ...anchor }) => ({ ...anchor, at: unix(time) })),
     anchorCount: total?.count ?? 0,
   };

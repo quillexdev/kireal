@@ -37,6 +37,8 @@ describe("the configuration", () => {
       siteOpen: false,
       locksOpen: false,
       locksOpenSince: null,
+      newLocksPaused: false,
+      notice: null,
       quotes: [
         { asset: "ETH", address: address(0), decimals: 18 },
         { asset: "USDG", address: MAINNET.uniswap.usdg, decimals: 6 },
@@ -81,6 +83,28 @@ describe("the configuration", () => {
       [false, false],
       [false, false],
     ]);
+  });
+});
+
+describe("what the site says when something is wrong", () => {
+  it("is a notice on every page, and a pause for new locks that leaves the old ones alone", async () => {
+    const said = async () => {
+      const { notice, newLocksPaused, locksOpen } = await config({ env: "staging", watch: { ready: true } });
+      return { notice, newLocksPaused, locksOpen };
+    };
+    expect(await said()).toEqual({ notice: null, newLocksPaused: false, locksOpen: true });
+    const updatedAt = new Date(1_800_000_000_999);
+    await database.db.insert(settings).values([
+      { key: "notice", value: "Reports with a v4 pool were too high until today.", updatedAt },
+      { key: "new_locks_paused", value: true },
+    ]);
+    expect(await said()).toEqual({
+      notice: { text: "Reports with a v4 pool were too high until today.", since: 1_800_000_000 },
+      newLocksPaused: true,
+      locksOpen: true,
+    });
+    await database.db.update(settings).set({ value: false });
+    expect(await said()).toEqual({ notice: null, newLocksPaused: false, locksOpen: true });
   });
 });
 

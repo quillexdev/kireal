@@ -2,7 +2,7 @@ import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { quoteAssets, quoteTokens } from "@kireal/chain";
-import { reportFailures, reportStages, reports } from "@kireal/db";
+import { type ChainCheck, reportFailures, reportStages, reports } from "@kireal/db";
 import { type Address, type Hex, KirealError } from "@kireal/engine";
 import { memo } from "@kireal/service-shared/memo";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -179,6 +179,7 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
         exitFull: reports.exitFull,
         exitFullKnown: reports.exitFullKnown,
         chainCheck: reports.chainCheck,
+        correction: reports.correction,
         createdAt: reports.createdAt,
         micros,
         symbol: sql<string | null>`${reports.meta} ->> 'symbol'`,
@@ -212,6 +213,7 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
           face: String(row.face),
           exitFull: row.exitFullKnown ? String(row.exitFull) : null,
           chainCheck: row.chainCheck,
+          correction: row.correction,
           createdAt: unix(row.createdAt),
         })),
         nextCursor: rows.length > limit && end ? `${end.micros}-${end.hash}` : null,
@@ -225,16 +227,31 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
     const [token, quote] = key.split(":") as [Address, "ETH" | "USDG"];
     const time = reports.blockTime;
     const { rows } = await heavy(() =>
-      db.execute<{ hash: Hex; time: string; face: string; exit: string | null }>(sql`
+      db.execute<{
+        hash: Hex;
+        block: string;
+        time: string;
+        face: string;
+        exit: string | null;
+        checked: ChainCheck;
+        correction: string | null;
+      }>(sql`
         with mine as (
           select ${reports.hash} as hash, ${time} as time, ${reports.face}::text as face, ${reports.blockNumber} as block,
             case when ${reports.exitFullKnown} then ${reports.exitFull}::text end as exit,
+            ${reports.chainCheck} as checked, ${reports.correction} as correction,
             (${time} - min(${time}) over ()) * ${HISTORY_POINTS} / (max(${time}) over () - min(${time}) over () + 1) as part
           from ${reports} where ${reports.token} = ${token} and ${reports.quote} = ${quote})
-        select distinct on (part) hash, time, face, exit from mine
+        select distinct on (part) hash, block, time, face, exit, checked, correction from mine
         order by part, case when part = 0 then block end, block desc`),
     );
-    return rows.map(({ hash, time, face, exit }) => ({ hash, blockTime: Number(time), face, exitFull: exit }));
+    return rows.map(({ block, time, exit, checked, ...row }) => ({
+      ...row,
+      blockNumber: block,
+      blockTime: Number(time),
+      exitFull: exit,
+      chainCheck: checked,
+    }));
   });
   app.openapi(historyRoute, async (c) => {
     const { address } = c.req.valid("param");

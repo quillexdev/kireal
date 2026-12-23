@@ -262,6 +262,16 @@ describe("a report", () => {
     expect((await one(HASHES.S5)).anchorCount).toBe(1);
   });
 
+  it("says what turned out to be wrong with it, also if somebody has just read it", async () => {
+    const mine = eq(reports.hash, HASHES.S5);
+    const before = await one(HASHES.S5);
+    expect(before.correction).toBeNull();
+    await database.db.update(reports).set({ correction: "Too high by up to 2%" }).where(mine);
+    expect(await one(HASHES.S5)).toEqual({ ...before, correction: "Too high by up to 2%" });
+    await database.db.update(reports).set({ correction: null }).where(mine);
+    expect(await one(HASHES.S5)).toEqual(before);
+  });
+
   it("is found by its hash in capital letters too, but not by anything else", async () => {
     expect(await one(upper(HASHES.S1))).toEqual(await one(HASHES.S1));
     const missing = { status: 404, code: "REPORT_NOT_FOUND", message: "This report doesn't exist." };
@@ -444,6 +454,7 @@ describe("the list of reports", () => {
       face: "100",
       exitFull: "50",
       chainCheck: "match",
+      correction: null,
     });
     // Nobody could say what the whole supply gets, which isn't the same as nothing.
     expect(await found(`token=${mixed}&quote=USDG`)).toMatchObject([{ chainCheck: "partial", exitFull: null }]);
@@ -476,7 +487,15 @@ describe("the history of a token", () => {
     return items;
   };
   const shown = (row: ReturnType<typeof reportRow> | undefined) =>
-    row && { hash: row.hash, blockTime: row.blockTime, face: String(row.face), exitFull: String(row.exitFull) };
+    row && {
+      hash: row.hash,
+      blockNumber: String(row.blockNumber),
+      blockTime: row.blockTime,
+      face: String(row.face),
+      exitFull: String(row.exitFull),
+      chainCheck: row.chainCheck,
+      correction: null,
+    };
 
   it("is empty, or one point, or every report while there are few", async () => {
     expect(await history(address(0x4fff))).toEqual([]);
@@ -490,11 +509,11 @@ describe("the history of a token", () => {
 
   it("belongs to one asset, and says when nobody knows what the supply gets", async () => {
     const { token, rows } = await tokenWith([0, 1_000]);
-    await database.db
-      .insert(reports)
-      .values(reportRow(77, { token, quote: "USDG", blockTime: START, exitFull: 0n, exitFullKnown: false }));
+    const unknown = { exitFull: 0n, exitFullKnown: false, chainCheck: "differs", correction: "Too high" } as const;
+    await database.db.insert(reports).values(reportRow(77, { token, quote: "USDG", blockTime: START, ...unknown }));
     expect(await history(token)).toEqual(rows.map(shown));
-    expect(await history(token, "USDG")).toEqual([{ hash: hash(77), blockTime: START, face: "100", exitFull: null }]);
+    const only = { hash: hash(77), blockNumber: "77", blockTime: START, face: "100", exitFull: null };
+    expect(await history(token, "USDG")).toEqual([{ ...only, chainCheck: "differs", correction: "Too high" }]);
     for (const query of ["", "?quote=", "?quote=eth", "?quote=ETH&quote=USDG"]) {
       expect(await refusal(send(app, `/v1/tokens/${token}/history${query}`)), query).toEqual(BAD_REQUEST);
     }

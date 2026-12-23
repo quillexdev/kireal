@@ -28,7 +28,14 @@ const configSchema = z
       .int()
       .nullable()
       .openapi({ description: "When that began, in Unix seconds. Null while it isn't so, or on a test network." }),
+    newLocksPaused: z.boolean().openapi({
+      description: "The website doesn't offer new locks for now. Existing ones work as before.",
+    }),
     siteOpen: z.boolean(),
+    notice: z
+      .object({ text: z.string(), since: z.int() })
+      .nullable()
+      .openapi({ description: "What every page of the website says first, and since when, in Unix seconds" }),
     quotes: z.array(z.object({ asset: z.enum(["ETH", "USDG"]), address, decimals: z.int() })),
     sizes: z.array(z.int()).openapi({ description: "Sale sizes in basis points of the sellable supply." }),
     explorerUrl: z.string().nullable(),
@@ -52,7 +59,7 @@ export function configRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
       : { asset, address: chain.uniswap.usdg as string, decimals: 6 },
   );
   app.openapi(route, async (c) => {
-    const { siteOpen, locksOpen, locksOpenSince } = await settings();
+    const { siteOpen, locksOpen, locksOpenSince, newLocksPaused, notice } = await settings();
     c.header("Cache-Control", "public, max-age=5");
     return c.json(
       {
@@ -63,7 +70,9 @@ export function configRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
         contractsReady: watch.ready,
         locksOpen: watch.ready && locksOpen,
         locksOpenSince: watch.ready && locksOpen ? locksOpenSince : null,
+        newLocksPaused,
         siteOpen,
+        notice,
         quotes,
         sizes: [...SIZES],
         explorerUrl: context.explorerUrl,

@@ -41,6 +41,7 @@ describe("a stored report", () => {
       exitFull: 4_124_827_598_968_845_995n,
       exitFullKnown: true,
       chainCheck: "partial",
+      correction: null,
     });
     expect(same(snapshotGzip, report.snapshotFile)).toBe(true);
     expect(same(resultGzip, report.resultFile)).toBe(true);
@@ -78,9 +79,9 @@ describe("a stored report", () => {
   it("keeps the token's row up to date, but not what the indexer knows about it", async () => {
     const firstSeen = new Date("2026-01-01T00:00:00Z");
     // The token once refused to say what it is.
-    await database.db.insert(tokens).values({ address: TOKEN, status: "not_erc20", createdBlock: 5n, firstSeen });
+    await database.db.insert(tokens).values({ address: TOKEN, status: "not_erc20", firstSeen });
     await storeReport(database.db, ETH_REPORT, finished("S2", { symbol: "OLD", name: "Old name" }));
-    const row = { address: TOKEN, decimals: 18, status: "ok", createdBlock: 5n, firstSeen };
+    const row = { address: TOKEN, decimals: 18, status: "ok", firstSeen };
     expect(await tokenRow()).toEqual({ ...row, symbol: "OLD", name: "Old name" });
     await storeReport(database.db, ETH_REPORT, finished("S5", { symbol: "NEW", name: "New name" }));
     expect(await tokenRow()).toEqual({ ...row, symbol: "NEW", name: "New name" });

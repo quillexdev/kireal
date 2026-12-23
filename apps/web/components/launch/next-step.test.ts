@@ -69,6 +69,18 @@ describe("nextStepOf", () => {
     expect(title({ testnet: { ...testnet, balanceWei: String(ETH) } })).toBe("Deploying and testing. Nothing to do.");
   });
 
+  it("names no amount before the network has said what everything costs", () => {
+    const pricing = "Asking the network what the deployment costs.";
+    const waiting = { state: "waiting_for_funds", requiredWei: null } as const;
+    expect(title({ testnet: waiting })).toBe(pricing);
+    const passed = { passed: true, checkedAt: NOW };
+    expect(title({ gate: passed, mainnet: { ...waiting, address: MAINNET } })).toBe(pricing);
+    // What is missing there can also be nothing, once the funds have arrived.
+    expect(title({ gate: passed, mainnet: { ...waiting, address: MAINNET, requiredWei: "0" } })).toBe(
+      "Deploying and testing. Nothing to do.",
+    );
+  });
+
   it("counts the hours that the test network is still watched", () => {
     const watching = (since: number | null) =>
       title({ testnet: { state: "watching", steps: [step("T6", "done", NOW), step("T7", "running", since)] } });

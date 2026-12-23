@@ -24,6 +24,7 @@ export function askFor(wei: bigint): string {
 /** What the owner has to do next, or is waiting for. */
 export type NextStep =
   | { readonly kind: "funds"; readonly network: Network; readonly address: string; readonly missing: bigint }
+  | { readonly kind: "pricing" }
   | { readonly kind: "working" }
   | { readonly kind: "watching"; readonly hours: number | null }
   | { readonly kind: "failed"; readonly items: Launch["gate"]["items"] }
@@ -38,10 +39,16 @@ export function nextStepOf({ testnet, gate, mainnet }: Launch, now: number): Nex
   if (mainnet.state === "done") return { kind: "live" };
   if (mainnet.state === "running") return { kind: "working" };
   // The API only names this address after the checks have passed. This makes sure of it once more.
-  if (mainnet.state === "waiting_for_funds" && gate.passed && mainnet.address && mainnet.requiredWei) {
-    return { kind: "funds", network: "mainnet", address: mainnet.address, missing: BigInt(mainnet.requiredWei) };
+  if (mainnet.state === "waiting_for_funds" && gate.passed && mainnet.address) {
+    // For this network it's what is still missing, and the balance isn't told.
+    if (mainnet.requiredWei === null) return { kind: "pricing" };
+    const missing = BigInt(mainnet.requiredWei);
+    return missing > 0n
+      ? { kind: "funds", network: "mainnet", address: mainnet.address, missing }
+      : { kind: "working" };
   }
   if (testnet.state === "waiting_for_funds") {
+    if (testnet.requiredWei === null) return { kind: "pricing" };
     const missing = BigInt(testnet.requiredWei) - BigInt(testnet.balanceWei);
     if (missing > 0n) return { kind: "funds", network: "testnet", address: testnet.address, missing };
   }
@@ -65,6 +72,8 @@ export function titleOf(next: NextStep): string {
       return next.network === "testnet"
         ? `Send ${askFor(next.missing)} testnet ETH to deploy the contracts.`
         : `Ready for mainnet. Sending ${askFor(next.missing)} ETH to this address starts the mainnet deployment.`;
+    case "pricing":
+      return "Asking the network what the deployment costs.";
     case "working":
       return "Deploying and testing. Nothing to do.";
     case "watching":

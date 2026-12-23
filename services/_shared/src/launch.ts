@@ -2,7 +2,8 @@ import { z } from "zod";
 
 // What /launch shows (docs/11 section 9). The autopilot writes it as one piece, and the API only passes it on.
 
-const address = z.string().regex(/^0x[0-9a-f]{40}$/);
+/** With its checksum, because the owner's funds go there. */
+const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 const wei = z.string().regex(/^\d+$/);
 /** Unix seconds. */
 const time = z.int().nullable();
@@ -22,7 +23,8 @@ export const launchSchema = z.object({
   testnet: z.object({
     state: z.enum(["waiting_for_funds", "running", "watching", "done", "needs_agent"]),
     address,
-    requiredWei: wei,
+    /** Null until the network has said what everything costs. */
+    requiredWei: wei.nullable(),
     balanceWei: wei,
     steps: z.array(launchStep),
   }),
@@ -33,7 +35,7 @@ export const launchSchema = z.object({
   }),
   mainnet: z.object({
     state: z.enum(["locked", "waiting_for_funds", "running", "done", "needs_agent"]),
-    /** Both are null until the gate has passed, so that nobody sends funds too early. */
+    /** Null until the gate has passed, so that nobody sends funds too early. The amount can come a little later. */
     address: address.nullable(),
     requiredWei: wei.nullable(),
     steps: z.array(launchStep),

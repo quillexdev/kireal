@@ -43,7 +43,6 @@ export const tokens = pgTable("tokens", {
   symbol: text("symbol"),
   name: text("name"),
   decimals: integer("decimals"),
-  createdBlock: block("created_block"),
   firstSeen: time("first_seen").notNull().defaultNow(),
   status: text("status").$type<"ok" | "not_erc20" | "bad_decimals">().notNull().default("ok"),
 });
@@ -77,6 +76,8 @@ export const reports = pgTable("reports", {
   checks: jsonb("checks").notNull(),
   meta: jsonb("meta").notNull(),
   createdAt: time("created_at").notNull().defaultNow(),
+  /** What turned out to be wrong with it. It's the only thing about a report that people write. */
+  correction: text("correction"),
 });
 
 export const reportFailures = pgTable("report_failures", {
@@ -143,18 +144,6 @@ export const anchors = pgTable(
     blockTime: time("block_time").notNull(),
   },
   (t) => [primaryKey({ columns: [t.txHash, t.logIndex] })],
-);
-
-export const contractArtifacts = pgTable(
-  "contract_artifacts",
-  {
-    name: text("name").notNull(),
-    commit: text("commit").notNull(),
-    standardJson: jsonb("standard_json").notNull(),
-    abi: jsonb("abi").notNull(),
-    bytecode: hash("bytecode").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.name, t.commit] })],
 );
 
 export const settings = pgTable("settings", {
