@@ -34,7 +34,9 @@ export const site = {
 } as const;
 
 export const isProduction = env === "production";
-export const networkName = isProduction ? "Robinhood Chain" : "Robinhood Chain Testnet";
+// Written out once more, so that the other name isn't even in the files of production.
+export const networkName =
+  process.env.NEXT_PUBLIC_APP_ENV === "production" ? "Robinhood Chain" : "Robinhood Chain Testnet";
 
 type Place = "address" | "tx" | "block" | "token";
 /** A page of the block explorer, or null where there is none. */

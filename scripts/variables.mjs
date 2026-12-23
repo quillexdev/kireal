@@ -114,6 +114,26 @@ export function variablesOf(env, service, commit) {
       throw new Error(`${service} has no variables here`);
   }
 }
+/** The variables of the website (docs/11 section 7). Browsers get all of them, so there is no secret among them. */
+export function siteVariablesOf(env) {
+  const { network, api, web, rpc } = PLACES[env];
+  const { CHAIN_ID, RPC_URLS_A, EXPLORER_URL } = NETWORKS[network];
+  const { math, locks, reports } = read("deployments/environments.json")[env];
+  return {
+    NEXT_PUBLIC_APP_ENV: env,
+    NEXT_PUBLIC_CHAIN_ID: CHAIN_ID,
+    NEXT_PUBLIC_SITE_URL: web,
+    NEXT_PUBLIC_API_URL: api,
+    NEXT_PUBLIC_RPC_URL: rpc ?? RPC_URLS_A.split(",")[0],
+    ...(EXPLORER_URL ? { NEXT_PUBLIC_EXPLORER_URL: EXPLORER_URL } : {}),
+    NEXT_PUBLIC_REPO_URL: "https://github.com/quillexdev/kireal",
+    NEXT_PUBLIC_MATH_ADDRESS: math,
+    NEXT_PUBLIC_LOCKS_ADDRESS: locks,
+    NEXT_PUBLIC_REPORTS_ADDRESS: reports,
+    // Vercel then uses the version of pnpm that package.json names.
+    ENABLE_EXPERIMENTAL_COREPACK: "1",
+  };
+}
 /** Staging and production talk to each other, so they sign with the same secret. */
 export const sharedWith = (env, name) =>
   name === "INTERNAL_HMAC_SECRET" && env !== "rehearsal" ? ["staging", "production"] : [env];
