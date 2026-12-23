@@ -15,7 +15,7 @@ async function shownHash(page: Page): Promise<string | undefined> {
   return /0x[0-9a-f]{64}/.exec(await textOf(about))?.[0];
 }
 /** The report that a page shows, as the API has it. */
-const shownReport = async ({ stage }: Site, page: Page): Promise<Report> =>
+export const shownReport = async ({ stage }: Site, page: Page): Promise<Report> =>
   stage.api.get(`/v1/reports/${await shownHash(page)}`, reportSchema);
 
 /** Compares what a page says about a report with the report itself. */
@@ -42,17 +42,29 @@ export async function showsReport(page: Page, report: Report): Promise<void> {
 export const intercept = (page: Page, path: string, answer: (route: Route) => Promise<void>) =>
   page.route((url) => url.pathname === path, answer);
 
+/** From now on, the page of a token gets this as its newest report. It may be a copy with something else in it. */
+export async function pretend(page: Page, report: Report): Promise<void> {
+  const { hash, token } = report;
+  await intercept(page, `/v1/tokens/${token.address}/reports`, (route) => route.fulfill({ json: { hash } }));
+  await intercept(page, `/v1/reports/${hash}`, (route) => route.fulfill({ json: report }));
+}
+
+/** The first step of a report that has to wait for others. */
+const WAITING = "Waiting for its turn";
+
 /** W3, for real: a page of a token that nobody has asked about, up to its first reports. */
 export async function firstReport(site: Site, play: Playground): Promise<string> {
   const { api } = site.stage;
   const token = await play.newToken();
-  await until("The API's first look at a new token", async () => (await api.fetch(`/v1/tokens/${token}`)).ok, 60);
+  // The API remembers for 15 seconds that an address has no token, so it's no use to ask all the time.
+  await until("The API's first look at a new token", async () => (await api.fetch(`/v1/tokens/${token}`)).ok, 60, 3);
   return site.visit({ name: "W3-first" }, async (page) => {
     const started = performance.now();
     await site.open(page, `/t/${token}`);
     const steps = page.getByRole("list", { name: "Making a report" });
     await steps.waitFor();
-    const [reading = "", ...others] = await steps.getByRole("listitem").allInnerTexts();
+    const texts = await steps.getByRole("listitem").allInnerTexts();
+    const [reading = "", ...others] = texts.filter((text) => text !== WAITING);
     ensure(/^Reading pools( at block [\d,]+)?$/.test(reading), `The first step is "${reading}"`);
     equal(others, ["Computing", "Checking with Uniswap"], "the other steps");
     const inEth = await shownReport(site, page);
@@ -113,7 +125,8 @@ export async function slowReport(site: Site, report: Report): Promise<string> {
     await intercept(page, `/v1/jobs/${job.id}`, (route) => route.fulfill({ json: job }));
   };
   const stages = [
-    ["queued", null, "Reading pools"],
+    ["queued", null, WAITING],
+    ["reading", null, "Reading pools"],
     ["reading", "1234567", "Reading pools at block 1,234,567"],
     ["computing", "1234567", "Computing"],
     ["checking", "1234567", "Checking with Uniswap"],
@@ -171,30 +184,56 @@ export async function chainChecks(site: Site, report: Report): Promise<string> {
     return { ...report, chainCheck, sizes };
   };
   const last = legs.length - 1;
-  const copies = [
+  const copies: readonly { readonly shown: Report; readonly row: string }[] = [
     { shown: copy("match", () => "match"), row: "Match" },
     { shown: copy("partial", (n) => (n === last ? "unavailable" : "match")), row: "Not checked" },
     { shown: copy("differs", (n) => (n === last ? "differs" : "match")), row: "Differs" },
     { shown: copy("unavailable", () => "unavailable"), row: "Not checked" },
     { shown: onlyHooked(report), row: amountText(report.sizes.at(-1)?.best.out ?? "0", assetOf(report.quote.asset)) },
   ];
-  const path = `/t/${report.token.address}`;
   await site.visit({ name: "W3-chain-check", signed: true }, async (page) => {
-    let current = report;
-    await intercept(page, `/v1/tokens/${report.token.address}/reports`, (route) =>
-      route.fulfill({ json: { hash: report.hash } }),
-    );
-    await intercept(page, `/v1/reports/${report.hash}`, (route) => route.fulfill({ json: current }));
     for (const { shown, row } of copies) {
-      current = shown;
-      await site.open(page, path);
-      await showsReport(page, shown);
+      await showCopy(site, page, shown);
       const table = section(page, "Pools").getByRole("table").first();
       const checks = await table.getByRole("row").getByRole("cell").last().innerText();
       equal(checks.trim(), row, `the end of the last pool's row, with "${shown.chainCheck}"`);
     }
   });
   return copies.map(({ shown }) => checkText(shown)).join(" / ");
+}
+
+/** Opens the page of a token with a copy of its report, and compares everything that the page says about it. */
+async function showCopy(site: Site, page: Page, copy: Report): Promise<void> {
+  await pretend(page, copy);
+  await site.open(page, `/t/${copy.token.address}`);
+  await showsReport(page, copy);
+}
+
+/** W3, simulated: the answers that the tokens of a test network hardly ever get. */
+export async function otherAnswers(site: Site, report: Report): Promise<string> {
+  const half = (amount: string) => String(BigInt(amount) / 2n);
+  const dry: Report = {
+    ...report,
+    sizes: report.sizes.map((size) => ({ ...size, engine: { ...size.engine, sold: half(size.engine.sold) } })),
+  };
+  const hooked = onlyHooked(report);
+  /** The quoter refuses the largest sales. */
+  const refused = (many: number): Report => ({
+    ...hooked,
+    sizes: hooked.sizes.map((size, i) =>
+      i < hooked.sizes.length - many ? size : { ...size, quotes: [], best: { source: "none", pool: null, out: "0" } },
+    ),
+  });
+  const copies: readonly Report[] = [
+    dry,
+    { ...dry, skippedCount: 1, skippedPools: [{ id: report.hash, reason: "BEYOND_LIMIT" }] },
+    refused(1),
+    refused(hooked.sizes.length),
+  ];
+  await site.visit({ name: "W3-answers", signed: true }, async (page) => {
+    for (const copy of copies) await showCopy(site, page, copy);
+  });
+  return copies.map(answerText).join(" / ");
 }
 
 /** A copy whose only pool has a hook, so all of its numbers come from Uniswap's quoter. */

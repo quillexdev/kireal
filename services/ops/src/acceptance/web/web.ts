@@ -6,15 +6,19 @@ import { opensByItself, readConfig } from "./closed.ts";
 import { homePage, search } from "./home.ts";
 import { reportByKeyboard } from "./keyboard.ts";
 import { type Look, lookAt } from "./look.ts";
+import { staysStill } from "./motion.ts";
 import { placesOf } from "./pages.ts";
 import { recomputes, sharedLink, sizesAndAmounts } from "./report.ts";
 import { nothingIn, Site, WIDTHS } from "./site.ts";
 import { answersQuickly, firstScripts, lighthouses, recomputesQuickly } from "./speed.ts";
 import type { Stage } from "./stage.ts";
-import { chainChecks, firstReport, nextReport, problems, slowReport } from "./token.ts";
+import { chosenTheme } from "./theme.ts";
+import { chainChecks, firstReport, nextReport, otherAnswers, problems, slowReport } from "./token.ts";
 
 /** One page of each layout. Lighthouse needs about 20 seconds for each. */
 const LAYOUTS = ["home", "token", "report", "locks", "lab-curve", "verify", "docs", "status"];
+/** The most different ones are enough to see how a page changes its look. */
+const THEMED = ["home", "report", "lock", "docs"];
 
 /**
  * docs/12 section 6, in a real browser. In production only the parts run that don't need a wallet. The flows of the
@@ -29,6 +33,7 @@ export async function webSuite(t: Suite, stage: Stage): Promise<void> {
     const report = play ? await stage.api.report(await play.newToken(), "ETH") : await newestReport(stage);
     const others = await differentReports(stage, report);
     const places = await placesOf(stage, report);
+    const themed = places.filter(({ name }) => THEMED.includes(name));
     const { locksOpen } = await readConfig(site);
     // These tests look at the same pages, so they're opened only once for all of them.
     let looks: Promise<readonly Look[]> | undefined;
@@ -42,16 +47,23 @@ export async function webSuite(t: Suite, stage: Stage): Promise<void> {
         : t.test("W3", "an old report stays until there is a newer one", () => nextReport(site, report)),
       t.test("W3-steps", "a slow report says what it's doing (simulated)", () => slowReport(site, report)),
       t.test("W3-checks", "every result of the chain check (simulated)", () => chainChecks(site, report)),
+      t.test("W3-answers", "every other kind of answer (simulated)", () => otherAnswers(site, report)),
       t.test("W3-problems", "why there is no report, in words (simulated but one)", () => problems(site, report)),
       t.test("W4", "the slider and own amounts give what the engine gives", async () => {
         const seen = await Promise.all([report, ...others].map((one) => sizesAndAmounts(site, one)));
         return seen.join(". ");
       }),
-      t.test("W5", "a report computed again matches, and a changed file doesn't", () => recomputes(site, report)),
+      t.test("W5", "a report computed again matches, and a changed one doesn't", () => recomputes(site, report)),
       t.test("W6", "a copied link and its picture for messages", () => sharedLink(site, report)),
       ...(play
         ? [
-            t.test("W9", "a report is anchored from its page", () => anchors(site, play, report)),
+            t.test("W9", "a report is anchored from its page, on a slow connection", () =>
+              anchors(site, play, { name: "W9", path: `/r/${report.hash}` }),
+            ),
+            t.test("W9-token", "a report is anchored from the page of its token, on a slow connection", async () => {
+              const { token } = await stage.api.report(await play.newToken(), "ETH");
+              return anchors(site, play, { name: "W9-token", path: `/t/${token.address}` });
+            }),
             t.test("W11", "trouble in the wallet while anchoring", () => walletTrouble(site, play, report)),
           ]
         : []),
@@ -60,6 +72,8 @@ export async function webSuite(t: Suite, stage: Stage): Promise<void> {
         nothingIn(stage, found, "a page is hard to use for somebody");
         return `${places.length} pages at ${WIDTHS.length} widths`;
       }),
+      t.test("W12-theme", "a chosen theme reaches every text, and stays", () => chosenTheme(site, themed)),
+      t.test("W12-motion", "nothing moves for people who asked for less motion", () => staysStill(site, themed)),
       t.test("W12-touch", "on a phone, everything to touch is at least 44 px high", async () => {
         const found = (await look()).flatMap(({ touch }) => touch);
         nothingIn(stage, found, "something is hard to touch");
@@ -99,7 +113,7 @@ export async function webSuite(t: Suite, stage: Stage): Promise<void> {
   }
 }
 
-/** The newest report that has everything the tests need. It's for ETH, because that's what the page of a token starts with. */
+/** The newest report that has everything the tests need. It's for ETH, because the page of a token starts with that. */
 async function newestReport({ api }: Stage): Promise<Report> {
   const { items } = await api.get("/v1/reports?limit=50", pageOf(reportItem));
   for (const { hash, chainCheck, quote, token } of items) {

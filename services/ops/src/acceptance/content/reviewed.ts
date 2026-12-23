@@ -1,8 +1,8 @@
 import type { Reviewed } from "./words.ts";
 
 /**
- * Sentences with "demo", "sample", "safe", "secure" or "100%" that somebody has read and found right. Anything else with
- * one of these words fails the suite. Whoever adds a line has seen the sentence where it stands.
+ * Sentences with "demo", "sample", "safe", "secure" or "100%" that somebody has read and found right. Anything else
+ * with one of these words fails the suite. Whoever adds a line has seen the sentence where it stands.
  */
 export const REVIEWED: readonly Reviewed[] = [
   { text: /^100%$/, reason: "A mark on a scale of sale sizes" },
@@ -14,6 +14,14 @@ export const REVIEWED: readonly Reviewed[] = [
   { text: /^Pools, and what each one takes of a sale of 100%$/, reason: "The name of a table, for the chosen size" },
   { text: /^Pools with a hook, and what the quoter says about a sale of 100%$/, reason: "The same for other pools" },
   { text: /^(?:Takes of a 100% sale|Quote for 100%)$/, reason: "Columns of these tables" },
+  {
+    text: /^For a sale of 100%, a pool with a hook pays more than these pools together\.$/,
+    reason: "Which pools give the exit value of the chosen size",
+  },
+  {
+    text: /^The exit value of a 100% sale is (?:what these pools pay together|the quote for 0x[\da-f]{4}…[\da-f]{4})\.$/,
+    reason: "The same",
+  },
   { text: /^Eight sales, from 0\.1% to 100% of what can be sold$/, reason: "The sizes that a report has" },
   {
     text: /^So each report computes eight sales: 0\.1%, .+ and 100% of the sellable supply\.$/,

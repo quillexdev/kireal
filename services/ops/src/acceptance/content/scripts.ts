@@ -107,7 +107,7 @@ export function keyedUrlsIn(source: string, own: readonly string[]): string[] {
 }
 
 const WORDS = new Set(english);
-/** The account that a script can open: one of these by its private key, or any other by the twelve words of a wallet. */
+/** The account that a script can open: one of these by its private key, or any other by twelve words of a wallet. */
 export function accountIn(source: string, accounts: ReadonlySet<string>): Address | null {
   for (const digits of new Set(source.match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi))) {
     // Most of these numbers are hashes, and a few are too large for a key.

@@ -23,7 +23,7 @@ export async function homePage(site: Site): Promise<string> {
     for (const text of [
       "See what a token can actually be sold for.",
       "Market cap assumes everyone sells at the last price. Kireal works out what the pools would really pay.",
-      "Read every pool at one block Kireal finds the token's Uniswap v3 and v4 pools and copies their state from two separate sources.",
+      "Read every pool at one block Kireal finds the token's Uniswap v3 and v4 pools and copies their state, from two separate sources if both answer.",
       "Set aside what can't be sold Burned tokens, tokens already in the pools, and locked tokens that haven't vested don't count.",
       "Sell it, step by step Two engines run the same integer math as Uniswap's contracts, down to the last unit.",
       "Check it against the chain Uniswap's own quoter prices the same sale at the same block.",

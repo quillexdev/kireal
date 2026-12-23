@@ -26,25 +26,34 @@ export const momentText = (seconds: number) => `${dayText(seconds)}, ${TIME.form
 const pays = ({ best }: Report["sizes"][number]) => best.source !== "none";
 
 /** The first thing that somebody reads about a report. */
-export function answerText({ sizes, token, quote }: Report): string {
+export function answerText(report: Report): string {
+  const { sizes, token, quote } = report;
   const asset = assetOf(quote.asset);
   const whole = sizes.at(-1);
   const largest = sizes.findLast(pays);
   if (!whole || !largest) return "No pool would quote a sale of this token.";
   if (largest !== whole) {
     const { bps, best } = largest;
-    return `The largest sale the pool would quote is ${percent(bps)} of the supply, for ${amountText(best.out, asset)}.`;
+    const paid = amountText(best.out, asset);
+    return `The largest sale the pool would quote is ${percent(bps)} of what can be sold, for ${paid}.`;
   }
   const { amount, faceValue, best, engine } = whole;
   const ratio = ratioText(best.out, faceValue);
   return [
     `If all ${amountText(amount, token)} that can be sold went to the pools now, sellers would get ${amountText(best.out, asset)}.`,
     ...(ratio === null ? [] : [`That's ${ratio} of its ${amountText(faceValue, asset)} face value.`]),
-    ...(best.source === "engine" && BigInt(engine.sold) < BigInt(amount) ? [dryText(engine.sold, token)] : []),
+    ...(best.source === "engine" && BigInt(engine.sold) < BigInt(amount) ? [dryText(report, engine.sold)] : []),
   ].join(" ");
 }
-export const dryText = (sold: bigint | string, token: Unit) =>
-  `The pools run dry after ${amountText(sold, token)}. The rest couldn't be sold at any price.`;
+/** What a page says about a sale of which the pools only take a part. */
+export function dryText({ token, hookedPools, skippedPools, skippedCount }: Report, sold: bigint | string): string {
+  const dry = `run dry after ${amountText(sold, token)}.`;
+  // Nobody knows what such pools would take, and the API only names the first of those that were left out.
+  const isUnknown = ({ reason }: Report["skippedPools"][number]) => ["BEYOND_LIMIT", "TOO_MANY_TICKS"].includes(reason);
+  return hookedPools.length > 0 || skippedCount > skippedPools.length || skippedPools.some(isUnknown)
+    ? `The pools that Kireal can compute ${dry} Others might take some of the rest.`
+    : `The pools ${dry} The rest couldn't be sold at any price.`;
+}
 
 export function checkText({ chainCheck, sizes }: Report): string {
   const checks = sizes.flatMap(({ engine: { legs }, check }) => (legs.length > 0 ? legs : check ? [{ check }] : []));

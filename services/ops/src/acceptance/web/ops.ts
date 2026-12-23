@@ -31,9 +31,7 @@ export function stageOf(context: OpsContext): Stage {
     client,
     log,
     signal: life.signal,
-    // To bring them here:
-    // railway ssh --service ops --environment <name> -- "sh -c 'tar -cz -C /data/pictures . | base64 -w0'" \
-    //   | tail -1 | base64 -d | tar -xz
+    // To bring them here: node scripts/ops.mjs <environment> --get pictures <folder>
     pictures: "/data/pictures",
     secrets: secretsOf(process.env),
     play: env.APP_ENV === "production" || wallets.tests.length === 0 ? null : playground(context),

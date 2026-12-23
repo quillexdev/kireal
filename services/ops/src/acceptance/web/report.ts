@@ -18,10 +18,11 @@ import {
   shortHex,
 } from "./expected.ts";
 import { type Site, says, textOf, until } from "./site.ts";
-import { intercept, section, showsReport } from "./token.ts";
+import { intercept, pretend, section, showsReport } from "./token.ts";
 
 const CUSTOM = "Your amount";
 const NO_CUSTOM = "Custom amounts aren't available, because this token's pools can only be priced by Uniswap's quoter.";
+const WITHOUT_HOOKED = "Pools with a hook don't count here, because only Uniswap's quoter can price them.";
 
 /** W4. The slider and amounts of one's own, against the engine that runs here on the same snapshot. */
 export async function sizesAndAmounts(site: Site, report: Report): Promise<string> {
@@ -75,6 +76,7 @@ export async function sizesAndAmounts(site: Site, report: Report): Promise<strin
       await says(page, NO_CUSTOM);
       return `${token.symbol}: ${sizes.length} sizes, and no amounts of one's own`;
     }
+    if (report.hookedPools.length > 0) await says(page, WITHOUT_HOOKED);
     const field = page.getByRole("textbox", { name: CUSTOM });
     const said = page.locator("main p[aria-live=polite]").last();
     const whole = 10n ** BigInt(token.decimals);
@@ -94,7 +96,7 @@ export async function sizesAndAmounts(site: Site, report: Report): Promise<strin
       const sentence =
         `Selling ${amountText(amount, token)} would get ${amountText(out, asset)}` +
         `${impact === null ? "" : `, ${impact} ${gap < 0n ? "above" : "below"} the current price`}.` +
-        `${used < amount ? ` ${dryText(used, token)}` : ""}`;
+        `${used < amount ? ` ${dryText(report, used)}` : ""}`;
       await until(`"${sentence}"`, async () => (await textOf(said)) === sentence).catch(async (error: Error) => {
         throw new Error(`${error.message}. The page says "${await textOf(said)}"`);
       });
@@ -123,7 +125,10 @@ export async function recompute(page: Page): Promise<Locator> {
   return outcome;
 }
 
-/** W5. The browser computes the report again: from the real snapshot, a changed one, and one that can't be read. */
+/**
+ * W5. The browser computes the report again: from the real snapshot, a changed one, and one that can't be read. It also
+ * notices if the snapshot is right, but not the numbers on the page.
+ */
 export async function recomputes(site: Site, report: Report): Promise<string> {
   const { hash } = report;
   const path = `/r/${hash}`;
@@ -175,10 +180,26 @@ export async function recomputes(site: Site, report: Report): Promise<string> {
       ensure(decodeURIComponent(href ?? "").includes(hash), "The issue doesn't say which report it's about");
     });
   }
-  return "a match, and no match for a changed and a broken file";
+
+  // A report's own page comes from the server with its numbers. The page of a token always asks for them.
+  await site.visit({ name: "W5-numbers", signed: true }, async (page) => {
+    const twice = ({ best, ...size }: Report["sizes"][number]) => ({
+      ...size,
+      best: { ...best, out: String(2n * BigInt(best.out)) },
+    });
+    const wrong = { ...report, sizes: report.sizes.map(twice) };
+    await pretend(page, wrong);
+    await site.open(page, `/t/${report.token.address}`);
+    await showsReport(page, wrong);
+    const outcome = await recompute(page);
+    const words = "No match The report's file is right, but this site shows other numbers for it.";
+    await says(outcome, `${words} Don't rely on them, and tell us about it.`);
+    await says(outcome, `Published ${hash} Computed here ${hash}`);
+  });
+  return "a match, and no match for a changed file, a broken file and changed numbers";
 }
 
-/** What a messenger learns about a link. It doesn't run any scripts, so the server has to send everything in the head. */
+/** What a messenger learns about a link. It runs no scripts, so the server has to send everything in the head. */
 async function previewOf(page: Page, link: string, signal: AbortSignal): Promise<ReadonlyMap<string, string>> {
   const answer = await fetch(link, { headers: { "User-Agent": "Twitterbot/1.0" }, signal });
   return new Map(

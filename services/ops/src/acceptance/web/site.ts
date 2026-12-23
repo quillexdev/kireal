@@ -27,9 +27,9 @@ export interface Visit {
   /** Trouble that this visit makes on purpose. Any other trouble fails it. */
   readonly allow?: RegExp;
   /**
-   * The API counts the browser's requests as Kireal's own. It gives everybody else 120 a minute, so visits to many pages
-   * need this. Playwright then answers the browser's questions about other origins itself, so tests of what the site
-   * really does with the API go without it.
+   * The API counts the browser's requests as Kireal's own. It gives everybody else 120 a minute, so visits to many
+   * pages need this. Playwright then answers the browser's questions about other origins itself, so tests of what the
+   * site really does with the API go without it.
    */
   readonly signed?: boolean;
 }
@@ -124,6 +124,9 @@ export class Site {
   async open(page: Page, path: string, status = 200): Promise<Response> {
     const response = await page.goto(this.stage.web + path, { timeout: 45_000 });
     ensure(response?.status() === status, `${path} answered ${response?.status()} instead of ${status}`);
+    // A page stays hidden until it has its font. Before that, its texts can't be read.
+    await page.locator("main").waitFor();
+    await holdStill(page);
     return response as Response;
   }
   /** Keeps a picture of the whole page. */
@@ -166,18 +169,22 @@ function freePort(): Promise<number> {
   });
 }
 
-/** Asks again and again until there is an answer. `what` completes "… didn't happen within 20 seconds". */
+/**
+ * Asks again and again until there is an answer, with a pause in between. `what` completes "… didn't happen within 20
+ * seconds". Both times are in seconds.
+ */
 export async function until<T>(
   what: string,
   ask: () => Promise<T | null | undefined | false>,
   seconds = PATIENCE,
+  pause = 0.1,
 ): Promise<T> {
   const end = Date.now() + seconds * 1_000;
   for (;;) {
     const answer = await ask();
     if (answer !== null && answer !== undefined && answer !== false) return answer;
     ensure(Date.now() < end, `${what} didn't happen within ${seconds} seconds`);
-    await new Promise((next) => setTimeout(next, 100));
+    await new Promise((next) => setTimeout(next, pause * 1_000));
   }
 }
 
@@ -185,7 +192,7 @@ const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 /** What somebody reads there. */
 export const textOf = async (place: Locator) => plain(await place.innerText());
 
-/** Waits until a part of the page says something, letter by letter. Without a part it means everything but the frame. */
+/** Waits until a part of the page says something, letter by letter. A page means everything in it but the frame. */
 export async function says(place: Page | Locator, text: string, seconds = PATIENCE): Promise<void> {
   const part = "goto" in place ? place.locator("main") : place;
   let said = "";
@@ -197,7 +204,7 @@ export async function says(place: Page | Locator, text: string, seconds = PATIEN
   }
 }
 
-/** Waits until nothing on a page moves or changes its colour any more. */
+/** Waits until nothing on a page moves or changes its color any more. */
 export const holdStill = (page: Page) =>
   until("The end of all movement", () =>
     page.evaluate(() => document.getAnimations().every(({ playState }) => playState !== "running")),
