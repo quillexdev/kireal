@@ -20,10 +20,17 @@ import {VestingMath} from "./VestingMath.sol";
 ///
 ///         A release always pays everything that has vested and can't be split. A token that limits how much may move
 ///         at once, or how much an address may hold, can keep it from paying, and waiting only makes the amount larger.
+///         All locks of a token are paid from this one address. If a token lets an address send only once in a while,
+///         anybody with a tiny lock can keep the others waiting.
 ///
 ///         Tokens that change balances by themselves aren't supported: if this contract's balance shrinks, the last
-///         releases of that token can fail. A token that can freeze addresses can also stop releases. Other tokens'
-///         locks are never affected.
+///         releases of that token can fail. Until somebody gives back what is missing, no new lock of that token can be
+///         made, because it would pay the older ones. A token that can freeze addresses can also stop releases, and so
+///         does one whose own code stops working, such as a Stylus program that nobody renews. Other tokens' locks are
+///         never affected.
+///
+///         Whoever makes a token can also record locks of it that nobody has paid for, for example before the token has
+///         its final code. Then this contract has less than `lockedOf` says, as if something had been taken away.
 contract KirealLocks is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -56,7 +63,8 @@ contract KirealLocks is ReentrancyGuard {
 
     /// @notice The ID of the newest lock. IDs start at 1.
     uint256 public lockCount;
-    /// @notice Tokens that this contract still owes to beneficiaries.
+    /// @notice Tokens that this contract still owes to beneficiaries. What has vested counts until it's released, so this
+    ///         isn't what is still locked.
     mapping(address token => uint256) public lockedOf;
     /// @notice The address that may accept a lock, or zero.
     mapping(uint256 lockId => address) public pendingBeneficiary;
@@ -99,9 +107,12 @@ contract KirealLocks is ReentrancyGuard {
             _add(firstLockId + i, token, schedules[i]);
         }
         lockCount = firstLockId + n - 1;
-        lockedOf[token] += sum;
+        uint256 owed = lockedOf[token];
+        lockedOf[token] = owed + sum;
 
         uint256 before = IERC20(token).balanceOf(address(this));
+        // Something is missing already, and these tokens would pay the older locks.
+        if (before < owed) revert UnsupportedToken();
         IERC20(token).safeTransferFrom(msg.sender, address(this), sum);
         // The exact sum has to arrive. Otherwise some lock could only be paid with another lock's tokens.
         // forge-lint: disable-next-line(incorrect-strict-equality)
@@ -178,15 +189,23 @@ contract KirealLocks is ReentrancyGuard {
         );
     }
 
-    /// @dev The only place where tokens leave this contract.
+    /// @dev The only place where tokens leave this contract. One token that fails makes a whole batch fail.
+    // forge-lint: disable-next-item(calls-loop, require-revert-in-loop)
     function _release(uint256 lockId) private returns (uint256 amount) {
         Lock storage l = _existing(lockId);
         amount = vestedAt(lockId, _now()) - l.released;
         if (amount > 0) {
+            IERC20 token = IERC20(l.token);
+            uint256 before = token.balanceOf(address(this));
             l.released += amount;
             lockedOf[l.token] -= amount;
             emit LockReleased(lockId, l.beneficiary, amount);
-            IERC20(l.token).safeTransfer(l.beneficiary, amount);
+            token.safeTransfer(l.beneficiary, amount);
+            // Some tokens answer a transfer without making it. Then nothing was paid, and the lock has to stay as it is.
+            // The amount isn't compared, because a token that counts in shares can move one unit less.
+            if (token.balanceOf(address(this)) >= before) {
+                revert SafeERC20.SafeERC20FailedOperation(address(token));
+            }
         }
     }
 
@@ -197,8 +216,8 @@ contract KirealLocks is ReentrancyGuard {
         if (l.token == address(0)) revert UnknownLock();
     }
 
-    /// @dev One wrong schedule makes a whole batch fail. The limits are hours to years long, so it doesn't matter if the
-    ///      block's time is a few seconds off.
+    /// @dev One wrong schedule makes a whole batch fail. The chain's sequencer gives each block its time, and could set
+    ///      it up to an hour ahead or a day back. That matters for a lock of hours, but not for one of months.
     // forge-lint: disable-next-item(block-timestamp, require-revert-in-loop)
     function _checkSchedule(Schedule calldata s, uint256 index) private view {
         if (

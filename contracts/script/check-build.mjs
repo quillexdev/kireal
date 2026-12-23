@@ -1,8 +1,10 @@
 // Checks Foundry's output for the three contracts: the ABI is the one in docs/17 section 4, every source is
-// MIT-licensed, the compiler settings are the pinned ones and the size fits. The code that packages/chain sends along
-// with its calls has to be the one that was built, too. Run it after `forge build`, which needs the tests as well.
-//   node contracts/script/check-build.mjs [--write]      --write puts the new code into packages/chain
+// MIT-licensed, the compiler settings are the pinned ones and the size fits. Their code has to be the one whose hash is
+// in contracts/code.json, and the code that packages/chain sends along with its calls has to be the one that was built,
+// too. Run it after `forge build`, which needs the tests as well.
+//   node contracts/script/check-build.mjs [--write]      --write puts the new hashes and the new code there
 import { readFileSync, writeFileSync } from "node:fs";
+import { keccak256 } from "viem";
 import { locksAbi, mathAbi, reportsAbi } from "../../packages/engine/src/abi.ts";
 
 const compiler = "0.8.30+commit.73712a01";
@@ -43,7 +45,7 @@ const checkSettings = (name, metadata) => {
     optimizer.runs !== 10000 ||
     evmVersion !== "cancun" ||
     viaIR ||
-    extra.bytecodeHash !== "none"
+    extra.bytecodeHash !== "ipfs"
   ) {
     problem(`${name} was built with other settings: ${JSON.stringify(metadata.settings)}`);
   }
@@ -52,6 +54,7 @@ const checkSettings = (name, metadata) => {
   }
 };
 
+const hashes = {};
 for (const [name, wanted] of Object.entries({
   KirealMath: mathAbi,
   KirealLocks: locksAbi,
@@ -77,19 +80,30 @@ for (const [name, wanted] of Object.entries({
       problem(`${name} has the opcode 0x${bytes[i].toString(16)} at ${i}`);
   }
   if (bytes.length > 24576) problem(`${name} is too large: ${bytes.length} bytes`);
+  hashes[name] = keccak256(code);
   const sources = Object.keys(metadata.sources).length;
   console.log(`${name}: ${mine.size} ABI entries, ${sources} sources, all MIT, ${bytes.length} bytes of code`);
 }
 
+const isWriting = process.argv.includes("--write");
+/** Puts a text into a file, or says that the file has another one. */
+const keep = (file, text) => {
+  const place = new URL(`../../${file}`, import.meta.url);
+  if (isWriting) writeFileSync(place, text);
+  if (readFileSync(place, "utf8") !== text) problem(`${file} isn't what was built`);
+};
+// The hash that the chain knows a contract by. The deployment compares it too, in case an image was built differently.
+keep("contracts/code.json", `${JSON.stringify(hashes, null, 2)}\n`);
+
 const trial = read("TrialSales");
 checkSettings("TrialSales", trial.metadata);
-const place = new URL("../../packages/chain/src/trial-code.ts", import.meta.url);
-const embedded = `// Written by contracts/script/check-build.mjs from contracts/lens/TrialSales.sol.
+keep(
+  "packages/chain/src/trial-code.ts",
+  `// Written by contracts/script/check-build.mjs from contracts/lens/TrialSales.sol.
 export const TRIAL_SALES =
   "${trial.bytecode.object}";
-`;
-if (process.argv.includes("--write")) writeFileSync(place, embedded);
-if (readFileSync(place, "utf8") !== embedded) problem("packages/chain/src/trial-code.ts isn't what was built");
+`,
+);
 console.log(`TrialSales: ${(trial.bytecode.object.length - 2) / 2} bytes, never deployed`);
 
 if (problems > 0) process.exit(1);

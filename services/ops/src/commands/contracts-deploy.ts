@@ -2,16 +2,18 @@ import { MAINNET } from "@kireal/chain";
 import { getContractAddress } from "viem";
 import { requireGate } from "../autopilot/peer.ts";
 import type { Command } from "../context.ts";
+import { requireTestedCode } from "../lib/artifacts.ts";
 import { checkKirealContracts } from "../lib/check-kireal.ts";
 import { forge } from "../lib/forge.ts";
 
 /**
  * Deploys KirealMath, KirealLocks and KirealReports as the first three transactions of the Treasury (docs/11 sections
- * 6 and 8). It stops before sending anything if an address, the network or the nonce isn't what it should be.
+ * 6 and 8). It stops before sending anything if the code, an address, the network or the nonce isn't what it should be.
  */
 export const contractsDeploy: Command = async (context) => {
   const { env, log, chain, contracts, client, wallets } = context;
   const treasury = wallets.treasury.account.address;
+  requireTestedCode(env.CONTRACTS_DIR);
   if (chain.chainId === MAINNET.chainId) await requireGate(context);
 
   const expected = [contracts.math, contracts.locks, contracts.reports];

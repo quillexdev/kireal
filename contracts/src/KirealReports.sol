@@ -2,8 +2,8 @@
 pragma solidity 0.8.30;
 
 /// @title KirealReports
-/// @notice Records when a report hash first appeared on chain. It proves that a report existed, not that it's right.
-///         Anyone can check that by recomputing the report.
+/// @notice Records who sent the hash of a report first, and when. That proves that somebody knew the hash at that time.
+///         It doesn't prove who made the report, or that it's right. Anyone can check that by recomputing the report.
 contract KirealReports {
     struct Anchor {
         address by;

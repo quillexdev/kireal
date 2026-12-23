@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Hex } from "@kireal/engine";
-import type { Abi } from "viem";
+import { type Abi, keccak256 } from "viem";
 
 export interface Artifact {
   readonly name: string;
@@ -36,6 +36,20 @@ const FILES: Record<string, string> = {
   PromisingHook: "TestHooks",
   Create2Deployer: "TestHooks",
 };
+
+/**
+ * Fails unless this image holds the code of Kireal's contracts that was tested. contracts/script/check-build.mjs has
+ * written its hashes into the repo (D-101). Every network gets its contracts from an image of its own.
+ */
+export function requireTestedCode(root: string): void {
+  const tested: Record<string, unknown> = JSON.parse(readFileSync(join(root, "code.json"), "utf8"));
+  for (const name of ["KirealMath", "KirealLocks", "KirealReports"]) {
+    const { deployed } = readArtifact(root, name);
+    if (deployed === null || keccak256(deployed) !== tested[name]) {
+      throw new Error(`The ${name} in this image isn't the one that was tested`);
+    }
+  }
+}
 
 export function readArtifact(root: string, name: string): Artifact {
   const read = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));

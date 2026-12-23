@@ -18,6 +18,19 @@ const mutations = [
   ["A released amount is never recorded", LOCKS, "l.released += amount;", ""],
   ["The debt isn't reduced", LOCKS, "lockedOf[l.token] -= amount;", ""],
   [
+    "A transfer that moves nothing counts as a release",
+    LOCKS,
+    "if (token.balanceOf(address(this)) >= before) {",
+    "if (before == type(uint256).max) {",
+  ],
+  [
+    "A token that rounds can't leave",
+    LOCKS,
+    "if (token.balanceOf(address(this)) >= before) {",
+    "if (token.balanceOf(address(this)) > before - amount) {",
+  ],
+  ["New tokens pay the older locks", LOCKS, "if (before < owed) revert UnsupportedToken();", ""],
+  [
     "Anyone who releases gets the tokens",
     LOCKS,
     "safeTransfer(l.beneficiary, amount)",
@@ -114,7 +127,9 @@ const base = mkdtempSync(join(tmpdir(), "mutants-"));
 // The tests read ../engine/vectors, so keep the same folders around each copy.
 const run = (cwd, args) =>
   new Promise((done) => {
-    const child = spawn("forge", args, {
+    // Left alone, forge starts a thread for each core of the host. A shared machine can run out of them, and then a
+    // change looks as if no test had noticed it.
+    const child = spawn("forge", ["-j", "2", ...args], {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, FOUNDRY_FUZZ_RUNS: "500" },

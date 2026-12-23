@@ -15,8 +15,11 @@ import {
     LateFeeToken,
     LimitedToken,
     SeizableToken,
+    ShareToken,
+    SilentToken,
     SurchargeToken,
-    TestNft
+    TestNft,
+    YesToken
 } from "./mocks/HostileTokens.sol";
 
 abstract contract LocksBase is Test {
@@ -499,6 +502,90 @@ contract KirealLocksStrangeTokenTest is LocksBase {
             abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, address(locks), 990e18, 1000e18)
         );
         locks.release(2);
+    }
+
+    function test_noNewLockWhileSomethingIsMissing() public {
+        SeizableToken seized = new SeizableToken();
+        _lockTwice(seized);
+        seized.seize(address(locks), 1);
+        vm.startPrank(alice);
+        vm.expectRevert(KirealLocks.UnsupportedToken.selector);
+        locks.create(address(seized), _one(_schedule()));
+        assertEq(locks.lockCount(), 2);
+        assertEq(locks.lockedOf(address(seized)), 2000e18);
+        // Anybody can give back what is missing.
+        seized.transfer(address(locks), 1);
+        assertEq(locks.create(address(seized), _one(_schedule())), 3);
+        vm.stopPrank();
+    }
+
+    /// @dev A token's maker knows its address before it exists, and can have locks there that nobody has paid for.
+    function test_aLockFromBeforeTheTokenWasRealTakesNothingFromOthers() public {
+        address place = makeAddr("place");
+        vm.etch(place, address(new YesToken()).code);
+        locks.create(place, _one(_schedule()));
+        vm.etch(place, address(new PlainToken("Real Token", "REAL", 18)).code);
+        PlainToken real = PlainToken(place);
+        assertEq(real.balanceOf(address(locks)), 0);
+        assertEq(locks.lockedOf(place), 1000e18);
+
+        real.mint(alice, 5000e18);
+        vm.startPrank(alice);
+        real.approve(address(locks), 5000e18);
+        vm.expectRevert(KirealLocks.UnsupportedToken.selector);
+        locks.create(place, _one(_schedule()));
+        vm.stopPrank();
+        assertEq(real.balanceOf(alice), 5000e18);
+        vm.warp(NOW + 1000 hours);
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC20Errors.ERC20InsufficientBalance.selector, address(locks), 0, 1000e18)
+        );
+        locks.release(1);
+    }
+
+    function test_aTransferThatMovesNothingIsNoRelease() public {
+        SilentToken silent = new SilentToken();
+        _lockTwice(silent);
+        silent.setSilent(true);
+        vm.warp(NOW + 1000 hours);
+        bytes memory refusal = abi.encodeWithSelector(SafeERC20.SafeERC20FailedOperation.selector, address(silent));
+        vm.expectRevert(refusal);
+        locks.release(1);
+        vm.expectRevert(refusal);
+        locks.releaseMany(_ids(1, 2));
+        assertEq(locks.getLock(1).released, 0);
+        assertEq(locks.lockedOf(address(silent)), 2000e18);
+        silent.setSilent(false);
+        assertEq(locks.releaseMany(_ids(1, 2)), 2);
+        assertEq(silent.balanceOf(bob), 2000e18);
+    }
+
+    function test_aTokenWithoutAnswersKeepsTheLock() public {
+        _create(_schedule());
+        bytes memory code = address(token).code;
+        // Every call works and says nothing, like a proxy that has lost the code behind it.
+        vm.etch(address(token), hex"00");
+        vm.warp(NOW + 1000 hours);
+        vm.expectRevert(bytes(""));
+        locks.release(1);
+        assertEq(locks.getLock(1).released, 0);
+        vm.etch(address(token), code);
+        assertEq(locks.release(1), 1000e18);
+        assertEq(token.balanceOf(bob), 1000e18);
+    }
+
+    function test_aTokenThatRoundsCanStillLeave() public {
+        ShareToken shares = new ShareToken();
+        shares.mint(alice, 1000e18);
+        vm.startPrank(alice);
+        shares.approve(address(locks), 1000e18);
+        locks.create(address(shares), _one(_schedule()));
+        vm.stopPrank();
+        shares.setWorth(1.5e18);
+        vm.warp(NOW + 1000 hours);
+        assertEq(locks.release(1), 1000e18);
+        assertEq(shares.balanceOf(address(locks)), 500e18 + 1);
+        assertEq(shares.balanceOf(bob), 1000e18 - 1);
     }
 
     function test_aFeeThatStartsLaterIsPaidByTheBeneficiary() public {
