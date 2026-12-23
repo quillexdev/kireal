@@ -43,7 +43,7 @@ export function eventStream<const E extends readonly AbiEvent[]>(options: {
     async read(from, to, whole, signal) {
       const reading = whole
         ? { logs: await reader.readAll(query, from, to, signal), to }
-        : await reader.read(query, from, to, signal);
+        : await reader.read(query, from, to, signal, { isFinal: true });
       const logs = reading.logs as unknown as readonly { blockHash: string; logIndex: number }[];
       return {
         to: reading.to,
@@ -116,12 +116,16 @@ export async function round(
   const next = row?.nextBlock ?? stream.firstBlock;
 
   if (next <= safe.number) {
+    // The rows after the safe block stay where they are, so the index still goes as far as before. Only a chain that has
+    // become shorter takes some of it away.
+    const known = row === undefined ? 0n : smaller(row.headBlock, head.number);
     // The safe block only ever moves forward, so it needn't be asked for again before it's reached.
     for (let from = next; from <= safe.number; ) {
       const reading = await stream.read(from, safe.number, false, signal);
       const range = { from, to: reading.to };
       from = reading.to + 1n;
-      const cursor = { firstBlock: first, nextBlock: from, headBlock: reading.to };
+      const headBlock = reading.to > known ? reading.to : known;
+      const cursor = { firstBlock: first, nextBlock: from, headBlock };
       await db.transaction(async (tx) => {
         await reading.store(tx, range);
         await saveCursor(tx, stream.name, cursor);
@@ -150,16 +154,27 @@ export async function round(
   return { more: false, seen };
 }
 
+const smaller = (a: bigint, b: bigint) => (a < b ? a : b);
+
+/**
+ * `updated_at` says when the index last got further, and not when somebody last looked. Otherwise nobody would notice a
+ * node that goes on answering with the same block.
+ */
 async function saveCursor(
   tx: Queries,
   stream: string,
   values: { firstBlock: bigint; nextBlock: bigint; headBlock: bigint },
 ): Promise<void> {
   const row = { ...values, updatedAt: sql`now()` };
+  const { nextBlock, headBlock } = chainCursors;
   await tx
     .insert(chainCursors)
     .values({ stream, ...row })
-    .onConflictDoUpdate({ target: chainCursors.stream, set: row });
+    .onConflictDoUpdate({
+      target: chainCursors.stream,
+      set: row,
+      setWhere: sql`(${nextBlock}, ${headBlock}) is distinct from (excluded.next_block, excluded.head_block)`,
+    });
 }
 
 /** Postgres accepts at most 65,535 parameters in one statement. */

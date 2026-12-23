@@ -61,6 +61,8 @@ describe("schema", () => {
       "timestamp with time zone": "timestamptz",
       "numeric(78, 0)": "numeric(78,0)",
       "numeric(78)": "numeric(78,0)",
+      "numeric(20, 0)": "numeric(20,0)",
+      "numeric(20)": "numeric(20,0)",
     };
     const expected = Object.values(schema)
       .filter((item) => item instanceof PgTable)

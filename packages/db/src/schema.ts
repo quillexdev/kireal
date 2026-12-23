@@ -138,7 +138,8 @@ export const anchors = pgTable(
     reportHash: hash("report_hash").notNull(),
     token: address("token").notNull(),
     byAddress: address("by_address").notNull(),
-    l2Block: block("l2_block").notNull(),
+    /** Whatever the caller says, and that can be more than fits into a bigint. */
+    l2Block: numeric("l2_block", { precision: 20, scale: 0, mode: "bigint" }).notNull(),
     first: boolean("first").notNull(),
     blockNumber: block("block_number").notNull(),
     blockTime: time("block_time").notNull(),

@@ -2,7 +2,7 @@ import { ETH, type LogReader, type Logs } from "@kireal/chain";
 import { type LockEventKind, lockEvents, locks, type Queries } from "@kireal/db";
 import type { Address, Hex } from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
-import { and, gte, inArray, lte, notInArray, sql } from "drizzle-orm";
+import { and, gte, inArray, lte, sql } from "drizzle-orm";
 import type { AbiEvent } from "viem";
 import type { BlockTimes } from "./block-times.ts";
 import { chunks, eventStream, type Range, type Stream } from "./stream.ts";
@@ -68,9 +68,10 @@ async function replaceLocks(
       createdAt: timeOf(log.blockHash),
     } satisfies typeof locks.$inferInsert;
   });
-  // Locks from blocks that no longer exist.
-  const ids = created.map((lock) => lock.id);
-  await tx.delete(locks).where(and(within(locks.createdBlock), ids.length > 0 ? notInArray(locks.id, ids) : undefined));
+  // Locks from blocks that no longer exist. All the others go along as one parameter, because there can be more of them
+  // than a statement may have parameters.
+  const kept = sql.param(created.map(({ id }) => String(id)));
+  await tx.delete(locks).where(and(within(locks.createdBlock), sql`${locks.id} <> all(${kept}::bigint[])`));
   for (const part of chunks(created, 2_000)) {
     await tx
       .insert(locks)

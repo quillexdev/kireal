@@ -1,5 +1,5 @@
 import type { Address } from "@kireal/engine";
-import { HttpRequestError, parseAbi, RpcRequestError, TimeoutError } from "viem";
+import { BlockNotFoundError, HttpRequestError, parseAbi, RpcRequestError, TimeoutError } from "viem";
 import { describe, expect, it } from "vitest";
 import { LogReader } from "./logs.ts";
 
@@ -103,6 +103,47 @@ describe("LogReader", () => {
     expect(node.asked).toEqual([100, 100, 100]);
     expect(spare.asked).toEqual([]);
     expect(clock.ms).toBe(3_000);
+  });
+
+  it("believes an endpoint about final blocks only if it has the last one of them", async () => {
+    /** It knows the blocks up to `head`, and says nothing about any others. */
+    const nodeWith = (head: number, name: string) => {
+      const looked: number[] = [];
+      const getLogs = async ({ fromBlock, toBlock }: { fromBlock: bigint; toBlock: bigint }) =>
+        range(Number(fromBlock), Math.min(Number(toBlock), head)).map((n) => ({ blockNumber: BigInt(n), name }));
+      const getBlock = async ({ blockNumber }: { blockNumber: bigint }) => {
+        looked.push(Number(blockNumber));
+        if (blockNumber > BigInt(head)) throw new BlockNotFoundError({ blockNumber });
+        return {};
+      };
+      return { looked, client: { getLogs, getBlock } as never };
+    };
+    const from = (logs: readonly unknown[]) => [...new Set((logs as { name: string }[]).map(({ name }) => name))];
+    const clock = { ms: 0 };
+    const [late, other] = [nodeWith(59, "late"), nodeWith(1_000, "other")];
+    const reader = readerOf([late, other], clock);
+
+    const first = await reader.read(query, 0n, 49n, signal, { isFinal: true });
+    expect([blocksOf(first.logs), from(first.logs), late.looked]).toEqual([range(0, 49), ["late"], [49]]);
+    const second = await reader.read(query, 50n, 99n, signal, { isFinal: true });
+    expect([blocksOf(second.logs), second.to, from(second.logs)]).toEqual([range(50, 99), 99n, ["other"]]);
+    expect(other.looked).toEqual([99]);
+
+    // Whoever asks again soon doesn't need that, and gets what there is.
+    const again = readerOf([nodeWith(59, "late")], clock);
+    expect(blocksOf(await again.readAll(query, 50n, 99n, signal))).toEqual(range(50, 59));
+    // Alone, it's waited for.
+    const alone = nodeWith(59, "late");
+    const ending = new AbortController();
+    const waiting = new LogReader([], {
+      clients: [alone.client],
+      now: () => clock.ms,
+      sleep: async (ms) => {
+        clock.ms += ms;
+        if (alone.looked.length === 3) ending.abort(new Error("still waiting"));
+      },
+    });
+    await expect(waiting.read(query, 50n, 99n, ending.signal, { isFinal: true })).rejects.toThrow("still waiting");
   });
 
   it("moves on when an endpoint is down for longer, and comes back to it later", async () => {

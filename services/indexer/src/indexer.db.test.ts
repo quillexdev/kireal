@@ -3,13 +3,15 @@ import { anchors, chainCursors, lockEvents, locks, v4Pools } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import type { Address, Hex } from "@kireal/engine";
 import type { Log } from "@kireal/service-shared/log";
-import { asc } from "drizzle-orm";
+import { wantedStreams } from "@kireal/service-shared/progress";
+import { asc, eq } from "drizzle-orm";
 import { keccak256, type PublicClient, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
 import { anchorStream } from "./anchors.ts";
 import { blockTimes } from "./block-times.ts";
 import { lockStream } from "./locks.ts";
 import { round, type Stream, type StreamState } from "./stream.ts";
+import { allStreams } from "./streams.ts";
 import { v4PoolStream } from "./v4-pools.ts";
 
 const { signal } = new AbortController();
@@ -138,7 +140,8 @@ class FakeChain {
             reportHash: keccak256(toHex(this.random(20))),
             token: account(this.random(5)),
             by: account(this.random(9)),
-            l2Block: 7n,
+            // The contract doesn't check it, so a stranger can name the largest number of 64 bits.
+            l2Block: this.random(2) ? 7n : 2n ** 64n - 1n,
             first: this.random(2) === 0,
           }),
         ];
@@ -370,6 +373,163 @@ describe("indexer", () => {
     await pool.query("alter table chain_cursors drop constraint stuck");
     await indexer.catchUp();
     expect((await state())[0]?.length).toBeGreaterThan(before[0]?.length ?? 0);
+  });
+
+  it("goes as far as before when older blocks become final, unless the chain gets shorter", async () => {
+    const chain = new FakeChain(randomFrom(3));
+    const indexer = new Indexer(chain, database);
+    /** One round of each stream, which only reads what has become final. */
+    const settle = async () => {
+      for (const stream of indexer.streams) {
+        const options = { db: database.db, client: chain.client, signal, report() {} };
+        expect(await round(stream, options, "")).toEqual({ more: true, seen: "" });
+      }
+      const cursors = await database.db.select().from(chainCursors);
+      expect(cursors).toHaveLength(3);
+      return [...new Set(cursors.map(({ nextBlock, headBlock }) => `${nextBlock} ${headBlock}`))];
+    };
+    // Data that takes long to reach Ethereum, so the safe block is far behind the newest one.
+    chain.mine(300);
+    chain.safe = 20;
+    await indexer.catchUp();
+    const before = await contents(database);
+    chain.safe = 260;
+    // The newest second of blocks isn't read yet.
+    expect(await settle()).toEqual(["261 299"]);
+    expect(await contents(database)).toEqual(before);
+
+    chain.blocks.length = 290;
+    chain.safe = 270;
+    expect(await settle()).toEqual(["271 289"]);
+    // Here the index was behind the safe block, so it now goes as far as it has just read.
+    chain.mine(100);
+    chain.safe = 350;
+    expect(await settle()).toEqual(["351 350"]);
+  });
+
+  it("shows how far it is again if somebody sets back a cursor together with its head", async () => {
+    const chain = new FakeChain(randomFrom(8));
+    chain.mine(150);
+    chain.safe = 120;
+    await new Indexer(chain, database).catchUp();
+    await database.pool.query("update chain_cursors set next_block = first_block, head_block = first_block - 1");
+    const [pools] = streamsOf(chain) as [Stream];
+    const heads: bigint[] = [];
+    const watched: Stream = {
+      ...pools,
+      read: async (...args) => {
+        const cursors = await database.db.select().from(chainCursors).where(eq(chainCursors.stream, pools.name));
+        heads.push(...cursors.map(({ headBlock }) => headBlock));
+        return pools.read(...args);
+      },
+    };
+    await new Indexer(chain, database, [watched]).catchUp();
+    expect([heads[0], heads.at(-1)]).toEqual([-1n, 120n]);
+    expect(heads.length).toBeGreaterThan(4);
+    for (const [i, head] of heads.entries()) if (i > 0) expect(head).toBeGreaterThan(heads[i - 1] as bigint);
+  });
+
+  it("says when it got further, and not when it last looked, so that a node that stands still is noticed", async () => {
+    const chain = new FakeChain(randomFrom(4));
+    const indexer = new Indexer(chain, database);
+    const longAgo = new Date("2026-01-01T00:00:00Z");
+    /** Which streams have a new time after they have looked again. */
+    const written = async () => {
+      await database.db.update(chainCursors).set({ updatedAt: longAgo });
+      await indexer.catchUp();
+      const cursors = await database.db.select().from(chainCursors);
+      return cursors.map(({ updatedAt }) => updatedAt > longAgo);
+    };
+    // First they wait for their contracts, and then they read the events.
+    for (const deployed of [1_000, 0]) {
+      chain.deployed = deployed;
+      chain.mine(30);
+      await indexer.catchUp();
+      expect(await written()).toEqual([false, false, false]);
+      chain.mine(1);
+      expect(await written()).toEqual([true, true, true]);
+    }
+    // The same newest block, but older ones have become final.
+    chain.safe = 40;
+    expect(await written()).toEqual([true, true, true]);
+    expect(await written()).toEqual([false, false, false]);
+  });
+
+  it("reads everything that the status and the alarms wait for", () => {
+    const contracts = { math: account(1), locks: LOCKS, reports: REPORTS };
+    const { client } = new FakeChain(randomFrom(5));
+    const streams = allStreams(MAINNET, contracts, client, ["http://node"]);
+    expect(streams.map(({ name }) => name)).toEqual(wantedStreams(true));
+  });
+
+  it("keeps up with more new locks at once than a statement may have parameters", async () => {
+    const chain = new FakeChain(randomFrom(9));
+    const created = (lockId: bigint): Event => ({
+      address: LOCKS,
+      eventName: "LockCreated",
+      args: {
+        ...{ lockId, token: account(1), beneficiary: account(2), creator: account(3), total: 1n },
+        ...{ start: 1_700_000_000n, cliff: 1_700_000_000n, duration: 3_600n, transferable: false },
+      },
+      transactionHash: keccak256(toHex(`many ${(lockId - 1n) / 100n}`)),
+    });
+    const block = (name: string, events: readonly Event[]) => {
+      const number = BigInt(chain.blocks.length);
+      const hash = keccak256(toHex(`${name} ${number}`));
+      chain.blocks.push({ number, hash, timestamp: 1_800_000_000n + number, events });
+    };
+    const [, stream] = streamsOf(chain, 50n) as [Stream, Stream];
+    const indexer = new Indexer(chain, database, [stream]);
+    const inDatabase = async () => {
+      const { rows } = await database.pool.query("select count(*)::integer as n, max(id)::integer as last from locks");
+      return rows[0];
+    };
+    block("before", [created(70_000n)]);
+    for (let i = 0; i < 3; i++) block("before", []);
+    await indexer.catchUp();
+    expect(await inDatabase()).toEqual({ n: 1, last: 70_000 });
+    // That block is replaced by one with very many locks, but without this one.
+    chain.blocks.splice(-4);
+    block(
+      "after",
+      Array.from({ length: 66_000 }, (_, i) => created(BigInt(i + 1))),
+    );
+    for (let i = 0; i < 4; i++) block("after", []);
+    await indexer.catchUp();
+    expect(await inDatabase()).toEqual({ n: 66_000, last: 66_000 });
+  });
+
+  it("doesn't move past final blocks that a node doesn't have yet", async () => {
+    const chain = new FakeChain(randomFrom(12));
+    chain.mine(60);
+    chain.safe = 50;
+    const behind = {
+      ...chain.client,
+      // It knows nothing after the block 20, and answers as if nothing had happened there.
+      getLogs: async (query: { fromBlock: bigint; toBlock: bigint }) => {
+        const toBlock = query.toBlock < 20n ? query.toBlock : 20n;
+        return query.fromBlock > toBlock ? [] : chain.client.getLogs({ ...query, toBlock } as never);
+      },
+      getBlock: async (query: { blockNumber?: bigint }) => {
+        if ((query.blockNumber ?? 0n) > 20n) throw new Error("header not found");
+        return chain.client.getBlock(query as never);
+      },
+    } as unknown as PublicClient;
+    let now = 0;
+    const sleep = async (ms: number) => {
+      now += ms;
+    };
+    // It comes first, so it's asked first.
+    const reader = () => new LogReader([], { clients: [behind, chain.client], startRange: 9n, now: () => now, sleep });
+    const times = blockTimes(chain.client);
+    const streams = [lockStream(LOCKS, 0n, reader(), times), anchorStream(REPORTS, 0n, reader(), times)];
+    await new Indexer(chain, database, streams).catchUp();
+    const fresh = await createTestDatabase(inject("databaseUrl"));
+    await new Indexer(chain, fresh, streamsOf(chain).slice(1)).catchUp();
+    const [actual, expected] = [await contents(database), await contents(fresh)];
+    await fresh.close();
+    expect(expected.anchors.length).toBeGreaterThan(5);
+    expect(actual).toEqual(expected);
   });
 
   it("refuses a pool whose ID doesn't belong to its key", async () => {

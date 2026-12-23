@@ -26,12 +26,13 @@ export interface LogReaderOptions {
   readonly maxRange?: bigint;
   readonly now?: () => number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  /** For tests. */
-  readonly clients?: readonly Pick<PublicClient, "getLogs">[];
+  /** To count the requests, or to have somebody else answer them. */
+  readonly clients?: readonly Client[];
 }
 
+type Client = Pick<PublicClient, "getLogs" | "getBlock">;
 interface Endpoint {
-  readonly client: Pick<PublicClient, "getLogs">;
+  readonly client: Client;
   /** How many blocks to ask for next. */
   range: bigint;
   /** The largest range worth trying. It drops when the endpoint refuses, and is raised again after a while. */
@@ -68,6 +69,13 @@ export function isEndpointTrouble(error: unknown): boolean {
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 
+/** An endpoint that can't say it now counts as one without the block. */
+const hasBlock = (client: Client, blockNumber: bigint): Promise<boolean> =>
+  client.getBlock({ blockNumber }).then(
+    () => true,
+    () => false,
+  );
+
 /**
  * Reads logs in block ranges that adapt to each endpoint: twice as many blocks after a light answer, half as many after
  * a refusal. Endpoints differ by a factor of ten thousand, and some limit the size of the answer instead of the range.
@@ -98,12 +106,17 @@ export class LogReader {
     }));
   }
 
-  /** Reads from `from` up to at most `to`, and says how far it got. */
+  /**
+   * Reads from `from` up to at most `to`, and says how far it got. `isFinal` is for whoever never asks about these
+   * blocks again: then the endpoint also has to have the last of them. Some answer for blocks that they don't know yet,
+   * as if nothing had happened there.
+   */
   async read<const E extends readonly AbiEvent[]>(
     query: LogQuery<E>,
     from: bigint,
     to: bigint,
     signal: AbortSignal,
+    { isFinal = false } = {},
   ): Promise<{ logs: Logs<E>; to: bigint }> {
     if (from > to) throw new RangeError(`There are no blocks from ${from} to ${to}`);
     for (;;) {
@@ -123,6 +136,10 @@ export class LogReader {
         const parameters = { address, ...wanted, fromBlock: from, toBlock: last, strict: true } as unknown;
         const logs = (await endpoint.client.getLogs(parameters as GetLogsParameters)) as unknown as Logs<E>;
         const light = this.now() - started < LIGHT_MS && logs.length < LIGHT_LOGS;
+        if (isFinal && !(await hasBlock(endpoint.client, last))) {
+          this.rest(endpoint);
+          continue;
+        }
         this.succeeded(endpoint, last - from + 1n, light);
         return { logs, to: last };
       } catch (error) {
