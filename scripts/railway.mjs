@@ -33,7 +33,7 @@ const SERVICES = {
   },
   indexer: { envs: ALL, cpu: 1, memory: 1, health: "/readyz", restart: "ALWAYS" },
   reporter: { envs: ALL, cpu: 2, memory: 2, health: "/readyz", restart: "ALWAYS" },
-  ops: { envs: ALL, cpu: 4, memory: 8, restart: "ON_FAILURE", volume: "/data" },
+  ops: { envs: ALL, cpu: 4, memory: 8, health: "/readyz", restart: "ALWAYS", volume: "/data" },
   chain: {
     envs: ["rehearsal"],
     cpu: 2,

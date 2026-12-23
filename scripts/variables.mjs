@@ -100,12 +100,13 @@ export function variablesOf(env, service, commit) {
         ...backend,
         PUBLIC_API_URL: api,
         WEB_URL: web,
-        OPS_COMMAND: "idle",
+        // In the rehearsal, the suite "all" starts the autopilot itself, on a chain that it has just emptied.
+        OPS_COMMAND: env === "rehearsal" ? "idle" : "autopilot",
+        // Staging and production tell each other how far the launch is. The rehearsal has both halves and asks itself.
+        PEER_API_URL: PLACES[{ staging: "production", production: "staging" }[env] ?? env].api,
         INTERNAL_HMAC_SECRET: null,
         PREVIEW_SECRET: null,
         ...(env === "rehearsal" ? { ANVIL_URL: "http://chain.railway.internal:8545" } : {}),
-        ...(env === "staging" ? { PEER_API_URL: PLACES.production.api } : {}),
-        ...(env === "production" ? { PEER_API_URL: PLACES.staging.api } : {}),
       };
     case "chain":
       return { PORT: "8080", CHAIN_ID: NETWORKS.rehearsal.CHAIN_ID };

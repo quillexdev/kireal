@@ -16,6 +16,7 @@ const LEVELS: Record<AlarmName, string> = {
   LOCK_DRIFT: "critical",
   ENGINE_HASH: "critical",
   SOURCES_DISAGREE: "high",
+  AUTOPILOT_STOPPED: "high",
   REPORT_FAILURES: "high",
   INDEXER_LAG: "high",
   DATABASE_FULL: "high",

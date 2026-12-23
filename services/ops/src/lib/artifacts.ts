@@ -28,6 +28,7 @@ const FILES: Record<string, string> = {
   PlainToken: "TestTokens",
   FeeToken: "TestTokens",
   NoReturnToken: "TestTokens",
+  RudeToken: "TestTokens",
   FeeHook: "TestHooks",
   CountingHook: "TestHooks",
   LiquidityHook: "TestHooks",

@@ -1,5 +1,5 @@
 import type { Report } from "@kireal/api/schemas";
-import { DEAD, ETH, type QuoteAsset, stateViewAbi, v3PoolAbi, v3QuoterAbi, v4QuoterAbi } from "@kireal/chain";
+import { DEAD, ETH, type QuoteAsset, stateViewAbi, v3PoolAbi } from "@kireal/chain";
 import {
   type Address,
   computeReport,
@@ -10,7 +10,7 @@ import {
   sqrtPriceAtTick,
   vested,
 } from "@kireal/engine";
-import { BaseError, ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData } from "viem";
+import { decodeFunctionResult, encodeFunctionData } from "viem";
 import type { OpsContext } from "../context.ts";
 import { Api, Refused } from "../lib/api.ts";
 import { chainClock } from "../lib/clock.ts";
@@ -31,6 +31,7 @@ import {
   v3HelperAbi,
   v4SwapAbi,
 } from "../lib/market.ts";
+import { quoteOf } from "../lib/quotes.ts";
 import { send, sendAll } from "../lib/send.ts";
 import { approve, balanceOf, testTokenAbi } from "../lib/test-tokens.ts";
 import type { Wallet } from "../lib/wallets.ts";
@@ -59,7 +60,7 @@ const [LOWEST, LOW, MIDDLE, HIGH] = TIERS as readonly [Placed, Placed, Placed, P
 /** docs/12 section 2. Every pool is built in Uniswap's own contracts, and every number is compared with them. */
 export async function reportsSuite(t: Suite, context: OpsContext): Promise<void> {
   const { client, contracts, wallets, env } = context;
-  const { v3Factory, v3Quoter, v4Quoter, poolManager, stateView } = context.chain.uniswap;
+  const { v3Factory, poolManager, stateView } = context.chain.uniswap;
   const infra = infraOf(context);
   const { weth, usdg } = infra;
   const api = new Api(context);
@@ -106,32 +107,11 @@ export async function reportsSuite(t: Suite, context: OpsContext): Promise<void>
     }
   };
 
-  /** What Uniswap's quoter pays for an amount at a block. Null if it refuses. */
-  const quote = async (pool: PoolRef, amount: bigint, block: bigint): Promise<bigint | null> => {
-    const { token, quoteToken, fee, zeroForOne } = pool;
-    try {
-      if (pool.kind === "v3") {
-        const { result } = await client.simulateContract({
-          address: v3Quoter,
-          abi: v3QuoterAbi,
-          functionName: "quoteExactInputSingle",
-          args: [{ tokenIn: token, tokenOut: quoteToken, amountIn: amount, fee, sqrtPriceLimitX96: 0n }],
-          blockNumber: block,
-        });
-        return result[0];
-      }
-      const { result } = await client.simulateContract({
-        address: v4Quoter,
-        abi: v4QuoterAbi,
-        functionName: "quoteExactInputSingle",
-        args: [{ poolKey: keyOf(pool), zeroForOne, exactAmount: amount, hookData: "0x" }],
-        blockNumber: block,
-      });
-      return result[0];
-    } catch (error) {
-      if (error instanceof BaseError && error.walk((e) => e instanceof ContractFunctionRevertedError)) return null;
-      throw error;
-    }
+  const quote = (pool: PoolRef, amount: bigint, block: bigint) => {
+    const { kind, token, quoteToken, fee, zeroForOne } = pool;
+    const quotable =
+      kind === "v3" ? { kind, tokenIn: token, tokenOut: quoteToken, fee } : { kind, key: keyOf(pool), zeroForOne };
+    return quoteOf(client, context.chain.uniswap, quotable, amount, block);
   };
 
   /** What a swap in the pool itself would take and pay at a block. It runs the real code, but isn't sent. */

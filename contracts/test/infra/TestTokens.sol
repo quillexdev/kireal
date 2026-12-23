@@ -35,6 +35,54 @@ contract FeeToken is PlainToken {
     }
 }
 
+/// @notice A plain token that answers questions in ways no honest one would, as soon as it's told to.
+contract RudeToken is PlainToken {
+    enum Manners {
+        Good,
+        /// Returns as many zeros as five million gas can buy.
+        Endless,
+        /// Uses up all gas that it gets.
+        Greedy
+    }
+
+    Manners private _texts;
+    Manners private _balances;
+
+    constructor(string memory name_, string memory symbol_) PlainToken(name_, symbol_, 18) {}
+
+    function behave(Manners texts, Manners balances) external {
+        (_texts, _balances) = (texts, balances);
+    }
+
+    function name() public view override returns (string memory) {
+        _answer(_texts);
+        return super.name();
+    }
+
+    function symbol() public view override returns (string memory) {
+        _answer(_texts);
+        return super.symbol();
+    }
+
+    function balanceOf(address account) public view override returns (uint256) {
+        _answer(_balances);
+        return super.balanceOf(account);
+    }
+
+    function _answer(Manners manners) private pure {
+        if (manners == Manners.Endless) {
+            assembly ("memory-safe") {
+                return(0x80, 1400000)
+            }
+        }
+        if (manners == Manners.Greedy) {
+            assembly ("memory-safe") {
+                invalid()
+            }
+        }
+    }
+}
+
 /// @notice An old style token whose transfers return nothing.
 contract NoReturnToken {
     string public constant name = "No Return Token";

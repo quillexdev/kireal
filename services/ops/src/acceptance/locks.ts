@@ -84,8 +84,9 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
         schedule({
           beneficiary: addressOf(i % 2 === 0 ? alice : bob),
           amount: 10n ** 15n + BigInt(i) * 7_777_777n,
-          cliff: now + BigInt(i) * HOUR,
-          duration: 365n * DAY + BigInt(i),
+          // On a real test network, all of them end within the day in which it's being watched.
+          cliff: now + BigInt(i) * 300n,
+          duration: 2n * HOUR + BigInt(i) * 601n,
           transferable: i % 3 === 0,
         }),
       );

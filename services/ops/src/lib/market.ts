@@ -22,6 +22,10 @@ const POOL_KEY =
   "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }";
 const deployerAbi = parseAbi(["function deploy(bytes32 salt, bytes code) returns (address at)"]);
 const wethAbi = parseAbi(["function deposit() payable"]);
+const rudeTokenAbi = parseAbi(["function behave(uint8 texts, uint8 balances)"]);
+/** In the order of the contract: answers, returns megabytes, or uses up all gas. */
+const MANNERS = ["good", "endless", "greedy"] as const;
+export type Manners = (typeof MANNERS)[number];
 export const v3AdminAbi = parseAbi([
   "function createPool(address tokenA, address tokenB, uint24 fee) returns (address pool)",
   "function enableFeeAmount(uint24 fee, int24 tickSpacing)",
@@ -157,22 +161,33 @@ export class Market {
   approve(token: Address, spenders = [this.infra.helper, this.infra.liquidity, this.infra.swap]): void {
     for (const spender of spenders) this.call(token, "approve", [spender, maxUint128]);
   }
+  /** How a token with texts of its own answers from now on. */
+  behave(token: Address, texts: Manners, balances: Manners): void {
+    const args = [MANNERS.indexOf(texts), MANNERS.indexOf(balances)] as const;
+    this.plan({ to: token, data: encodeFunctionData({ abi: rudeTokenAbi, args }), gas: GAS.simple });
+  }
   private call(to: Address, functionName: "mint" | "transfer" | "approve", args: readonly [Address, bigint]): void {
     this.plan({ to, data: encodeFunctionData({ abi: testTokenAbi, functionName, args }), gas: GAS.simple });
   }
 
-  /** A new token whose whole supply belongs to the wallet. `side` puts its address before or after another one. */
+  /**
+   * A new token whose whole supply belongs to the wallet. `side` puts its address before or after another one. With
+   * texts of its own it's a `RudeToken`, which behaves until `behave` says otherwise.
+   */
   token({
     supply,
     decimals = 18,
     side,
+    rude,
   }: {
     readonly supply: bigint;
     readonly decimals?: number;
     readonly side?: readonly ["before" | "after", Address];
+    readonly rude?: { readonly name: string; readonly symbol: string };
   }): Address {
-    const { abi, bytecode } = readArtifact(this.context.env.CONTRACTS_DIR, "PlainToken");
-    const code = encodeDeployData({ abi, bytecode, args: ["Rehearsal Token", "REH", decimals] });
+    const { abi, bytecode } = readArtifact(this.context.env.CONTRACTS_DIR, rude ? "RudeToken" : "PlainToken");
+    const args = rude ? [rude.name, rude.symbol] : ["Rehearsal Token", "REH", decimals];
+    const code = encodeDeployData({ abi, bytecode, args });
     for (;;) {
       const salt = toHex(crypto.getRandomValues(new Uint8Array(32)));
       const from = this.infra.deployer;

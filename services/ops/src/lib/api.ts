@@ -25,8 +25,9 @@ export class Api {
   private readonly secret: string;
   private readonly signal: AbortSignal;
 
-  constructor({ env, life }: OpsContext) {
-    this.url = env.PUBLIC_API_URL;
+  /** `url` is for the API of another environment, which knows the same secret. */
+  constructor({ env, life }: OpsContext, url = env.PUBLIC_API_URL) {
+    this.url = url;
     this.secret = env.INTERNAL_HMAC_SECRET;
     this.signal = life.signal;
   }

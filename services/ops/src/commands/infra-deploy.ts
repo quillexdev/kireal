@@ -1,36 +1,17 @@
 import { checkContracts } from "@kireal/chain";
-import type { Address } from "@kireal/engine";
-import type { PublicClient } from "viem";
 import type { Command } from "../context.ts";
 import { costOf, topUp } from "../lib/funding.ts";
-import { type InfraStep, infraSteps } from "../lib/infra.ts";
+import { gasFor, hasCode, infraState } from "../lib/infra-state.ts";
 import { send } from "../lib/send.ts";
-
-/** The hooks go through a contract that may not exist yet, so their gas can't be estimated beforehand. */
-const HOOK_GAS = 1_500_000n;
-
-async function gasFor(client: PublicClient, account: Address, steps: readonly InfraStep[]): Promise<bigint> {
-  const each = await Promise.all(
-    steps.map(({ to, data }) => (to === null ? client.estimateGas({ account, to, data }) : HOOK_GAS)),
-  );
-  return each.reduce((sum, gas) => sum + gas, 0n);
-}
 
 /**
  * Puts Uniswap's own contracts, test tokens and hooks on a test network (docs/10 section 3). It skips what is already
  * there. Mainnet has the real ones, so it refuses to run there.
  */
 export const infraDeploy: Command = async (context) => {
-  const { env, log, chain, client, wallets } = context;
-  if (env.APP_ENV === "production" || chain.chainId === 4663) throw new Error("This is only for test networks");
-  const wallet = wallets.testInfra;
-  if (!wallet) throw new Error("There is no TestInfra wallet here");
+  const { log, chain, client } = context;
+  const { wallet, steps, missing: left } = await infraState(context);
   const owner = wallet.account.address;
-  const steps = infraSteps(env.CONTRACTS_DIR, owner, chain.uniswap.weth);
-
-  const exists = async (address: Address) => ((await client.getCode({ address })) ?? "0x") !== "0x";
-  const there = await Promise.all(steps.map(({ address }) => exists(address)));
-  const left = steps.filter((_, i) => !there[i]);
   const first = await client.getTransactionCount({ address: owner });
   // An address belongs to a nonce, and one that is used can't be used again.
   const lost = left.find(({ nonce }) => nonce !== null && nonce < first);
@@ -42,7 +23,7 @@ export const infraDeploy: Command = async (context) => {
   let gas = 0n;
   for (const { nonce, name, address, to, data } of left) {
     const receipt = await send(client, wallet, { to, data, ...(nonce !== null && { nonce }) });
-    if (!(await exists(address))) throw new Error(`${name} isn't at ${address}`);
+    if (!(await hasCode(client, address))) throw new Error(`${name} isn't at ${address}`);
     gas += receipt.gasUsed;
     log.info({ name, address, tx: receipt.transactionHash }, "deployed");
   }

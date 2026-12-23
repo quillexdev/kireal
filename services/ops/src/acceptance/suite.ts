@@ -17,11 +17,14 @@ export class Suite {
     readonly name: string,
     private readonly log: Log,
     private readonly signal: AbortSignal,
+    /** Somebody who is looking into a problem can run a few cases alone. Without this, all of them run. */
+    private readonly only: ReadonlySet<string> | null = null,
   ) {}
 
   /** `run` throws if the case fails. What it returns says what was seen. */
   async test(id: string, title: string, run: () => Promise<string>): Promise<void> {
     this.signal.throwIfAborted();
+    if (this.only && !this.only.has(id)) return;
     const started = performance.now();
     const done = (passed: boolean, detail: string) => {
       const result = { id, title, passed, detail: detail.slice(0, 1_000), ms: Math.round(performance.now() - started) };

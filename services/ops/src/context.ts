@@ -1,8 +1,9 @@
 import { type ChainConfig, createRpc, type KirealContracts } from "@kireal/chain";
 import { type Connection, connect, opsRuns } from "@kireal/db";
-import { chainVars, readChain, secondSourceVars, variable } from "@kireal/service-shared/env";
+import { Alarms } from "@kireal/service-shared/alarms";
+import { chainVars, readChain, secondSourceVars, variable, volumeVars } from "@kireal/service-shared/env";
 import { jsonValue } from "@kireal/service-shared/json";
-import type { Log } from "@kireal/service-shared/log";
+import { type Log, scrub } from "@kireal/service-shared/log";
 import type { Life } from "@kireal/service-shared/shutdown";
 import { assertChain, type Context, start } from "@kireal/service-shared/start";
 import { eq } from "drizzle-orm";
@@ -13,6 +14,7 @@ import { readWallets, type Wallets, walletVars } from "./lib/wallets.ts";
 export const opsVars = {
   ...chainVars,
   ...secondSourceVars,
+  ...volumeVars,
   ...walletVars,
   PUBLIC_API_URL: variable.url,
   /** Signs requests to the API, so that it knows them. */
@@ -22,6 +24,13 @@ export const opsVars = {
   EXPLORER_API_URL: variable.url.optional(),
   /** The compiled contracts, next to the bundle in the image. */
   CONTRACTS_DIR: z.string().default("/app/contracts"),
+  /** Where staging and production ask each other how far the launch is. */
+  PEER_API_URL: variable.url.optional(),
+  /** Signs the cookie with which Kireal's own tests see what is still closed. The website has the same one. */
+  PREVIEW_SECRET: z.string().min(32).optional(),
+  ALERT_WEBHOOK_URL: variable.url.optional(),
+  /** On the volume of this service. The database is on another one. */
+  BACKUP_DIR: z.string().default("/data/backups"),
 };
 type OpsEnv = Context<typeof opsVars>["env"];
 
@@ -34,6 +43,7 @@ export interface OpsContext {
   readonly contracts: KirealContracts;
   readonly client: PublicClient;
   readonly database: Connection;
+  readonly alarms: Alarms;
   readonly wallets: Wallets;
 }
 export interface CommandResult {
@@ -56,7 +66,8 @@ export function runWithContext(name: string, command: Command, args: readonly st
     life.onExit("database", database.close);
     await assertChain(client, config.chainId, "RPC_URLS_A");
     const wallets = readWallets(env, config);
-    const context: OpsContext = { env, log, life, chain: config, contracts, client, database, wallets };
+    const alarms = new Alarms(env.APP_ENV, log, database.db, env.ALERT_WEBHOOK_URL);
+    const context: OpsContext = { env, log, life, chain: config, contracts, client, database, alarms, wallets };
     const { passed, summary } = await recorded(context, name, () => command(context, args));
     log.info({ command: name, passed, summary: jsonValue(summary) }, passed ? "passed" : "failed");
     if (passed) await life.stop(`${name} is done`);
@@ -65,7 +76,7 @@ export function runWithContext(name: string, command: Command, args: readonly st
 }
 
 /** The database may not have its tables yet, or may be the thing that is broken. The command matters more. */
-async function recorded(
+export async function recorded(
   { database: { db }, env, log }: OpsContext,
   command: string,
   run: () => Promise<CommandResult>,
@@ -88,7 +99,8 @@ async function recorded(
   } catch (error) {
     await finish({
       passed: false,
-      summary: { error: error instanceof Error ? error.message.slice(0, 500) : "unknown" },
+      // The address of a node can hold a key, and errors repeat it.
+      summary: { error: error instanceof Error ? scrub(error.message).slice(0, 500) : "unknown" },
     });
     throw error;
   }
