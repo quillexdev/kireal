@@ -7,13 +7,13 @@ import type { Report } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { formatRatio, symbolOf } from "@/lib/format";
 import { parseAmount, typedNumber } from "@/lib/parse";
-import { quoteUnit, tokenUnit } from "@/lib/report";
-import { useSales } from "./use-sales";
+import { dryText, quoteUnit, tokenUnit } from "@/lib/report";
+import { useSales, WITHOUT_HOOKED } from "./use-sales";
 
 /** Any other amount. The browser computes it with the same engine, from the same snapshot. */
 export function CustomAmount({ report }: { readonly report: Report }) {
   const [text, setText] = useState("");
-  const [token, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
+  const token = tokenUnit(report);
   const amount = parseAmount(text, token.decimals);
   const tooMuch = amount !== null && amount > BigInt(report.supply);
   const wanted = amount !== null && amount > 0n && !tooMuch ? [amount] : [];
@@ -41,22 +41,22 @@ export function CustomAmount({ report }: { readonly report: Report }) {
       />
       <p aria-live="polite" className="measure self-end text-17 lg:min-h-11 lg:pb-2">
         {error !== null && wanted.length > 0 && errorText(error)}
-        {sale && <SaleText sale={sale} token={token} quote={quote} />}
+        {sale && <SaleText sale={sale} report={report} />}
       </p>
+      {report.hookedPools.length > 0 && <p className="measure text-13 text-muted lg:col-span-2">{WITHOUT_HOOKED}</p>}
     </div>
   );
 }
 
-function SaleText({
-  sale,
-  token,
-  quote,
-}: {
+interface SaleTextProps {
   readonly sale: NonNullable<ReturnType<typeof useSales>["sales"]>[number];
-  readonly token: ReturnType<typeof tokenUnit>;
-  readonly quote: ReturnType<typeof quoteUnit>;
-}) {
+  readonly report: Report;
+}
+
+function SaleText({ sale, report }: SaleTextProps) {
   const { amount, used, out, spot } = sale;
+  const [token, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
+  const [before, after] = dryText(report);
   const gap = spot - out;
   const impact = formatRatio(gap < 0n ? -gap : gap, spot);
   return (
@@ -67,7 +67,9 @@ function SaleText({
       {used < amount && (
         <>
           {" "}
-          The pools run dry after <Amount value={used} unit={token} />. The rest couldn't be sold at any price.
+          {before}
+          <Amount value={used} unit={token} />
+          {after}
         </>
       )}
     </>

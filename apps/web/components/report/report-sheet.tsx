@@ -135,7 +135,7 @@ function Details({ report, sizes, index, onPick, children }: DetailsProps) {
       <Section title="Limits">
         <p className="measure">
           Kireal reads pools, not the token's own rules. A token can still tax, limit or block transfers. New buyers,
-          other exchanges and gas aren't included.
+          other exchanges and gas aren't included. The amounts are for the best route we found.
         </p>
       </Section>
     </>

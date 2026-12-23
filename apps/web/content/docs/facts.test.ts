@@ -229,9 +229,18 @@ describe("the other pages", () => {
   });
 
   it("give the reasons for leaving out a pool in the words of a report", () => {
-    const [, reasons = ""] = /const SKIPPED[^{]*\{(.*?)\n\};/s.exec(read("apps/web/components/report/pools.tsx")) ?? [];
+    const [, reasons = ""] =
+      /const REASONS[^{]*\{(.*?)\n\};/s.exec(read("apps/web/components/report/left-out.tsx")) ?? [];
     const rows = [...reasons.matchAll(/^ {2}[A-Z_]+: "([^"]+)"/gm)].map(([, words]) => `| ${words} |`);
     expect(rows.length).toBeGreaterThan(4);
+    expect(missingIn(docs("what-isnt-counted"), rows)).toEqual([]);
+  });
+
+  it("give the reasons for not counting tokens in the words of a report", () => {
+    const reasons =
+      read("apps/web/components/report/excluded.tsx").match(/"Burned"|"In the pools"|`Locked[^$]*/g) ?? [];
+    const rows = reasons.map((words) => `| ${words.replaceAll(/["`]/g, "")}`);
+    expect(rows).toHaveLength(3);
     expect(missingIn(docs("what-isnt-counted"), rows)).toEqual([]);
   });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Amount } from "@/components/ui/amount";
-import { Chart, ChartTable, type Line } from "@/components/ui/chart";
+import { Chart, ChartTable, type Line, type Point } from "@/components/ui/chart";
 import { DataTable } from "@/components/ui/table";
 import type { Report } from "@/lib/api";
 import { amountText, bpsText, formatAmount, formatRatio, share } from "@/lib/format";
@@ -12,6 +12,12 @@ interface ExitCurveProps {
   readonly report: Report;
   readonly index: number;
   readonly onPick: (index: number) => void;
+}
+
+/** How far the name below a line keeps away from it. On a phone, the name takes a fifth of the width. */
+function dropOf(points: readonly Point[]): number {
+  const [before, end] = points.slice(-2);
+  return before && end ? Math.max(0, (end.y - before.y) / (end.x - before.x) / 5) : 0;
 }
 
 /** What sales of growing sizes would get, against what the last price says they're worth. */
@@ -25,24 +31,25 @@ export function ExitCurve({ report, index, onPick }: ExitCurveProps) {
   const quoted = sizes.filter((size): size is SizeView & { exit: bigint } => size.exit !== null);
   const whole = sizes.at(-1) as SizeView;
   const last = quoted.at(-1);
-  // The names stand where nothing else is: between the two lines, or above a line that is close to the axis.
+  // The names stand where nothing else is: above the higher line and below the other one, unless that is close to the axis.
   const isAbove = (last?.exit ?? 0n) > whole.face;
   const isLow = share(last?.exit ?? 0n, top) < 0.2;
   // The face value is a curve on this scale, so it needs more points than there are sizes.
   const face = Array.from({ length: 41 }, (_, i) => ({ x: i / 40, y: share(whole.face, top) * (i / 40) ** 2 }));
+  const points = quoted.map((size) => ({ x: at(size), y: share(size.exit, top) }));
   const lines: Line[] = [
     {
-      name: `Face value ${amountText(whole.face, quote)}`,
+      name: "Face value",
       tone: "ink",
-      side: isAbove ? "below" : "above",
+      ...(isAbove ? { side: "below", drop: dropOf(face) } : { side: "above" }),
       points: face,
     },
     {
-      name: last ? `Exit value ${amountText(last.exit, quote)}` : "Exit value",
+      name: "Exit value",
       tone: "streak",
-      side: isAbove || isLow ? "above" : "below",
+      ...(isAbove || isLow ? { side: "above" } : { side: "below", drop: dropOf(points) }),
       dots: true,
-      points: quoted.map((size) => ({ x: at(size), y: share(size.exit, top) })),
+      points,
     },
   ];
   return (

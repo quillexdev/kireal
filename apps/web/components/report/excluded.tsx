@@ -12,7 +12,8 @@ export function Excluded({ report }: { readonly report: Report }) {
   const reason = {
     burn: "Burned",
     pool: "In the pools",
-    lock: lockedUntil === null ? "Locked" : `Locked until ${dayText(lockedUntil)}`,
+    // Most of it can be free long before that day.
+    lock: lockedUntil === null ? "Locked" : `Locked, the last of it until ${dayText(lockedUntil)}`,
   };
   if (excluded.length === 0)
     return <p className="measure text-15 text-muted">Every token counts. None is burned, locked or in the pools.</p>;

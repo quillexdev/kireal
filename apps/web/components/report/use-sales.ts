@@ -4,6 +4,9 @@ import { useState } from "react";
 import { getSnapshot, type Report } from "@/lib/api";
 import { useQuery } from "@/lib/query";
 
+/** Stands next to such numbers if the token also has pools that aren't in them. */
+export const WITHOUT_HOOKED = "Pools with a hook don't count here, because only Uniswap's quoter can price them.";
+
 /**
  * What the pools of a report would pay for any amounts. The browser computes it from the same snapshot, so it only knows
  * the pools that the engine can compute.

@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 const STEPS = [
   [
     "Read every pool at one block",
-    "Kireal finds the token's Uniswap v3 and v4 pools and copies their state from two separate sources.",
+    "Kireal finds the token's Uniswap v3 and v4 pools and copies their state, from two separate sources if both answer.",
   ],
   [
     "Set aside what can't be sold",

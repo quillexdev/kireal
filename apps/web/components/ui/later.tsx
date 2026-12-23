@@ -15,14 +15,13 @@ export function later<Props extends object>(
   return function Later(props: Props) {
     const [state, setState] = useState<{ Part: ComponentType<Props> | null; error?: unknown }>({ Part: known });
     useEffect(() => {
-      if (known) return;
-      load().then(
-        (Part) => {
-          known = Part;
-          setState({ Part });
-        },
-        (error: unknown) => setState({ Part: null, error }),
-      );
+      const show = (Part: ComponentType<Props>) => {
+        known = Part;
+        setState((now) => (now.Part ? now : { Part }));
+      };
+      // It can also have come between the first drawing and this moment, for another place on the page.
+      if (known) show(known);
+      else load().then(show, (error: unknown) => setState({ Part: null, error }));
     }, []);
     // The page around it says so, and offers to try again.
     if (state.error) throw state.error;

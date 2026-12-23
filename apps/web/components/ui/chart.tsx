@@ -14,6 +14,8 @@ export interface Line {
   readonly tone: "streak" | "ink" | "muted";
   /** Which side of its last point the name stands on. */
   readonly side?: "above" | "below";
+  /** How much lower the name stands, as a share of the height, so that a steep line doesn't run through it. */
+  readonly drop?: number;
   readonly dots?: boolean;
   /** Fills everything below the line. */
   readonly filled?: boolean;
@@ -192,14 +194,14 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
                 ))}
               </g>
             ))}
-          {lines.map(({ name, points, tone, side = "above" }) => {
+          {lines.map(({ name, points, tone, side = "above", drop = 0 }) => {
             const end = points.at(-1);
             if (!end || !name) return null;
             return (
               <text
                 key={name}
                 x={percent(end.x)}
-                y={up(end.y)}
+                y={up(end.y - drop)}
                 dx="-8"
                 dy={side === "above" ? -12 : 26}
                 textAnchor="end"

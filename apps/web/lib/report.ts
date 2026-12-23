@@ -56,19 +56,32 @@ export function answerOf(report: Report): AnswerParts {
   return { ...base, kind: "part", exit: largest.exit as bigint, ratio: null, sold: null, largest: largest.bps };
 }
 
+/** Whether there are pools whose part in a sale Kireal can't compute, and that might buy some of what the others don't. */
+const hasOthers = ({ hookedPools, skippedPools, skippedCount }: Report) =>
+  hookedPools.length > 0 ||
+  // The list ends with the reasons that matter least, so one that was cut can hide such a pool.
+  skippedCount > skippedPools.length ||
+  skippedPools.some(({ reason }) => reason === "BEYOND_LIMIT" || reason === "TOO_MANY_TICKS");
+
+/** What stands before and after the amount that the pools take, if that isn't everything. */
+export const dryText = (report: Report): readonly [string, string] =>
+  hasOthers(report)
+    ? ["The pools that Kireal can compute run dry after ", ". Others might take some of the rest."]
+    : ["The pools run dry after ", ". The rest couldn't be sold at any price."];
+
 /** The answer as plain text, for pictures and previews. */
 export function answerText(report: Report): string {
   const { kind, sellable, face, exit, ratio, sold, largest } = answerOf(report);
   const [token, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
   if (kind === "none") return "No pool would quote a sale of this token.";
   if (kind === "part") {
-    return `The largest sale the pool would quote is ${bpsText(largest ?? 0)} of the supply, for ${amountText(exit, quote)}.`;
+    return `The largest sale the pool would quote is ${bpsText(largest ?? 0)} of what can be sold, for ${amountText(exit, quote)}.`;
   }
+  const [before, after] = dryText(report);
   const sentences = [
     `If all ${amountText(sellable, token)} that can be sold went to the pools now, sellers would get ${amountText(exit, quote)}.`,
     ratio && `That's ${ratio} of its ${amountText(face, quote)} face value.`,
-    sold !== null &&
-      `The pools run dry after ${formatAmount(sold, token.decimals)} ${symbolOf(token)}. The rest couldn't be sold at any price.`,
+    sold !== null && `${before}${formatAmount(sold, token.decimals)} ${symbolOf(token)}${after}`,
   ];
   return sentences.filter(Boolean).join(" ");
 }

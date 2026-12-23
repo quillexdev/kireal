@@ -6,7 +6,8 @@ Market cap assumes everyone sells at the last price. Kireal reads a token's Unis
 Robinhood Chain at one block and works out what those pools would really pay.
 
 - **Exact.** The engine uses the same integer math as Uniswap's contracts, including how each step rounds.
-- **Checked.** Two data sources, two engines and Uniswap's own quoter are compared for every report.
+- **Checked.** Two engines have to agree on every report, and so do two data sources whenever both answer. Uniswap's
+  own quoter is asked about the same sales.
 - **Repeatable.** Every report comes with the inputs it was made from, so anyone can compute it again in a
   browser or on the command line.
 - **Fixed.** A report's address is the hash of its content.
@@ -15,7 +16,7 @@ Kireal shows numbers. It doesn't rate tokens or tell anyone what to do with them
 
 ## How a report is made
 
-1. Read every pool at one block, from two separate sources.
+1. Read every pool at one block, from two separate sources if both answer in time.
 2. Set aside what can't be sold: burned tokens, tokens already in the pools, and locked tokens that haven't vested.
 3. Sell eight sizes, from 0.1% to 100% of what's left, one price step at a time.
 4. Ask Uniswap's quoter to price the same sales at the same block, and show whether the answers match.

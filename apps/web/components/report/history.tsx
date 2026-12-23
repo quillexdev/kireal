@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Amount } from "@/components/ui/amount";
 import { Chart, ChartTable } from "@/components/ui/chart";
 import { Section } from "@/components/ui/section";
 import { DataTable } from "@/components/ui/table";
 import { type Asset, getJson, type HistoryPoint, paths } from "@/lib/api";
 import { dayText, formatRatio, momentText, share } from "@/lib/format";
 import { useQuery } from "@/lib/query";
+import { quoteUnit } from "@/lib/report";
 
 /** How the exit ratio changed from report to report. Fewer than three points say nothing about that. */
 export function History({ address, quote }: { readonly address: string; readonly quote: Asset }) {
@@ -24,7 +26,7 @@ export function History({ address, quote }: { readonly address: string; readonly
   const span = Math.max(1, last.blockTime - first.blockTime);
   const x = (time: number) => (time - first.blockTime) / span;
   return (
-    <Section title="History" note="The exit ratio of the whole amount that can be sold, in every report so far.">
+    <Section title="History" note="How the exit ratio of the whole amount that can be sold has changed.">
       <Chart
         label="Exit ratio over time"
         lines={[
@@ -61,6 +63,7 @@ export function History({ address, quote }: { readonly address: string; readonly
                 </a>
               ),
             },
+            { title: "Exit value", end: true, render: ({ exit }) => <Amount value={exit} unit={quoteUnit(quote)} /> },
             { title: "Exit ratio", end: true, render: ({ exit, face }) => formatRatio(exit, face) },
           ]}
         />

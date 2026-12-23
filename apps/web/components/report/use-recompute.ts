@@ -3,7 +3,7 @@
 import type { Hex } from "@kireal/engine";
 import { useState } from "react";
 import { getSnapshot, type Report } from "@/lib/api";
-import { type Outcome, outcomeOf } from "@/lib/recomputed";
+import type { Outcome } from "@/lib/recomputed";
 
 export type Recompute =
   | { readonly at: "idle" }
@@ -22,7 +22,11 @@ export function useRecompute(report: Report): [Recompute, () => void] {
   const start = async () => {
     setState({ at: "downloading" });
     try {
-      const [{ recompute }, snapshot] = await Promise.all([import("@/lib/engine"), getSnapshot(report.hash)]);
+      const [{ recompute }, { outcomeOf }, snapshot] = await Promise.all([
+        import("@/lib/engine"),
+        import("@/lib/recomputed"),
+        getSnapshot(report.hash),
+      ]);
       setState({ at: "running", progress: 0 });
       const computed = await recompute(snapshot, (progress) => setState({ at: "running", progress }));
       setState({ at: "comparing" });

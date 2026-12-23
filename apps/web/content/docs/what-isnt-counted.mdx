@@ -6,7 +6,7 @@ A report is about tokens that somebody could sell now, in pools that Kireal can 
 | --- | --- |
 | Burned | The tokens are at `0x0000…0000` or `0x0000…dead`. People send tokens to these two addresses to destroy them, because nobody is known to have a key for them. |
 | In the pools | The tokens belong to the token's own Uniswap pools. They're there for people who want to buy. |
-| Locked until a date | The tokens are in one of [Kireal's locks](/docs/locks), and its schedule hasn't freed them yet. Tokens that it has freed count, even if nobody has sent them to their owner yet. |
+| Locked, the last of it until a date | The tokens are in [Kireal's locks](/docs/locks), and their schedules haven't freed them yet. Most of them can be free long before that date, because it's the end of the last schedule. Tokens that a schedule has freed count, even if nobody has sent them to their owner yet. |
 
 Kireal takes these amounts off the token's whole supply. What's left is the *sellable supply*, on which every number of the report is based. The report lists each amount with the address that holds it, so you can look it up on the chain.
 

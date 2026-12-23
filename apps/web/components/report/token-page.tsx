@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useConfig } from "@/components/site/providers";
 import { AddressChip } from "@/components/ui/address";
@@ -8,24 +9,30 @@ import { ErrorState, Skeleton } from "@/components/ui/states";
 import { type StepLine, StepProgress } from "@/components/ui/steps";
 import { type Asset, getJson, paths, type Token } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
+import type { Stage } from "@/lib/follow";
 import { countText } from "@/lib/format";
 import { useQuery } from "@/lib/query";
 import { ReportSheet } from "./report-sheet";
-import { type Stage, useFreshReport } from "./use-fresh-report";
+import { useFreshReport } from "./use-fresh-report";
 
 /** It stands far below the answer and needs more of the token's data, so the page works without it at first. */
 const TokenNow = later(() => import("./token-now").then((module) => module.TokenNow), <div className="min-h-48" />);
 
-const STAGES = ["reading", "computing", "checking"] as const;
+const STAGES = ["queued", "reading", "computing", "checking"] as const;
 
 function stepsOf({ at, block }: Stage): StepLine[] {
   const now = STAGES.indexOf(at);
   const texts = [
+    "Waiting for its turn",
     block ? `Reading pools at block ${countText(Number(block))}` : "Reading pools",
     "Computing",
     "Checking with Uniswap",
   ];
-  return texts.map((text, i) => ({ text, state: i < now ? "done" : i === now ? "running" : "waiting" }));
+  const steps = texts.map(
+    (text, i): StepLine => ({ text, state: i < now ? "done" : i === now ? "running" : "waiting" }),
+  );
+  // Hardly anybody ever has to wait.
+  return at === "queued" ? steps : steps.slice(1);
 }
 
 /** A token's newest report. An older one stays in view while the browser asks for a new one. */
@@ -142,6 +149,14 @@ function Newest({
               <Skeleton className="mt-6 h-7 w-1/2" />
             </div>
             <div className="mt-10">{stage && <StepProgress steps={stepsOf(stage)} label="Making a report" />}</div>
+            {stage?.isLate && (
+              <p className="measure mt-6 text-15 text-muted">
+                This takes longer than usual.{" "}
+                <Link href="/status" className="link">
+                  See whether everything works
+                </Link>
+              </p>
+            )}
           </>
         )}
       </div>

@@ -25,10 +25,10 @@ People once tested a coin by rubbing it on a dark stone. The streak that it left
 
 A blockchain has its own kind of exchange, called a pool. It's a program that holds two assets, for example a token and ETH, and swaps one for the other. Its rules and what it holds are public, so anyone can work out what a sale would pay before it happens. For each report, Kireal does this in four steps:
 
-1. **Read the pools at one block.** A block is a numbered page of the chain's record, so everybody means the same moment. Kireal finds the token's Uniswap v3 and v4 pools and copies their state from two separate sources.
+1. **Read the pools at one block.** A block is a numbered page of the chain's record, so everybody means the same moment. Kireal finds the token's Uniswap v3 and v4 pools and copies their state from two separate sources. If the second one doesn't answer in time, the report says that it comes from one.
 2. **Set aside what can't be sold.** Burned tokens, tokens already in the pools, and locked tokens that haven't vested don't count. Vesting means that a lock frees its tokens over time.
 3. **Sell it, step by step.** Two programs, written separately, run the same whole-number math as Uniswap's contracts, down to the last unit. We call them engines.
-4. **Check it against the chain.** Uniswap has a contract of its own that says what a sale would pay, called the quoter. It prices the same sale at the same block.
+4. **Check it against the chain.** Uniswap has a contract of its own that says what a sale would pay, called the quoter. Kireal asks it to price the same sale at the same block, and the report shows whether the answers match.
 
 If the two sources or the two engines disagree, nothing is published.
 
@@ -38,7 +38,7 @@ If the two sources or the two engines disagree, nothing is published.
 | --- | --- |
 | The first sentence | What sellers would get if every token that can be sold went to the pools now, and how much of the face value that is |
 | The picture | The same as two areas. Move the slider below it to see smaller sales |
-| Your amount | What a sale of any size you enter would get |
+| Your amount | What a sale of any size you enter would get. Pools that only Uniswap's quoter can price don't count here |
 | Exit curve | Eight sales, from 0.1% to 100% of what can be sold |
 | Pools | Where the sale goes, what each pool pays, and whether Uniswap's quoter agrees |
 | What isn't counted | The tokens that nobody can sell now, and why |
