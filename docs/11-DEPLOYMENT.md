@@ -52,7 +52,7 @@ Perintah yang lebih lama dari 10 menit dijalankan dengan `--detach`, mengembalik
 
 `autopilot` · `preflight-rpc` · `estimate-funding` · `contracts-test` · `contracts-build` · `contracts-deploy` · `contracts-verify` · `infra-deploy` · `rehearsal-reset` · `acceptance <suite|all>` · `gate-mainnet` · `canary` · `open-site` · `status`
 
-- Sekali jalan: `OPS_COMMAND`, kebijakan restart `NEVER`. `autopilot`: `ON_FAILURE`.
+- Sekali jalan: `OPS_COMMAND`, kebijakan restart `NEVER`. `autopilot`: `ON_FAILURE`. **Berubah:** aturan mulai ulang ALWAYS, dan daftar perintahnya bertambah (D-64). Dari komputer agent, perintah dijalankan dengan `node scripts/ops.mjs <environment> <perintah>` (D-68).
 - Hasil ditulis ke tabel `ops_runs` dan log dalam bentuk JSON.
 - `contracts-build` berjalan di tahap build image dan menyimpan artefak, standard JSON input, serta bytecode ke dalam image. Yang dideploy ke testnet dan mainnet adalah artefak yang sama dengan yang diuji di `rehearsal`.
 - `contracts-deploy` menolak berjalan bila: chain ID RPC tidak cocok, nonce Treasury bukan yang diharapkan, kode sudah ada di alamat tujuan, atau chain `4663` tanpa gerbang yang lulus untuk commit yang sama.
@@ -61,7 +61,7 @@ Perintah yang lebih lama dari 10 menit dijalankan dengan `--detach`, mengembalik
 ## 5. Vercel
 
 - Tiga project dari repo yang sama, *root directory* `apps/web`: `kireal-rehearsal`, `kireal-staging`, `kireal`.
-- Deploy dari akar repo: `vercel deploy --prod --yes --project <nama>`. Deploy pertama sebuah project selalu menjadi deploy production.
+- Deploy dari akar repo: `vercel deploy --prod --yes --project <nama>`. **Berubah:** dari salinan bersih sebuah commit (D-59). Deploy pertama sebuah project selalu menjadi deploy production.
 - *Deployment Protection* dimatikan untuk domain production ketiga project agar publik dan suite uji bisa membuka.
 - `kireal-rehearsal` dan `kireal-staging` memakai `noindex`.
 - `siteOpen` dibaca saat berjalan dari `GET /v1/config`. Selama `false`, situs production hanya menampilkan `Kireal opens soon.` beserta Docs dan Security.
@@ -110,9 +110,9 @@ Alamat infrastruktur uji dihitung dari nonce dompet TestInfra, jadi juga diketah
 | Service | Nama |
 |---|---|
 | `reporter` | `DATABASE_VOLUME_BYTES` (opsional, bawaan 5.000.000.000, juga untuk `api`). Mesin kedua dibaca dari `engine/release.json` (D-51) |
-| `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_INFRA_PRIVATE_KEY` dan `TEST_MNEMONIC` (bukan production), `CANARY_PRIVATE_KEY` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `PREVIEW_SECRET` |
+| `ops` | `DEPLOYER_PRIVATE_KEY`, `TEST_INFRA_PRIVATE_KEY` dan `TEST_MNEMONIC` (bukan production), `CANARY_PRIVATE_KEY` (production), `OPS_COMMAND`, `WEB_URL`, `PEER_API_URL` (staging ↔ production), `PREVIEW_SECRET`, dan yang opsional: `DATABASE_VOLUME_BYTES`, `ALERT_WEBHOOK_URL`, `BACKUP_DIR` (bawaan `/data/backups`) |
 
-**Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_MATH_ADDRESS`, `NEXT_PUBLIC_LOCKS_ADDRESS`, `NEXT_PUBLIC_REPORTS_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `PREVIEW_SECRET`, sama dengan milik `ops`, untuk memeriksa cookie bertanda tangan yang membuka Locks bagi suite canary.
+**Vercel:** `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RPC_URL`, `NEXT_PUBLIC_EXPLORER_URL`, `NEXT_PUBLIC_MATH_ADDRESS`, `NEXT_PUBLIC_LOCKS_ADDRESS`, `NEXT_PUBLIC_REPORTS_ADDRESS`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_REPO_URL`, `NEXT_PUBLIC_WC_PROJECT_ID` (opsional). Khusus server: `PREVIEW_SECRET`, sama dengan milik `ops`, untuk memeriksa cookie bertanda tangan yang membuka Locks bagi suite canary. Semuanya dipasang dengan `node scripts/vercel.mjs variables <environment>`. **Berubah:** `NEXT_PUBLIC_WC_PROJECT_ID` tidak dipakai (D-70).
 
 Web membandingkan alamat kontraknya dengan `/v1/config`. Bila berbeda, semua transaksi dimatikan dan tampil: `This site's settings don't match its server. Don't send any funds.`
 

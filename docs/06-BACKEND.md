@@ -172,6 +172,8 @@ stateDiagram-v2
 | `prune` | `indexer` | Harian | Hapus `report_failures` > 30 hari dan `ops_runs` > 90 hari |
 | `fee-tiers` | `indexer` | Harian | Cari tingkat fee Uniswap v3 yang belum dikenal Kireal (D-53) |
 
+**Berubah:** setiap backup juga dicoba dipulihkan setiap hari (`restore-test`), dan arti kegagalan `lock-audit` ada di D-67.
+
 Tidak ada job yang membuat laporan sendiri. Riwayat hanya berisi laporan yang benar-benar diminta orang.
 
 ## 6. Ketahanan

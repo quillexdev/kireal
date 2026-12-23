@@ -17,7 +17,8 @@ export function ReportPage({ hash, initial }: { readonly hash: string; readonly 
   } = useQuery({
     queryKey: ["report", hash],
     queryFn: ({ signal }) => getJson<Report>(paths.report(hash), { signal }),
-    ...(initial && { initialData: initial }),
+    // The server's copy is a few seconds old. Somebody who has just anchored the report wants to see that.
+    ...(initial && { initialData: initial, initialDataUpdatedAt: 0 }),
   });
   if (!report) {
     return (

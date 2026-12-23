@@ -9,7 +9,7 @@ import { earlyOrMissing } from "@/lib/server";
 const isAddress = (text: string) => /^0x[0-9a-f]{40}$/i.test(text);
 /** What the API already knows. A token that nobody asked about yet is unknown to it, which is no reason to give up. */
 async function known(address: string): Promise<Token | null> {
-  const token = await earlyOrMissing<Token>(paths.token(address), 10);
+  const token = await earlyOrMissing<Token>(paths.token(address));
   return token === "missing" ? null : token;
 }
 

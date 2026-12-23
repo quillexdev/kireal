@@ -14,7 +14,11 @@ export async function Frame({ children }: { readonly children: ReactNode }) {
   return (
     <Providers config={config} preview={isPreview(jar.get(PREVIEW_COOKIE)?.value)}>
       <div className="flex min-h-dvh flex-col">
-        {!isProduction && <p className="sheet pt-2 text-13 text-muted">{networkName}. Coins here have no value.</p>}
+        {!isProduction && (
+          <aside aria-label="Network" className="sheet pt-2 text-13 text-muted">
+            {networkName}. Coins here have no value.
+          </aside>
+        )}
         <Header />
         <main id="main" tabIndex={-1} className="flex-1">
           {children}

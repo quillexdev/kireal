@@ -27,6 +27,17 @@ const WIDTHS = [
 ] as const;
 const GAP = 20;
 
+/** Puts a plain field behind a text, so that no line runs through it. Only the browser knows how wide the text is. */
+const Behind = ({ id, color }: { readonly id: string; readonly color: string }) => (
+  <filter id={id} x="-4%" y="8%" width="108%" height="84%" colorInterpolationFilters="sRGB">
+    <feFlood className={color} result="field" />
+    <feMerge>
+      <feMergeNode in="field" />
+      <feMergeNode in="SourceGraphic" />
+    </feMerge>
+  </filter>
+);
+
 /**
  * The outline is what the last price says a sale is worth. The streak in it is what the pools would really pay, on the
  * same scale: the filled share of the area is the exit ratio.
@@ -80,6 +91,8 @@ export function FaceAndContent({
         <clipPath id={`${id}-drawn`} clipPathUnits="objectBoundingBox">
           <rect width={drawn} height="1" className={draw ? "draw-streak" : undefined} />
         </clipPath>
+        <Behind id={`${id}-face`} color="[flood-color:var(--bg)]" />
+        <Behind id={`${id}-none`} color="[flood-color:var(--surface)]" />
         <pattern
           id={`${id}-unknown`}
           width="10"
@@ -158,7 +171,8 @@ export function FaceAndContent({
           y="50%"
           textAnchor="middle"
           dominantBaseline="middle"
-          className="fill-ink stroke-surface font-medium text-22 [paint-order:stroke] [stroke-width:14]"
+          filter={`url(#${id}-none)`}
+          className="fill-ink font-medium text-22"
         >
           Not quoted
         </text>
@@ -169,9 +183,9 @@ export function FaceAndContent({
         textAnchor="end"
         dominantBaseline="middle"
         transform={`translate(${-GAP} 0)`}
-        className="fill-ink stroke-bg font-medium text-15 [paint-order:stroke] [stroke-linejoin:round] [stroke-width:12] sm:text-17"
+        filter={`url(#${id}-face)`}
+        className="fill-ink font-medium text-15 sm:text-17"
       >
-        {/* One piece of text, or the halo of its second half would cover the end of the first. */}
         {face ? `Face value ${face}` : "Face value"}
       </text>
     </svg>

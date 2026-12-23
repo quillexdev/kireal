@@ -102,8 +102,8 @@ Dicek di npm pada 22 Desember 2026. Kunci persis. Bila dua paket tidak cocok, ik
 | typescript | 7.1.2 | Bila alat lain belum mendukung v7, pakai 5.9.3 (minimum untuk wagmi 3) |
 | next / react | 16.5.3 / 19.3.1 | App Router |
 | viem | 2.58.15 | Sudah punya definisi `robinhood` dan `robinhoodTestnet` |
-| wagmi | 3.7.12 | **Jangan pakai RainbowKit 2.2.11**, karena meminta wagmi 2 |
-| @tanstack/react-query | 5.108.9 | |
+| wagmi | 3.7.12 | **Jangan pakai RainbowKit 2.2.11**, karena meminta wagmi 2. **Berubah:** WalletConnect tidak dipasang (D-70) |
+| @tanstack/react-query | 5.108.9 | **Berubah:** hanya dimuat bersama wagmi (D-69) |
 | tailwindcss | 4.3.5 | |
 | hono | 5.0.5 | API |
 | drizzle-orm / pg | 0.45.4 / 8.23.1 | |

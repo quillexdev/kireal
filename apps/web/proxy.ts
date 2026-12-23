@@ -10,7 +10,7 @@ function policyFor(path: string, nonce: string): string {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
     `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' data: blob:",
-    "font-src 'self'",
+    "font-src 'self' data:",
     "manifest-src 'self'",
     "worker-src 'self' blob:",
     `connect-src 'self' ${connect}`,

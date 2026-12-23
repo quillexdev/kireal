@@ -6,7 +6,7 @@ import { early } from "@/lib/server";
 
 /** The newest report that the token's page shows, if there is one. */
 async function load(address: string) {
-  const token = await early<Token>(paths.token(address.toLowerCase()), 10);
+  const token = await early<Token>(paths.token(address.toLowerCase()));
   return token?.reports.ETH ?? token?.reports.USDG;
 }
 const isAddress = (text: string) => /^0x[0-9a-f]{40}$/i.test(text);

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useConfig } from "@/components/site/providers";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -200,6 +200,9 @@ function Creation() {
   const change = (next: Partial<Draft>) => {
     if (!isBusy) write({ ...draft, ...next });
   };
+  const changeNow = useRef(change);
+  changeNow.current = change;
+  const changeToken = useCallback((token: string) => changeNow.current({ token }), []);
   // Nobody can undo a lock, so a reload or the Back button must never bring back lines that are on their way as if
   // nothing had happened. That's why the URL is right at every moment of a transaction.
   const ask = () => write(latest.current, true, keep(latest.current.token, latest.current.rows, true));
@@ -265,8 +268,9 @@ function Creation() {
       </p>
       <fieldset disabled={isBusy} className="mt-12 min-w-0 sm:mt-14 [&:disabled_button]:opacity-50">
         <Section title="Token">
-          <TokenField value={draft.token} problem={problem} onChange={(value) => change({ token: value })} />
-          <div aria-live="polite" className="mt-3 empty:hidden">
+          <TokenField value={draft.token} problem={problem} onChange={changeToken} />
+          {/* The line for its name is always there. The table below would jump away from whoever is about to type. */}
+          <div aria-live="polite" className="mt-3 min-h-6.5">
             {isReading && <Skeleton />}
             {token && (
               <p>
@@ -281,7 +285,7 @@ function Creation() {
               <ErrorState error={error} onRetry={() => void refetch()} />
             </div>
           )}
-          <div className="mt-6">
+          <div className="mt-4">
             <Notice>
               Rebasing tokens aren't supported. If the issuer can freeze addresses, it can also stop releases.
             </Notice>
@@ -393,7 +397,11 @@ interface TokenFieldProps {
   readonly problem: string | null;
   readonly onChange: (value: string) => void;
 }
-function TokenField({ value, problem, onChange }: TokenFieldProps) {
+/**
+ * It's only drawn again if something about it changes. The page itself is drawn twice when its code arrives, and that
+ * would delete what somebody has typed or pasted here by then.
+ */
+const TokenField = memo(function TokenField({ value, problem, onChange }: TokenFieldProps) {
   // Half an address is no mistake while somebody is typing it.
   const [isTyping, setTyping] = useState(false);
   return (
@@ -409,4 +417,4 @@ function TokenField({ value, problem, onChange }: TokenFieldProps) {
       className="max-w-[30rem]"
     />
   );
-}
+});

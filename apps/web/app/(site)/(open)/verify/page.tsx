@@ -15,5 +15,5 @@ export default async function Page({ searchParams }: PageProps<"/verify">) {
   const { report } = await searchParams;
   const given = typeof report === "string" ? report : "";
   const { value: hash } = readReport(given);
-  return <VerifyPage given={given} initial={hash ? await early<Report>(paths.report(hash), 10) : null} />;
+  return <VerifyPage given={given} initial={hash ? await early<Report>(paths.report(hash)) : null} />;
 }

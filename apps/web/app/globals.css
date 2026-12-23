@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../assets/fonts/instrument-sans.css";
 
 /* docs/09. Every color, size and radius of the site is here, and Tailwind's own ones are switched off. */
 @theme {
@@ -41,7 +42,7 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
-  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, "Cascadia Mono", Menlo, monospace;
 }
 

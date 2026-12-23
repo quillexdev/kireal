@@ -1,17 +1,21 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
 import { site } from "@/lib/site";
 import { THEME_COOKIE, themeFrom } from "@/lib/theme";
 import "./globals.css";
 
-const instrument = localFont({
-  src: "../assets/fonts/instrument-sans.woff2",
-  weight: "400 700",
-  variable: "--font-instrument",
-  display: "swap",
-});
+/**
+ * The main font is part of globals.css, but the browser unpacks it beside its other work, and a slow phone would paint
+ * the page before that and then break its lines again. So the page appears a few milliseconds later, with the font.
+ * The code has no quotes and no arrows, because React would escape them.
+ */
+const WITH_FONT = [
+  "document.documentElement.style.visibility = `hidden`",
+  "document.fonts.load(`1em Instrument Sans`).finally(function () { document.documentElement.removeAttribute(`style`) })",
+].join(";");
+
 const jetbrains = localFont({
   src: "../assets/fonts/jetbrains-mono.woff2",
   weight: "100 800",
@@ -44,9 +48,13 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const theme = themeFrom((await cookies()).get(THEME_COOKIE)?.value);
+  const nonce = /'nonce-([^']+)'/.exec((await headers()).get("Content-Security-Policy") ?? "")?.[1];
   return (
-    <html lang="en" data-theme={theme ?? undefined} className={`${instrument.variable} ${jetbrains.variable}`}>
-      <body>{children}</body>
+    <html lang="en" data-theme={theme ?? undefined} className={jetbrains.variable}>
+      <body>
+        <script nonce={nonce}>{WITH_FONT}</script>
+        {children}
+      </body>
     </html>
   );
 }

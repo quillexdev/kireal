@@ -25,7 +25,7 @@ const STEPS = [
 ] as const;
 
 export default async function Home() {
-  const reports = await early<Page<ReportItem>>(paths.reports(HOME_REPORTS), 10);
+  const reports = await early<Page<ReportItem>>(paths.reports(HOME_REPORTS));
   return (
     <div className="sheet pt-10 pb-12 sm:pt-18">
       <h1 className="max-w-[17em] text-42 tracking-[-0.025em] sm:text-64">

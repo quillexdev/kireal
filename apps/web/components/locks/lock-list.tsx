@@ -22,7 +22,7 @@ async function load({ filters, cursor }: LockQuestion, limit: number, init?: Req
 interface LocksOptions {
   readonly limit: number;
   /** What the server already knew. */
-  readonly first?: Page<Lock> | null;
+  readonly first?: LockPage | null;
   readonly enabled?: boolean;
   /** How often to ask again, as long as nobody has asked for more. Otherwise the list stays as it was opened. */
   readonly everyMs?: number;
@@ -45,29 +45,32 @@ export function useLocks(filters: readonly LockFilter[], options: LocksOptions) 
     },
     enabled,
     refetchInterval: ({ state: { data } }) => (everyMs && (data?.length ?? 0) < 2 ? everyMs : false),
-    ...(first && {
-      initialData: [mergeLocks(filters.map((filter) => ({ filter, page: first })))],
-      initialDataUpdatedAt: 0,
-    }),
+    ...(first && { initialData: [first], initialDataUpdatedAt: 0 }),
   });
-  const [isAdding, setAdding] = useState(false);
-  const [addError, setAddError] = useState<unknown>(null);
+  // After which pages somebody asked for more, and why that didn't work. It says nothing about any other list.
+  const [added, setAdded] = useState<{ readonly after: readonly LockPage[]; readonly error: unknown } | null>(null);
+  const adding = added?.after === data ? added : null;
   const next = data?.at(-1)?.next ?? null;
   const showMore = async () => {
     if (!data || !next) return;
-    setAdding(true);
+    setAdded({ after: data, error: null });
     try {
       const page = await load(next, limit);
       // It follows these pages. A first page that is newer could end somewhere else, and locks would be missing.
       setData(() => [...data, page]);
-      setAddError(null);
     } catch (error) {
-      setAddError(error);
+      setAdded({ after: data, error });
     }
-    setAdding(false);
   };
-  const locks = data?.flatMap(({ items }) => items);
-  return { locks, error, refetch, hasMore: next !== null, showMore, isAdding, addError };
+  return {
+    locks: data?.flatMap(({ items }) => items),
+    error,
+    refetch,
+    hasMore: next !== null,
+    showMore,
+    isAdding: adding !== null && adding.error === null,
+    addError: adding?.error ?? null,
+  };
 }
 
 interface LockListProps {
@@ -78,7 +81,7 @@ interface LockListProps {
   /** Who a lock belongs to, or who made it. */
   readonly who?: "beneficiary" | "creator";
   /** Stands here if there are none. */
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }
 
 export function LockList({ list, caption, account, who = "beneficiary", children }: LockListProps) {

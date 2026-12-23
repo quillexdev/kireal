@@ -12,7 +12,7 @@ import { earlyConfig, earlyOrMissing } from "@/lib/server";
 import { site } from "@/lib/site";
 
 const isId = (text: string) => /^[1-9]\d{0,17}$/.test(text);
-const load = async (id: string) => (isId(id) ? earlyOrMissing<LockDetail>(paths.lock(id), 10) : "missing");
+const load = async (id: string) => (isId(id) ? earlyOrMissing<LockDetail>(paths.lock(id)) : "missing");
 
 /** Until the locks are open, every one of their pages says only that. */
 async function areClosed(): Promise<boolean> {

@@ -25,7 +25,7 @@ const CustomAmount = later(
 
 interface ReportSheetProps {
   readonly report: Report;
-  /** A newer report is on its way. */
+  /** Whether a newer report is on its way. Left out if there will never be one, on the page of a single report. */
   readonly isUpdating?: boolean;
   /** Stands between the answer and the picture. */
   readonly notice?: ReactNode;
@@ -34,14 +34,19 @@ interface ReportSheetProps {
 }
 
 /** Everything about one report. The answer comes first, and the details follow. */
-export function ReportSheet({ report, isUpdating = false, notice, children }: ReportSheetProps) {
+export function ReportSheet({ report, isUpdating, notice, children }: ReportSheetProps) {
   const sizes = sizesOf(report);
   const [index, setIndex] = useState(sizes.length - 1);
   const block = countText(Number(report.blockNumber));
   return (
     <div className="sheet pb-12">
       <Answer report={report} />
-      <p className="mt-6 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-15 text-muted">
+      <p
+        className={`mt-6 flex flex-wrap content-start items-baseline gap-x-5 gap-y-1 text-15 text-muted ${
+          // The words about an update need another line on a narrow screen. Nothing below may move when they come and go.
+          isUpdating === undefined ? "" : "min-h-18 min-[30rem]:min-h-13 md:min-h-0"
+        }`}
+      >
         <span aria-live="polite">
           {isUpdating ? (
             <>
@@ -53,7 +58,9 @@ export function ReportSheet({ report, isUpdating = false, notice, children }: Re
             </>
           )}
         </span>
-        <CheckTag {...checkOf(report)} />
+        <span className="max-md:order-first">
+          <CheckTag {...checkOf(report)} />
+        </span>
         {report.sources === 1 && <span>Read from one source</span>}
       </p>
       {notice}

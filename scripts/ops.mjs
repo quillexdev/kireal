@@ -1,7 +1,7 @@
 // Runs a command in the `ops` container and follows it until it ends, also if the connection breaks in the meantime.
 //   node scripts/ops.mjs <environment> <command> [arguments]          such as: rehearsal acceptance all
 //   node scripts/ops.mjs <environment> --follow <run>                 goes on with a run that was started before
-//   node scripts/ops.mjs <environment> --get <folder there> <here>    brings files here, such as pictures
+//   node scripts/ops.mjs <environment> --get <folder in /data> <here>   brings files here, such as pictures
 // The command runs by itself there. Its output stays on the volume, in /data/runs, and a copy of it goes to .run/ops/.
 // The suite "faults" sometimes asks for somebody who can reach into the reporter's container. That's done here too.
 import { spawnSync } from "node:child_process";
@@ -38,7 +38,7 @@ async function insist(service, script, tries = 5) {
 
 if (args[0] === "--get") {
   const [, from, to] = args;
-  const output = await insist("ops", `tar -cz -C ${quoted(from)} . | base64 -w0\n`);
+  const output = await insist("ops", `cd /data/${quoted(from)} && tar -cz . | base64 -w0\n`);
   mkdirSync(to, { recursive: true });
   const { status } = spawnSync("tar", ["-xzf", "-"], { cwd: to, input: Buffer.from(output.trim(), "base64") });
   console.log(status === 0 ? `${from} is in ${to}` : "The files can't be unpacked");

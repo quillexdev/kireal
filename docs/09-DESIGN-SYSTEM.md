@@ -32,7 +32,7 @@ Tema mengikuti sistem, dengan pilihan di kaki halaman.
 
 | Peran | Huruf | Catatan |
 |---|---|---|
-| Judul dan UI | **Instrument Sans** 400/500/600 | Lewat `next/font`, di-host sendiri |
+| Judul dan UI | **Instrument Sans** 400/500/600 | Lewat `next/font`, di-host sendiri. **Berubah:** di dalam CSS (D-79) |
 | Alamat, hash, isi berkas | **JetBrains Mono** 400/500 | Tidak dipakai untuk label biasa |
 
 Skala: 13 / 15 / 17 / 22 / 30 / 42 / 64 px. Isi 17 px dengan tinggi baris 1,55. Kalimat jawaban 30–42 px, 500, tinggi baris 1,2. Angka memakai `tabular-nums`. Lebar baca maksimal 66 karakter. Label memakai *sentence case*.
@@ -49,7 +49,7 @@ Skala: 13 / 15 / 17 / 22 / 30 / 42 / 64 px. Isi 17 px dengan tinggi baris 1,55. 
 
 `Button` (primary, secondary, quiet; sedang memuat; nonaktif dengan alasan), `TokenSearch`, `AddressChip`, `Amount` (maks 6 angka penting, nilai penuh di tooltip, `<0.000001 ETH` untuk nilai sangat kecil), `Ratio`, `Answer`, `FaceAndContent`, `ExitCurve`, `SizeSlider`, `PoolTable`, `CheckTag`, `ScheduleChart`, `ScheduleTable`, `DataTable` (menjadi daftar di < 640 px), `Field`, `Dialog`, `Toast`, `HashCompare`, `StepProgress`, `EmptyState`, `ErrorState`, `Skeleton`, `CodeBlock`, `WalletModal`.
 
-`Ratio`: satu angka desimal di atas 10%, dua angka di bawahnya, `<0.01%` untuk yang lebih kecil. Tidak pernah dibulatkan menjadi `0%`.
+`Ratio`: satu angka desimal di atas 10%, dua angka di bawahnya, `<0.01%` untuk yang lebih kecil. Tidak pernah dibulatkan menjadi `0%`. Tepat seluruhnya ditulis `100%` (D-76).
 
 Tombol menyebut hasilnya: `Create 12 locks`, `Release {amount} {SYMBOL}`. Kata yang sama dipakai di toast.
 
@@ -60,7 +60,7 @@ Satu gambar yang menjelaskan seluruh produk.
 - Bidang besar bergaris tepi `ink` mewakili face value ukuran jual yang dipilih. **Luas** bagian terisi `streak` mewakili exit value, pada skala yang sama. Perbandingan luas = exit ratio.
 - Isian berupa **goresan**: sapuan mendatar dengan ujung tidak rata, seperti logam di batu uji. Ujungnya ditentukan `reportHash`, jadi setiap laporan punya bentuk tetap yang berbeda.
 - Label langsung di gambar: `Face value {x}` di tepi, `Exit value {y}` di goresan. Bila goresan terlalu kecil, labelnya di luar dengan garis penunjuk.
-- Penggeser ukuran jual mengubah kedua luas seketika.
+- Penggeser ukuran jual mengubah kedua luas seketika. **Berubah:** hanya goresan dan kedua label (D-71).
 - Bila hasil melebihi face value, goresan memenuhi bidang dan labelnya menyebut angka sebenarnya.
 - Bila nilai penuh tidak diketahui, bagian yang tidak diketahui diarsir dengan label `Not quoted`.
 - SVG murni, `role="img"` dengan kalimat jawaban sebagai teks alternatif.

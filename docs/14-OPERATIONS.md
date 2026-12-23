@@ -9,13 +9,14 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | `ENGINES_DISAGREE` | Kritis | Dua mesin berbeda hasil |
 | `CHECK_DIFFERS` | Kritis | Hasil berbeda dari quoter Uniswap |
 | `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal |
-| `LOCK_DRIFT` | Kritis | Saldo token < `lockedOf`, atau database berbeda dari kontrak |
+| `LOCK_DRIFT` | Kritis | Saldo token < `lockedOf`, atau database berbeda dari kontrak. Sekali per token (D-67) |
 | `ENGINE_HASH` | Kritis | SHA-256 biner tidak cocok saat mulai |
 | `SOURCES_DISAGREE` | Tinggi | > 5% laporan dalam 1 jam |
 | `REPORT_FAILURES` | Tinggi | > 20% laporan gagal dalam 1 jam |
 | `INDEXER_LAG` | Tinggi | > 5 menit |
 | `DATABASE_FULL` | Tinggi | Database memakai > 70% volume (D-53) |
 | `NEW_FEE_TIER` | Tinggi | Uniswap v3 mengaktifkan tingkat fee yang belum dikenal (D-53) |
+| `AUTOPILOT_STOPPED` | Tinggi | Autopilot berhenti dengan `needs_agent` (§5) |
 | `BACKUP_FAILED` | Sedang | Backup harian gagal |
 
 ## 2. Penanganan insiden
@@ -34,9 +35,16 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 
 **RPC bermasalah:** pindah ke cadangan, turunkan jumlah pekerjaan bersamaan, tampilkan keadaan di `/status`.
 
-**`DATABASE_FULL`:** laporan baru berhenti sendiri di 90%. Perbesar volume, lalu naikkan `DATABASE_VOLUME_BYTES` di `api` dan `reporter`. Baris `reports` tidak boleh dihapus (`06` §2).
+**`DATABASE_FULL`:** laporan baru berhenti sendiri di 90%. Perbesar volume, lalu naikkan `DATABASE_VOLUME_BYTES` di `api`, `reporter`, dan `ops`. Baris `reports` tidak boleh dihapus (`06` §2).
 
 **`NEW_FEE_TIER`:** tambahkan tingkat fee itu ke `KNOWN_FEES` di `packages/chain/src/pools-v3.ts` dan ujinya, lalu deploy ulang `reporter`. Sampai saat itu, laporan tidak melihat pool dengan fee tersebut.
+
+**Database rusak atau hilang**
+1. Kunci dan catatan ada di chain, jadi tidak pernah hilang. Yang hanya ada di database adalah laporan dan pengaturan.
+2. Hentikan `indexer` dan `reporter`. Di container `ops` (`railway ssh --service ops --environment <env>`) pilih folder terbaru di `/data/backups`.
+3. Pulihkan ke database kosong: `pg_restore --exit-on-error --no-owner --no-privileges --dbname "$DATABASE_URL" /data/backups/<nama>/database.dump`. Perintah `restore-test` melakukan hal yang sama ke database sementara setiap hari dan membandingkan isinya.
+4. Nyalakan lagi kedua service. `indexer` melanjutkan dari kursor yang ikut dipulihkan. Bila backup terlalu lama, `ops index-rebuild` membaca ulang pool, kunci, dan catatan dari chain.
+5. Jalankan `ops lock-audit` dan `ops recompute-audit`.
 
 **Kireal berhenti beroperasi**
 1. Umumkan minimal 60 hari sebelumnya.
@@ -52,6 +60,14 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | Tiap rilis mesin | Semua uji kesamaan, perbarui `engine/release.json`, catat verdict |
 | Uniswap merilis versi baru | Laporan lama tetap. Dukungan baru lewat `kind` baru dan versi berkas baru |
 
-## 4. Bila autopilot berhenti
+## 4. Rilis
+
+1. Commit dan push. `node scripts/wb.mjs "pnpm run check"` harus hijau.
+2. Deploy ke `rehearsal` (`PROGRESS.md` menyebut perintahnya), lalu `acceptance all`. Untuk perubahan mesin, reporter, atau kontrak: tiga kali berturut-turut, ditambah `faults`.
+3. Beri tag `run-<n>-rc<m>`, lalu deploy tag itu ke `staging` dan `production`. `api` selalu lebih dulu karena hanya `api` yang menjalankan migrasi.
+4. Selama gerbang mainnet belum lulus, bukti harus dari commit yang sama: jalankan ulang `gate-evidence` di `staging`. Setelah kontrak mainnet ada, versi baru tidak menyentuh kontrak.
+5. Mundur: deploy tag sebelumnya. Migrasi hanya menambah, atau menghapus kolom yang sudah tidak dipakai oleh versi yang sedang berjalan, jadi versi sebelumnya tetap bisa membaca database.
+
+## 5. Bila autopilot berhenti
 
 Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan menempel isi `PROMPT.md`. Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce-nya sudah terpakai.

@@ -62,6 +62,8 @@ Tidak ada pengujian lokal dan tidak ada CI. Semua berjalan di Railway terhadap s
 
 Di testnet, L2 memakai `start` di masa lalu dengan `duration` 1–3 jam, supaya semua fase terlewati dalam masa pengamatan.
 
+**Berubah:** lama kunci uji, L9, dan nama kasus tambahan ada di D-66.
+
 ## 4. Suite `reports-live` (mainnet, baca saja)
 
 Bukti terpenting sebelum situs dibuka. Tidak butuh dompet atau saldo.
@@ -89,7 +91,7 @@ Satu `differs` berarti bug. Cari penyebabnya, tambahkan snapshot-nya ke vektor u
 
 ## 6. Web (Playwright terhadap URL Vercel)
 
-Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite.
+Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite. **Berubah:** W3, W12, W13, dan W16 terbagi dalam beberapa kasus (D-77).
 
 | ID | Alur |
 |---|---|

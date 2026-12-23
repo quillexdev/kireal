@@ -5,7 +5,7 @@ import { answerText } from "@/lib/report";
 import { earlyOrMissing } from "@/lib/server";
 
 const load = async (hash: string) =>
-  /^0x[0-9a-f]{64}$/.test(hash) ? await earlyOrMissing<Report>(paths.report(hash), 10) : "missing";
+  /^0x[0-9a-f]{64}$/.test(hash) ? await earlyOrMissing<Report>(paths.report(hash)) : "missing";
 
 // Next.js would store every answer itself, also a 404. So only the headers decide how long a picture is kept.
 export const dynamic = "force-dynamic";

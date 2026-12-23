@@ -7,7 +7,7 @@ import { answerText } from "@/lib/report";
 import { earlyOrMissing } from "@/lib/server";
 
 const isHash = (text: string) => /^0x[0-9a-f]{64}$/.test(text);
-const load = (hash: string) => earlyOrMissing<Report>(paths.report(hash), 10);
+const load = (hash: string) => earlyOrMissing<Report>(paths.report(hash));
 
 export async function generateMetadata({ params }: PageProps<"/r/[hash]">): Promise<Metadata> {
   const { hash } = await params;

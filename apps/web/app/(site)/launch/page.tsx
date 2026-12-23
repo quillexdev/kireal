@@ -21,5 +21,5 @@ export const metadata: Metadata = isHidden
 export default async function Page() {
   if (isHidden) return notFound();
   const { LaunchPage } = await import("@/components/launch/launch-page");
-  return <LaunchPage initial={await earlyOrMissing<Launch>(paths.launch(), 0)} />;
+  return <LaunchPage initial={await earlyOrMissing<Launch>(paths.launch())} />;
 }

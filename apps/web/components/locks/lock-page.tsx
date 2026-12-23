@@ -57,10 +57,12 @@ function OneLock({ id, initial, isNew }: LockPageProps) {
       return isBehind || Date.now() < doubtUntil ? 2_000 : 30_000;
     },
   });
-  // Only now can the server give the page its title.
+  // Only now can the server give the page its title. It keeps its older answer for up to five seconds.
   const isIndexed = isNew && data !== undefined;
   useEffect(() => {
-    if (isIndexed) router.refresh();
+    if (!isIndexed) return;
+    const timer = setTimeout(() => router.refresh(), 5_000);
+    return () => clearTimeout(timer);
   }, [isIndexed, router]);
 
   if (data) {
