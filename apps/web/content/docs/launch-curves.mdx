@@ -1,0 +1,66 @@
+Many tokens don't start in a Uniswap pool. A launchpad first sells them from a contract of its own, at a price that follows a formula: the more tokens people buy, the higher the price gets. This formula is a *launch curve*. Once enough tokens are sold, the launchpad usually opens a Uniswap pool with the ETH that it collected.
+
+The [Curve lab](/lab/curve) lets you draw such a curve and see what every purchase and sale would pay. This page explains the formula behind it.
+
+## Two numbers and a price
+
+A curve counts with two amounts, its *reserves*: x is ETH and y is tokens. The price of a token is one divided by the other:
+
+```formula
+price = x ÷ y
+```
+
+If x started at zero, the first token would cost nothing. So a curve starts with *virtual* reserves, which are ETH and tokens that it only pretends to hold. They set the first price, and nobody can take them out.
+
+Multiplied, the two starting reserves give a third number, k. The one rule of the curve is that x&nbsp;×&nbsp;y never falls below k.
+
+| In the Curve lab | What it means |
+| --- | --- |
+| Virtual ETH | x at the start |
+| Virtual tokens | y at the start |
+| Tokens for sale | How many tokens people can buy before the curve is finished |
+| Fee | The part of every purchase and sale that goes to the launchpad |
+
+## Buying
+
+ETH comes in, so x goes up. Then y has to come down until x&nbsp;×&nbsp;y is as low as k allows, and the difference is what the buyer gets:
+
+```formula
+fee = ETH paid × fee rate, rounded up
+new x = x + ETH paid − fee
+new y = k ÷ new x, rounded up
+tokens bought = y − new y
+```
+
+With every purchase x grows and y shrinks, so the price goes up.
+
+## Selling
+
+It's the same in the other direction. The fee is taken from the ETH that comes out:
+
+```formula
+new y = y + tokens sold
+new x = k ÷ new y, rounded up
+fee = (x − new x) × fee rate, rounded up
+ETH received = x − new x − fee
+```
+
+Nobody can sell more tokens than were bought, so the curve can always pay every seller.
+
+## If everyone sells
+
+Tokens can go back the same way that they came. If all of them do, the curve ends where it started, and the buyers together have lost exactly the fees: one on the way in, and one on the way out. With a fee of 1%, they get back about 98% of what they paid.
+
+That's the sum for all of them, not for each one. Those who bought early and sell first get more than they paid, and those who sell last get less.
+
+## Real launchpads differ
+
+The Curve lab shows how such a curve behaves. It doesn't say what a certain launchpad would pay, because each one has its own numbers and rules.
+
+Reports don't read launch curves either. They have to be exact, and this is hard to do for contracts that differ in small ways. On 22 December 2026, Kireal compared its formula with 200 trades of the busiest launchpad on Robinhood Chain. 191 of them differed, because that launchpad rounds its fee down and not up. The results for the others are [in the repository]($REPO/blob/main/reports/run-1/S5.md).
+
+So Kireal can measure a token as soon as it has a Uniswap v3 or v4 pool with ETH, WETH or USDG, and not before.
+
+## Use the formulas yourself
+
+In the contract KirealMath and in Kireal's engine, the two formulas are called `curveBuy` and `curveSell`. You can try both in the [Math explorer](/lab/math), and [Contracts and addresses](/docs/contracts) shows how to call them.

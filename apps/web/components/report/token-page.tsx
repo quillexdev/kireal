@@ -1,16 +1,20 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useConfig } from "@/components/site/providers";
 import { AddressChip } from "@/components/ui/address";
+import { later } from "@/components/ui/later";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { type StepLine, StepProgress } from "@/components/ui/steps";
 import { type Asset, getJson, paths, type Token } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
 import { countText } from "@/lib/format";
+import { useQuery } from "@/lib/query";
 import { ReportSheet } from "./report-sheet";
 import { type Stage, useFreshReport } from "./use-fresh-report";
+
+/** It stands far below the answer and needs more of the token's data, so the page works without it at first. */
+const TokenNow = later(() => import("./token-now").then((module) => module.TokenNow), <div className="min-h-48" />);
 
 const STAGES = ["reading", "computing", "checking"] as const;
 
@@ -129,7 +133,7 @@ function Newest({
 
   if (!report) {
     return (
-      <div className="sheet pb-24">
+      <div className={problem ? "sheet pb-24" : "sheet min-h-dvh"}>
         {problem || (
           <>
             <div className="max-w-[60rem] space-y-3">
@@ -144,8 +148,12 @@ function Newest({
     );
   }
   return (
-    <ReportSheet report={report} token={token} isUpdating={stage !== null && !fresh}>
-      {problem && <div className="mt-6">{problem}</div>}
+    <ReportSheet
+      report={report}
+      isUpdating={stage !== null && !fresh}
+      notice={problem && <div className="mt-6">{problem}</div>}
+    >
+      {token && <TokenNow token={token} report={report} />}
     </ReportSheet>
   );
 }

@@ -1,10 +1,13 @@
 import {
   BaseError,
+  ChainMismatchError,
+  ContractFunctionExecutionError,
   ContractFunctionRevertedError,
   InsufficientFundsError,
   SwitchChainError,
   UserRejectedRequestError,
 } from "viem";
+import { networkName } from "./site";
 
 /** Why a contract refused, in words (docs/08 section 11). */
 const REFUSALS: Record<string, string> = {
@@ -18,16 +21,28 @@ const REFUSALS: Record<string, string> = {
 export const lineError = (line: number) => `Line ${line}: check the amount and dates.`;
 export const gasError = (amount: string) => `You need about ${amount} ETH for gas.`;
 
-/** `firstLine` is the number of the first schedule in this transaction, as people count them. */
-export function walletErrorText(error: unknown, firstLine = 1): string {
+/** `lines` are the numbers of the schedules in this transaction, as people see them. The contract counts from zero. */
+export function walletErrorText(error: unknown, lines: readonly number[] = []): string {
   if (!(error instanceof BaseError)) return "Something went wrong.";
   const find = <T extends BaseError>(kind: new (...args: never[]) => T) =>
     error.walk((cause) => cause instanceof kind) as T | null;
   if (find(UserRejectedRequestError)) return "You declined the request. Nothing was sent.";
-  const refusal = find(ContractFunctionRevertedError)?.data;
-  if (refusal?.errorName === "InvalidSchedule") return lineError(firstLine + Number(refusal.args?.[0] ?? 0));
-  if (refusal && REFUSALS[refusal.errorName]) return REFUSALS[refusal.errorName] as string;
+  const refusal = find(ContractFunctionRevertedError);
+  const { errorName = "Error", args } = refusal?.data ?? {};
+  if (errorName === "InvalidSchedule") {
+    const index = Number(args?.[0] ?? 0);
+    return lineError(lines[index] ?? index + 1);
+  }
+  if (errorName === "NotBeneficiary" && find(ContractFunctionExecutionError)?.functionName === "acceptBeneficiary") {
+    return "This lock isn't offered to your address any more.";
+  }
+  if (REFUSALS[errorName]) return REFUSALS[errorName];
+  // Kireal's contracts give each of their errors a name, so this one comes from the token.
+  if (refusal && (errorName === "Error" || errorName === "Panic")) {
+    return "The token's own contract refused this. Nothing was sent.";
+  }
   if (find(InsufficientFundsError)) return "This wallet doesn't have enough ETH for gas.";
+  if (find(ChainMismatchError)) return `Switch to ${networkName} to continue.`;
   if (find(SwitchChainError)) return "Your wallet couldn't switch the network. Switch it there, then come back.";
   return `Something went wrong. ${error.shortMessage}`;
 }

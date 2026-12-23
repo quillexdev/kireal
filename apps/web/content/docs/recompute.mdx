@@ -1,0 +1,140 @@
+Every report comes with all of its inputs, so you don't have to believe its numbers. You can compute them again on a device that you trust and see whether the same report comes out.
+
+There are three questions, and each one goes a little further:
+
+| Question | How to answer it |
+| --- | --- |
+| Do the numbers follow from the inputs? | Press **Recompute** on the report |
+| Are the inputs what was on the chain? | Read them again on the page [Verify](/verify) |
+| Would Uniswap have paid the same? | Run the command `check` [on your computer](#on-your-computer) |
+
+## In your browser
+
+Open a report and press **Recompute**. Your browser downloads the report's inputs, runs the first of Kireal's two engines on them, and compares the hash of the result with the one in the report's address.
+
+- **Match** means that your browser computed the same report, byte for byte.
+- **No match** means that it got a different result. Then don't rely on the report, and tell us about it.
+
+After a match, **Check the inputs too** takes you to [Verify](/verify). There, your browser reads the same block again and compares what it finds with the report's inputs. You can choose the *node* that it asks, which is a computer that keeps a copy of the chain and answers questions about it.
+
+Most nodes only keep what the newest blocks looked like. For older reports you need an *archive node*, which keeps all of them.
+
+Verify also takes the link or the hash of a report, or a snapshot file. It tells you whether Kireal has published that report, and who has anchored it.
+
+## On your computer
+
+With [Kireal's command line tool](/docs/command-line), you don't need this site at all. One command answers all three questions:
+
+```sh
+node packages/cli/dist/main.js check {report hash} --rpc {node} $NETWORK
+```
+
+Another one only computes a report again, and also does that with a snapshot file and without a connection:
+
+```sh
+node packages/cli/dist/main.js recompute {snapshot file}
+```
+
+Both use the first engine. The second one is a separate program for Linux on x86-64 processors. You can [download it]($REPO/releases) and compare its SHA-256 with the one on the page [Security](/security#how-a-report-is-checked), or build it from [its source]($REPO/tree/main/engine). It reads a snapshot file and writes the result file:
+
+```sh
+chmod +x kireal_engine
+./kireal_engine < {snapshot file} > {result file}
+```
+
+## What an anchor proves
+
+Anyone can write the hash of a report into the contract [KirealReports](/docs/contracts#kirealreports), for example with the button **Anchor on chain** on the report. The contract notes who did it, and when. That proves that the report existed at that time. It doesn't prove that the report is right, so recompute it anyway.
+
+## The hash
+
+A report's hash is made from every byte of its result file. If one digit in the file were different, the hash would be too, so it can serve as the report's name.
+
+The hash is the *Keccak-256* of the file, the function that Ethereum uses. It isn't the same as SHA3-256. With `cast`, a common tool for Ethereum, you can compute it without any of Kireal's code:
+
+```sh
+curl -s "$API/v1/reports/{hash}/result" | cast keccak
+```
+
+The result file starts with the hash of the snapshot file. So a report's hash also stands for all of its inputs.
+
+## The snapshot file
+
+A snapshot holds everything that the engines need. It's plain text (ASCII) with one fact on each line and commas between the parts. There are no spaces, and every line ends with a line feed. Amounts are whole numbers in the smallest unit of their asset, and addresses are in lowercase.
+
+```
+kireal-snapshot,1
+chain,{chain ID}
+block,{number},{time}
+token,{address},{decimals}
+quote,{address},{decimals}
+supply,{amount}
+x,{address},{reason},{amount}
+p,{version},{pool},{direction},{price},{tick},{liquidity},{fee},{spacing},{count}
+i,{tick},{change}
+h,{pool},{direction},{price},{count}
+q,{size},{amount}
+end,{count}
+```
+
+| Line | What it says |
+| --- | --- |
+| `kireal-snapshot` | The name of the format, and its version |
+| `chain` | The ID of the chain |
+| `block` | The number of the block, and its time in Unix seconds |
+| `token` | The token that is sold, and how many decimals it has |
+| `quote` | What it's sold for. ETH has the address zero |
+| `supply` | The whole supply of the token |
+| `x` | Tokens that aren't counted, one line for each address. The reason is `burn`, `pool` or `lock` |
+| `p` | A pool that the engines compute. The count says how many lines with `i` follow |
+| `i` | A tick at which the liquidity of this pool changes, and by how much |
+| `h` | A hooked pool. The count says how many lines with `q` follow |
+| `q` | What Uniswap's quoter said that this pool pays for one size |
+| `end` | How many lines with `x`, `p`, `i`, `h` and `q` there are |
+
+Some of the parts come straight from Uniswap:
+
+| Part | What it is |
+| --- | --- |
+| Version | `v3` or `v4` |
+| Pool | The address of a v3 pool, or the ID of a v4 pool |
+| Direction | `1` if the token is the first of the pool's two assets, and `0` if it's the second |
+| Price | The square root of the pool's price, times 2^96. For a hooked pool, it's the best price that a [trial sale](/docs/hooked-pools#where-their-numbers-come-from) got |
+| Tick | The place of a price on Uniswap's scale, where each step is 0.01% |
+| Fee | In millionths, so 3000 is 0.3% |
+| Spacing | How many ticks lie between two places where liquidity can change |
+| Size | In hundredths of a percent, so 10 is 0.1% and 10000 is everything |
+
+The order is fixed too, or the same facts could give two files: `x` by address, `p` by version and pool, `i` by tick, `h` by pool, and `q` by size. Only the ticks that a sale can reach are listed.
+
+## The result file
+
+This is what the engines write, and what the hash is made from.
+
+```
+kireal-result,1
+snapshot,{hash of the snapshot file}
+sellable,{amount}
+reference,{pool}
+face,{amount}
+s,{size},{amount},{sold},{paid},{face value}
+l,{size},{pool},{sold},{paid}
+q,{size},{pool},{paid}
+b,{size},{best},{paid}
+end,{count}
+```
+
+| Line | What it says |
+| --- | --- |
+| `kireal-result` | The name of the format, and its version |
+| `snapshot` | The hash of the snapshot file |
+| `sellable` | The sellable supply |
+| `reference` | The pool whose price gives the face value: `p0` is the first line with `p` in the snapshot, and `h0` the first with `h` |
+| `face` | The face value of the sellable supply |
+| `s` | One size of a sale: how many tokens, how many of them the pools take, what they pay for those, and the face value |
+| `l` | One pool's part of that sale. The pools with `p` are counted from 0 |
+| `q` | What the quoter said that a hooked pool pays for all of it. The pools with `h` are counted from 0 |
+| `b` | Who pays the most: `engine` for the pools together, `h0` for the first hooked pool, or `none` |
+| `end` | How many lines with `s`, `l`, `q` and `b` there are |
+
+The lines `s`, `l`, `q` and `b` come in this order for each size, from the smallest to the largest. A pool that gets nothing has no line. [The test cases]($REPO/tree/main/engine/vectors) in the repository show both files.

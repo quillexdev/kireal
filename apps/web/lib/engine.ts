@@ -1,6 +1,6 @@
-import type { Answer, Question, Recomputed, Reference, Sale } from "@/workers/engine.worker";
+import type { Answer, Computed, Question, Reference, Sale } from "@/workers/engine.worker";
 
-export type { Recomputed, Sale };
+export type { Computed, Sale };
 
 interface Pending {
   readonly resolve: (value: never) => void;
@@ -11,9 +11,6 @@ let worker: Worker | null = null;
 let count = 0;
 const pending = new Map<number, Pending>();
 
-/** The engine refused its input, or couldn't run at all. */
-export class EngineProblem extends Error {}
-
 function start(): Worker {
   const started = new Worker(new URL("../workers/engine.worker.ts", import.meta.url), { type: "module" });
   started.onmessage = ({ data }: MessageEvent<Answer>) => {
@@ -21,11 +18,11 @@ function start(): Worker {
     if (!call) return;
     if ("progress" in data) return call.onProgress?.(data.progress);
     pending.delete(data.id);
-    if ("error" in data) call.reject(new EngineProblem(data.error));
+    if ("error" in data) call.reject(new Error(data.error));
     else call.resolve(data.value as never);
   };
   started.onerror = () => {
-    for (const { reject } of pending.values()) reject(new EngineProblem("The engine stopped"));
+    for (const { reject } of pending.values()) reject(new Error("The engine stopped"));
     pending.clear();
     started.terminate();
     if (worker === started) worker = null;
@@ -43,7 +40,7 @@ function ask<T>(question: Question, onProgress?: (share: number) => void): Promi
 
 /** Computes a report from its snapshot, exactly as Kireal did. */
 export const recompute = (snapshot: Uint8Array, onProgress: (share: number) => void) =>
-  ask<Recomputed>({ kind: "recompute", snapshot }, onProgress);
+  ask<Computed>({ kind: "recompute", snapshot }, onProgress);
 
 /** Gets the pools of a snapshot ready for `sell`. */
 export const openPools = (key: string, snapshot: Uint8Array, reference: Reference) =>

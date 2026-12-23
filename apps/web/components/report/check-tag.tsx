@@ -13,7 +13,8 @@ export function CheckTag({ tone, text }: CheckView) {
   const { Icon, color } = LOOKS[tone];
   return (
     <span className={`inline-flex items-baseline gap-1.5 ${color}`}>
-      <Icon className="size-5 shrink-0 translate-y-1" />
+      {/* It's as high as a line, so that it doesn't push the next one away. */}
+      <Icon className="h-[1lh] w-5 shrink-0 self-start" />
       <span>{text}</span>
     </span>
   );

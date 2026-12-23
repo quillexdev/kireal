@@ -1,10 +1,9 @@
 "use client";
 
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useMemo, useRef } from "react";
 import { type Config, getJson, paths } from "@/lib/api";
-import { canRetry } from "@/lib/errors";
+import { useQuery } from "@/lib/query";
 import { site } from "@/lib/site";
 
 const ConfigContext = createContext<Config | null>(null);
@@ -29,7 +28,7 @@ interface ProvidersProps {
   readonly children: ReactNode;
 }
 
-function ConfigProvider({ config: initial, preview, children }: ProvidersProps) {
+export function Providers({ config: initial, preview, children }: ProvidersProps) {
   const router = useRouter();
   const { data = null } = useQuery({
     queryKey: ["config"],
@@ -47,26 +46,4 @@ function ConfigProvider({ config: initial, preview, children }: ProvidersProps) 
   }, [open, router]);
   const config = useMemo(() => (data && preview ? { ...data, locksOpen: data.contractsReady } : data), [data, preview]);
   return <ConfigContext value={config}>{children}</ConfigContext>;
-}
-
-export function Providers({ config, preview, children }: ProvidersProps) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 5_000,
-            refetchOnWindowFocus: false,
-            retry: (count, error) => count < 2 && canRetry(error),
-          },
-        },
-      }),
-  );
-  return (
-    <QueryClientProvider client={client}>
-      <ConfigProvider config={config} preview={preview}>
-        {children}
-      </ConfigProvider>
-    </QueryClientProvider>
-  );
 }

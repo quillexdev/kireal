@@ -1,11 +1,11 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { AddressChip } from "@/components/ui/address";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { getJson, paths, type Report } from "@/lib/api";
 import { countText, momentText, symbolOf } from "@/lib/format";
+import { useQuery } from "@/lib/query";
 import { ReportSheet } from "./report-sheet";
 
 /** One report, as it was made. Only its anchors can still grow. */
@@ -21,7 +21,7 @@ export function ReportPage({ hash, initial }: { readonly hash: string; readonly 
   });
   if (!report) {
     return (
-      <div className="sheet py-12 pb-24">
+      <div className={error ? "sheet pt-12 pb-24" : "sheet min-h-dvh pt-12"}>
         {error ? <ErrorState error={error} onRetry={() => void refetch()} /> : <Skeleton className="h-12 w-4/5" />}
       </div>
     );

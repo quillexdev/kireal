@@ -1,5 +1,6 @@
 import { defineChain } from "viem";
 import { createConfig, http } from "wagmi";
+import { reconnect } from "wagmi/actions";
 import { injected } from "wagmi/connectors/injected";
 import { isProduction, networkName, site } from "./site";
 
@@ -22,6 +23,9 @@ export const wagmi = createConfig({
   transports: { [chain.id]: http(site.rpcUrl, { retryCount: 2 }) },
   batch: { multicall: false },
 });
+// Finds the wallet of the last visit. WagmiProvider would do it again every time it's drawn, and until that is over
+// nobody counts as connected: buttons would come and go, and lose the focus.
+void reconnect(wagmi);
 
 declare module "wagmi" {
   interface Register {

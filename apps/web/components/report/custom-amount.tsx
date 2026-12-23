@@ -6,7 +6,7 @@ import { Field } from "@/components/ui/field";
 import type { Report } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { formatRatio, symbolOf } from "@/lib/format";
-import { parseAmount } from "@/lib/parse";
+import { parseAmount, typedNumber } from "@/lib/parse";
 import { quoteUnit, tokenUnit } from "@/lib/report";
 import { useSales } from "./use-sales";
 
@@ -35,7 +35,7 @@ export function CustomAmount({ report }: { readonly report: Report }) {
         inputMode="decimal"
         placeholder="0.0"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => setText(typedNumber(event))}
         unit={<bdi className="truncate">{symbolOf(token)}</bdi>}
         error={tooMuch ? "That's more than the whole supply." : problem}
       />

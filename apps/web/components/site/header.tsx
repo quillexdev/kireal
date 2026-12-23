@@ -1,16 +1,17 @@
 "use client";
 
 import type { Route } from "next";
-import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
+import { later } from "@/components/ui/later";
 import { Mark } from "./logo";
 import { PageLink } from "./page-link";
+import { useConfig } from "./providers";
 import { TokenSearch } from "./token-search";
 
-const WalletButton = dynamic(() => import("@/components/wallet/button").then((module) => module.WalletButton), {
-  ssr: false,
-  loading: () => <span className="block h-11 w-36" />,
-});
+const WalletButton = later(
+  () => import("@/components/wallet/button").then((module) => module.WalletButton),
+  <span className="block h-11 w-36" />,
+);
 
 const PLACES = [
   { text: "Locks", href: "/locks", within: "/locks" },
@@ -20,11 +21,18 @@ const PLACES = [
 
 export function Header() {
   const path = usePathname();
+  const config = useConfig();
   const isWithin = (place: string) => path === place || path.startsWith(`${place}/`);
   return (
     <header className="border-line border-b">
+      {/* biome-ignore lint/a11y/useValidAnchor: it leads to a part of this page, and does so before the code is there */}
       <a
         href="#main"
+        onClick={(event) => {
+          // On some pages, the part of the URL after # keeps what somebody typed.
+          event.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
         className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:bg-surface focus:px-4 focus:py-3"
       >
         Skip to content
@@ -46,14 +54,17 @@ export function Header() {
             </PageLink>
           ))}
         </nav>
-        {(path !== "/" || isWithin("/locks")) && (
-          <div className="flex w-full items-center gap-3 pt-1 pb-2 md:ml-auto md:w-auto md:py-0">
-            {path !== "/" && (
-              <div className="min-w-0 flex-1 md:w-80 md:flex-none">
-                <TokenSearch />
+        {path !== "/" && (
+          <div className="flex w-full min-w-0 items-center gap-3 pt-1 pb-2 md:ml-auto md:w-auto md:py-0">
+            <div className="min-w-0 flex-1 md:w-80 md:flex-initial">
+              <TokenSearch />
+            </div>
+            {/* Nobody needs a wallet as long as the locks are closed. */}
+            {isWithin("/locks") && config?.locksOpen && (
+              <div className="shrink-0">
+                <WalletButton />
               </div>
             )}
-            {isWithin("/locks") && <WalletButton />}
           </div>
         )}
       </div>

@@ -6,6 +6,7 @@ import { ErrorState } from "@/components/ui/states";
 import { type StepLine, StepProgress } from "@/components/ui/steps";
 import type { Report } from "@/lib/api";
 import { bytesText, plural } from "@/lib/format";
+import { OUTCOMES } from "@/lib/recomputed";
 import { site } from "@/lib/site";
 import type { Recompute } from "./use-recompute";
 
@@ -18,12 +19,11 @@ export function RecomputePanel({
   onRetry,
 }: {
   readonly report: Report;
-  readonly state: Recompute;
+  readonly state: Exclude<Recompute, { at: "idle" }>;
   readonly onRetry: () => void;
 }) {
-  if (state.at === "idle") return null;
   if (state.at === "failed") return <ErrorState error={state.error} onRetry={onRetry} />;
-  if (state.at === "match" || state.at === "differs") return <Outcome report={report} state={state} />;
+  if (state.at === "done") return <Outcome report={report} state={state} />;
   const now = ORDER.indexOf(state.at);
   const texts = [
     `Downloading the snapshot (${bytesText(report.snapshotBytes)})`,
@@ -36,25 +36,15 @@ export function RecomputePanel({
   return <StepProgress steps={steps} label="Computing the report again" />;
 }
 
-function Outcome({
-  report,
-  state,
-}: {
-  readonly report: Report;
-  readonly state: Extract<Recompute, { at: "match" | "differs" }>;
-}) {
-  const isMatch = state.at === "match";
+function Outcome({ report, state }: { readonly report: Report; readonly state: Extract<Recompute, { at: "done" }> }) {
+  const isMatch = state.outcome === "match";
   return (
     <div role="status" className={`border-l-2 py-1 pl-5 ${isMatch ? "border-ok" : "border-danger"}`}>
       <p className={`flex items-center gap-2 font-medium text-22 ${isMatch ? "text-ok" : "text-danger"}`}>
         {isMatch ? <CheckIcon /> : <CrossIcon />}
         {isMatch ? "Match" : "No match"}
       </p>
-      <p className="measure mt-1">
-        {isMatch
-          ? "Your browser computed the same report, byte for byte."
-          : "Your browser got a different result. Don't rely on this report, and tell us about it."}
-      </p>
+      <p className="measure mt-1">{OUTCOMES[state.outcome]}</p>
       <HashCompare published={report.hash} computed={state.computed} />
       <p className="mt-3 text-15">
         {isMatch ? (

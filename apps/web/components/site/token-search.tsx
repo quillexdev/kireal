@@ -1,12 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { SearchIcon } from "@/components/ui/icons";
 import { getJson, type Page, paths, type TokenRef } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { shortHex } from "@/lib/format";
+import { useQuery } from "@/lib/query";
 import { VERIFY } from "./page-link";
 
 const PROMPT = "Paste a token address or search by symbol";
@@ -80,9 +80,10 @@ export function TokenSearch({ large = false }: { readonly large?: boolean }) {
         className={large ? "flex flex-col gap-3 sm:flex-row sm:gap-0" : ""}
       >
         <div
-          className={`flex flex-1 items-center rounded-control border border-line-strong bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-streak ${large ? "min-h-15 sm:border-r-0" : "min-h-11"}`}
+          className={`relative flex flex-1 rounded-control border border-line-strong bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-streak ${large ? "min-h-15 sm:border-r-0" : "min-h-11"}`}
         >
-          <SearchIcon className={`shrink-0 text-muted ${large ? "ml-4 size-6" : "ml-3"}`} />
+          {/* The field lies above the icon, so a click there gets into it too. */}
+          <SearchIcon className={`absolute inset-y-0 my-auto text-muted ${large ? "left-4 size-6" : "left-3"}`} />
           <input
             ref={field}
             type="text"
@@ -104,7 +105,7 @@ export function TokenSearch({ large = false }: { readonly large?: boolean }) {
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={move}
-            className={`w-full min-w-0 bg-transparent px-3 text-ellipsis outline-none ${large ? "text-17" : "text-15"}`}
+            className={`relative w-full min-w-0 bg-transparent pr-3 text-ellipsis outline-none ${large ? "pl-13 text-17" : "pl-11 text-15"}`}
           />
         </div>
         {large && (

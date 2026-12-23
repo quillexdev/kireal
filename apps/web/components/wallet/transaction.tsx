@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import type { Abi, Address, Hex, TransactionReceipt } from "viem";
+import type { Abi, Address, Hex, PublicClient, TransactionReceipt } from "viem";
 import { useConfig } from "wagmi";
-import { getConnection, getPublicClient, waitForTransactionReceipt, writeContract } from "wagmi/actions";
+import { getConnection, getPublicClient, writeContract } from "wagmi/actions";
 import { OutsideIcon } from "@/components/ui/icons";
 import { type StepLine, StepProgress } from "@/components/ui/steps";
 import { formatAmount } from "@/lib/format";
@@ -22,8 +22,44 @@ export type TransactionState =
   | { readonly at: "sending" | "confirmed"; readonly hash: Hex }
   | { readonly at: "failed"; readonly text: string; readonly hash: Hex | null };
 
+interface SendOptions {
+  /** The numbers of the schedules in it, as people see them. */
+  readonly lines?: readonly number[];
+  /** The wallet has sent it, so it can happen from now on, even if this page is closed. */
+  readonly onSent?: () => void;
+}
+
 /** A refusal that already has its words. */
 class Refused extends Error {}
+
+const POLL_MS = 1_000;
+/**
+ * Waits until a block has a transaction that the wallet has sent. Trouble with the node says nothing about the
+ * transaction, so it only means asking again. Somebody who reads that it failed would send it a second time.
+ */
+async function receiptOf(client: PublicClient, sent: Hex, onHash: (hash: Hex) => void): Promise<TransactionReceipt> {
+  let hash = sent;
+  let isCancelled = false;
+  for (;;) {
+    const receipt = await client
+      .waitForTransactionReceipt({
+        hash,
+        timeout: 0,
+        pollingInterval: POLL_MS,
+        // Speeding a transaction up in the wallet gives it a new hash. Cancelling it puts another one in its place.
+        onReplaced: ({ reason, transaction }) => {
+          hash = transaction.hash;
+          isCancelled = reason !== "repriced";
+          onHash(hash);
+        },
+      })
+      .catch(() => null);
+    if (isCancelled) throw new Refused("The transaction was cancelled in the wallet. Nothing changed.");
+    if (receipt?.status === "reverted") throw new Refused("The transaction failed. Nothing changed.");
+    if (receipt) return receipt;
+    await new Promise((resolve) => setTimeout(resolve, 2 * POLL_MS));
+  }
+}
 
 /** Sends one transaction at a time. Every one is simulated first, so a wallet never asks about one that would fail. */
 export function useTransaction() {
@@ -31,7 +67,7 @@ export function useTransaction() {
   const [state, setState] = useState<TransactionState>({ at: "idle" });
 
   /** Gives the receipt, or null if it didn't work. The state says why. */
-  const send = async (call: Call, firstLine = 1): Promise<TransactionReceipt | null> => {
+  const send = async (call: Call, { lines, onSent }: SendOptions = {}): Promise<TransactionReceipt | null> => {
     let hash: Hex | null = null;
     try {
       setState({ at: "simulating" });
@@ -49,22 +85,17 @@ export function useTransaction() {
       setState({ at: "confirming" });
       hash = await writeContract(config, { ...request, chainId: chain.id } as Parameters<typeof writeContract>[1]);
       setState({ at: "sending", hash });
-      const receipt = await waitForTransactionReceipt(config, {
-        hash,
-        chainId: chain.id,
-        // Speeding a transaction up in the wallet gives it a new hash.
-        onReplaced: ({ transaction }) => {
-          hash = transaction.hash;
-          setState({ at: "sending", hash });
-        },
+      onSent?.();
+      const receipt = await receiptOf(client, hash, (next) => {
+        hash = next;
+        setState({ at: "sending", hash });
       });
-      if (receipt.status !== "success") throw new Refused("The transaction failed. Nothing changed.");
       setState({ at: "confirmed", hash: receipt.transactionHash });
       return receipt;
     } catch (error) {
       setState({
         at: "failed",
-        text: error instanceof Refused ? error.message : walletErrorText(error, firstLine),
+        text: error instanceof Refused ? error.message : walletErrorText(error, lines),
         hash,
       });
       return null;

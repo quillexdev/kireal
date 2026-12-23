@@ -1,0 +1,83 @@
+import { LocksNotLive } from "@/components/docs/locks-not-live";
+import { site } from "@/lib/site";
+
+A lock holds tokens and frees them on a schedule. A team can use one to show that its tokens can't be sold before a certain date. The schedule is fixed from the first moment: nobody can change it, including whoever made the lock, and including Kireal.
+
+<LocksNotLive />
+
+## The schedule
+
+Every lock has one address that receives its tokens, the *beneficiary*, and three times:
+
+- **Start.** From here on, the tokens are counted as earned, a little more with every second.
+- **Cliff.** Before this moment nothing can be released. At the cliff, everything that was earned since the start is freed at once. A lock without a cliff has it at the start.
+- **End.** All tokens are free.
+
+Tokens that the schedule has freed are called *vested*. Between the cliff and the end, this formula says how many there are:
+
+```formula
+vested = total × (time since the start) ÷ (time from start to end)
+```
+
+The result is rounded down to the smallest unit of the token.
+
+## Who can do what
+
+| Action | Who | How it works |
+| --- | --- | --- |
+| Create a lock | Anyone | The tokens move into the contract right away |
+| Release what has vested | Anyone | The tokens always go to the beneficiary |
+| Move a lock to another address | The beneficiary, if the lock allows it | In two steps: the beneficiary offers it, and the new address accepts |
+| Cancel a lock, speed it up or change its schedule | Nobody | Not even whoever created it |
+
+## Create locks
+
+1. On the page [Locks](/locks), choose **Create a lock** and enter the token's address.
+2. Fill in one line for each lock. You can also paste lines from a spreadsheet, load a CSV file, or start in the [Vesting lab](/lab/vesting).
+3. Look at the chart and the total, and confirm that you understand that nobody can cancel, change or speed up these locks.
+4. Your wallet asks twice. First you allow the contract to take exactly this amount of the token, and then you create the locks. Many lines need more than one transaction.
+
+A file has these columns, with or without a line of titles:
+
+```csv
+beneficiary, amount, start, cliff, end, transferable
+```
+
+Dates look like `2027-01-31` or `2027-01-31 15:00`, and are always in UTC. An empty cliff means that there is none. The last column is `yes` or `no`, and says whether the beneficiary may move the lock to another address. If it's empty, that's a no.
+
+The contract sets a few limits:
+
+| Limit | Value |
+| --- | --- |
+| Time from start to end | At least 1 hour, at most 3,650 days |
+| Start | At most 365 days ago, at most 3,650 days ahead |
+| Cliff | Between the start and the end |
+| Locks in one transaction | At most 100 |
+
+If one line breaks a limit, the contract refuses the whole transaction, and creates none of its locks.
+
+## Release tokens
+
+Vested tokens don't move by themselves. Somebody has to send a transaction, and that can be anyone: the button **Release** on a lock's page works with every wallet. Whoever sends it pays for the gas, and the tokens go to the beneficiary. Nobody can redirect them.
+
+Vested tokens don't get lost if nobody releases them. They wait in the contract.
+
+## Move a lock
+
+If the lock allows it, its beneficiary can offer it to another address, with the button **Transfer to another address** on the lock's page. Nothing changes until that address accepts. Until then, releases still go to the beneficiary, who can also take the offer back. So a mistyped address usually does no harm. Once the new address accepts, it gets everything that hasn't been released yet.
+
+## Tokens that don't work
+
+- **Tokens that take a fee on transfers** are refused. The contract checks that the full amount has arrived.
+- **Rebasing tokens**, whose balances change by themselves, aren't supported. If the contract's balance shrinks, the last releases can fail.
+- **Tokens whose issuer can freeze addresses** can be locked, but the issuer can then also stop releases.
+
+Each token stands for itself. Trouble with one doesn't touch the locks of any other.
+
+## What a lock does on a report
+
+Tokens that haven't vested can't be sold, so reports [don't count them](/docs/what-isnt-counted). A token's page also lists what its locks free in the next 90 days, and what today's pools would pay for it.
+
+## If Kireal stops
+
+Locks don't depend on Kireal. The contract is on the chain and works without this site. Anyone can call its function `release` with the number of a lock{site.explorerUrl ? ", for example in the block explorer" : ""}. [Contracts and addresses](/docs/contracts) has the contract's address and all of its functions.

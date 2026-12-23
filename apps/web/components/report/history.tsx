@@ -1,12 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Chart, ChartTable } from "@/components/ui/chart";
 import { Section } from "@/components/ui/section";
 import { DataTable } from "@/components/ui/table";
 import { type Asset, getJson, type HistoryPoint, paths } from "@/lib/api";
 import { dayText, formatRatio, momentText, share } from "@/lib/format";
+import { useQuery } from "@/lib/query";
 
 /** How the exit ratio changed from report to report. Fewer than three points say nothing about that. */
 export function History({ address, quote }: { readonly address: string; readonly quote: Asset }) {

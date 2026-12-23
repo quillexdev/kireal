@@ -1,36 +1,40 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import { later } from "@/components/ui/later";
 import { Section } from "@/components/ui/section";
 import { Ago } from "@/components/ui/time";
-import type { Report, Token } from "@/lib/api";
+import type { Report } from "@/lib/api";
 import { amountText, bpsText, countText } from "@/lib/format";
 import { answerText, checkOf, exitShare, quoteUnit, type SizeView, sizesOf, tokenUnit } from "@/lib/report";
 import { About } from "./about";
 import { Answer } from "./answer";
 import { CheckTag } from "./check-tag";
-import { CustomAmount } from "./custom-amount";
 import { Excluded } from "./excluded";
 import { ExitCurve } from "./exit-curve";
 import { FaceAndContent } from "./face-and-content";
-import { History } from "./history";
 import { Pools } from "./pools";
 import { SizeSlider } from "./size-slider";
-import { Unlocks } from "./unlocks";
 import { useRecompute } from "./use-recompute";
+
+/** It runs the engine in the browser, so there's nothing in it that the server could draw. */
+const CustomAmount = later(
+  () => import("./custom-amount").then((module) => module.CustomAmount),
+  <div className="min-h-18" />,
+);
 
 interface ReportSheetProps {
   readonly report: Report;
-  /** The token as it is now. Without it, the page is about one report that never changes. */
-  readonly token?: Token | null;
   /** A newer report is on its way. */
   readonly isUpdating?: boolean;
   /** Stands between the answer and the picture. */
+  readonly notice?: ReactNode;
+  /** More about the token as it is now. Without it, the page is about one report that never changes. */
   readonly children?: ReactNode;
 }
 
 /** Everything about one report. The answer comes first, and the details follow. */
-export function ReportSheet({ report, token = null, isUpdating = false, children }: ReportSheetProps) {
+export function ReportSheet({ report, isUpdating = false, notice, children }: ReportSheetProps) {
   const sizes = sizesOf(report);
   const [index, setIndex] = useState(sizes.length - 1);
   const block = countText(Number(report.blockNumber));
@@ -52,21 +56,23 @@ export function ReportSheet({ report, token = null, isUpdating = false, children
         <CheckTag {...checkOf(report)} />
         {report.sources === 1 && <span>Read from one source</span>}
       </p>
-      {children}
-      <Details key={report.hash} report={report} token={token} sizes={sizes} index={index} onPick={setIndex} />
+      {notice}
+      <Details key={report.hash} report={report} sizes={sizes} index={index} onPick={setIndex}>
+        {children}
+      </Details>
     </div>
   );
 }
 
 interface DetailsProps {
   readonly report: Report;
-  readonly token: Token | null;
   readonly sizes: readonly SizeView[];
   readonly index: number;
   readonly onPick: (index: number) => void;
+  readonly children: ReactNode;
 }
 
-function Details({ report, token, sizes, index, onPick }: DetailsProps) {
+function Details({ report, sizes, index, onPick, children }: DetailsProps) {
   const [recompute, startRecompute] = useRecompute(report);
   const [unit, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
   const size = sizes[index] as SizeView;
@@ -86,7 +92,7 @@ function Details({ report, token, sizes, index, onPick }: DetailsProps) {
           exit={size.exit === null ? "" : amountText(size.exit, quote)}
           label={isWhole ? answerText(report) : spoken}
           progress={recompute.at === "downloading" || recompute.at === "running" ? progress[recompute.at] : null}
-          matched={recompute.at === "match"}
+          matched={recompute.at === "done" && recompute.outcome === "match"}
           draw={recompute.at === "idle"}
         />
       </div>
@@ -115,14 +121,7 @@ function Details({ report, token, sizes, index, onPick }: DetailsProps) {
       <Section title="What isn't counted" note="Nobody can sell these tokens now, so the report leaves them out.">
         <Excluded report={report} />
       </Section>
-      {token && (
-        <>
-          <Section title="Unlocks in the next 90 days">
-            <Unlocks token={token} report={report} />
-          </Section>
-          <History address={report.token.address} quote={report.quote.asset} />
-        </>
-      )}
+      {children}
       <Section title="About this report">
         <About report={report} recompute={recompute} onRecompute={startRecompute} />
       </Section>

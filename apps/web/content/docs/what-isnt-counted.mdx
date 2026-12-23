@@ -1,0 +1,50 @@
+A report is about tokens that somebody could sell now, in pools that Kireal can read. This page says what that leaves out.
+
+## Tokens that nobody can sell now
+
+| Reason on the report | What it means |
+| --- | --- |
+| Burned | The tokens are at `0x0000…0000` or `0x0000…dead`. People send tokens to these two addresses to destroy them, because nobody is known to have a key for them. |
+| In the pools | The tokens belong to the token's own Uniswap pools. They're there for people who want to buy. |
+| Locked until a date | The tokens are in one of [Kireal's locks](/docs/locks), and its schedule hasn't freed them yet. Tokens that it has freed count, even if nobody has sent them to their owner yet. |
+
+Kireal takes these amounts off the token's whole supply. What's left is the *sellable supply*, on which every number of the report is based. The report lists each amount with the address that holds it, so you can look it up on the chain.
+
+Only Kireal's own locks are recognized. Tokens in other lock contracts, in a team's wallet or at an exchange count as sellable, because Kireal can't know what their owners can or will do with them.
+
+## Pools that aren't read
+
+Kireal looks for Uniswap v3 and v4 pools in which the token trades against ETH, WETH or USDG. These aren't part of the numbers:
+
+- **Uniswap v2.** If the token has a v2 pair with ETH or USDG in it, the report names it and says how much it holds.
+- **Pools with any other asset**, such as a second token.
+- **Other exchanges**, and launchpads that sell a token from a contract of their own before it moves to Uniswap. [Launch curves](/docs/launch-curves) explains those.
+
+## Pools that are left out
+
+Anyone can open a pool for any token, so some tokens have thousands. A report uses at most eight pools that Kireal computes itself, and at most eight [hooked pools](/docs/hooked-pools) that Uniswap's quoter prices. It takes those that would pay the most. For the others, it gives a reason:
+
+| Reason on the report | What it means |
+| --- | --- |
+| A report uses at most 8 pools of each kind | Others of its kind pay more, or there are too many to look at all of them |
+| Has too many price steps to read | Its liquidity changes at more than 20,000 prices below the current one |
+| Has nothing to pay with | Nobody offers to buy there, at the current price or below it |
+| Keeps the whole sale as its fee | Its fee is 100%, so a seller would get nothing |
+| Its price is at the end of Uniswap's range | The price is the lowest or the highest that Uniswap allows |
+| Its hook refused every sale we tried | Not one of Kireal's [trial sales](/docs/hooked-pools#where-their-numbers-come-from) got what Uniswap's quoter said |
+
+If a token has more than 20,000 v4 pools, or more than 600 hooked ones, Kireal only looks at the oldest ones. That way, nobody can hide them behind thousands of new ones.
+
+To find v4 pools, Kireal has to search the history of the chain. If that isn't finished, the report says how far it is, because pools may be missing.
+
+## Rules of the token itself
+
+Kireal reads pools, not the token's own rules. A token can still tax, limit or block transfers.
+
+A token is a program too, and whoever wrote it decided what it does. It can keep a part of every transfer, refuse transfers from some addresses, limit how much can be sold at once, or let its issuer freeze accounts. Kireal doesn't look for such rules. If a token has them, its sellers get less than the report says, or nothing at all.
+
+## Everything else around a sale
+
+- **Other people.** A report assumes that nobody else trades in the meantime. Others may sell first, and new buyers may come.
+- **Time.** The numbers are for one block. The people who fund a pool can add assets and take them out again.
+- **Gas.** The cost of sending the transactions isn't subtracted.

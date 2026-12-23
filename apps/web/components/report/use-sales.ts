@@ -1,8 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { getSnapshot, type Report } from "@/lib/api";
-import { openPools, sell } from "@/lib/engine";
+import { useQuery } from "@/lib/query";
 
 /**
  * What the pools of a report would pay for any amounts. The browser computes it from the same snapshot, so it only knows
@@ -14,7 +14,8 @@ export function useSales(report: Report, amounts: readonly bigint[]) {
   const opened = useQuery({
     queryKey: ["pools", hash],
     queryFn: async ({ signal }) => {
-      await openPools(hash, await getSnapshot(hash, signal), reference);
+      const [{ openPools }, snapshot] = await Promise.all([import("@/lib/engine"), getSnapshot(hash, signal)]);
+      await openPools(hash, snapshot, reference);
       return true;
     },
     enabled: wanted,
@@ -23,15 +24,13 @@ export function useSales(report: Report, amounts: readonly bigint[]) {
   });
   const sales = useQuery({
     queryKey: ["sales", hash, ...amounts.map(String)],
-    queryFn: () => sell(hash, amounts),
+    queryFn: async () => (await import("@/lib/engine")).sell(hash, amounts),
     enabled: wanted && opened.data === true,
     staleTime: Number.POSITIVE_INFINITY,
-    // The last numbers stay until the new ones are there.
-    placeholderData: (previous) => previous,
   });
-  return {
-    sales: sales.data,
-    error: opened.error ?? sales.error,
-    isSettled: sales.isSuccess && !sales.isPlaceholderData,
-  };
+  // The last numbers stay until the new ones are there.
+  const [last, setLast] = useState(sales.data);
+  if (sales.data && sales.data !== last) setLast(sales.data);
+  const error = opened.error ?? sales.error;
+  return { sales: sales.data ?? (error === null ? last : undefined), error };
 }

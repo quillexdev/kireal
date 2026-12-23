@@ -1,0 +1,74 @@
+import { ContractAbi } from "@/components/docs/abi";
+import { KirealContracts, UniswapContracts } from "@/components/docs/addresses";
+import { site } from "@/lib/site";
+
+A contract is a program on the chain. Kireal has three of them. They have no owner, no pause and no upgrade, so nobody can change what they do, including Kireal.
+
+## Kireal's contracts
+
+<KirealContracts />
+
+[The source code]($REPO/tree/main/contracts/src) of all three is in the repository.
+
+## The contracts that Kireal reads
+
+<UniswapContracts />
+
+## KirealLocks
+
+[Locks](/docs/locks) explains what a lock does. These are the functions behind it:
+
+| Function | What it does |
+| --- | --- |
+| `create` | Takes tokens from the sender and makes one lock for each schedule. The token has to allow that first, with its function `approve` |
+| `release` | Sends everything that has vested in a lock to its beneficiary. Anyone may call it |
+| `releaseMany` | Does the same for up to 100 locks, and skips those with nothing to release |
+| `transferBeneficiary` | Offers a lock to another address. The address zero takes an offer back |
+| `acceptBeneficiary` | Takes over a lock that was offered to the sender |
+| `getLock` and `pendingBeneficiary` | A lock as it is now, and who it's offered to |
+| `releasable` and `vestedAt` | What can be released now, and what has vested at another time |
+| `lockCount` and `lockedOf` | The number of the newest lock, and how much of a token the contract still holds for others |
+
+Locks are numbered from 1. Times are in Unix seconds, and amounts are in the token's smallest unit.
+
+### Release a lock without this site
+
+You need the number of the lock. It's in the address of the lock's page, and in the event `LockCreated`. {site.explorerUrl ? "Open KirealLocks in the block explorer, connect a wallet there, and call the function release with that number." : ""}
+
+With `cast`, a common tool for Ethereum, it looks like this:
+
+```sh
+cast send {address of KirealLocks} "release(uint256)" {number of the lock} --rpc-url {node} --interactive
+```
+
+`cast` then asks for the key of the account that pays for the gas. Any account will do, because the tokens go to the beneficiary.
+
+### ABI of KirealLocks
+
+An ABI lists what a contract understands. Here, each function, event and error has one line. Programs can use it as it is, for example with `parseAbi` from the library viem.
+
+<ContractAbi of="KirealLocks" />
+
+## KirealReports
+
+Anyone can write the hash of a report into this contract. That [proves when it existed](/docs/recompute#what-an-anchor-proves), and not that it's right.
+
+| Function | What it does |
+| --- | --- |
+| `anchor` | Notes a report's hash with the sender and the time. The token and the block are only hints for readers, and the contract doesn't check them |
+| `firstAnchor` | Who noted a hash first, and when. Nobody can replace that |
+| `hasAnchored` | Whether an account has noted a hash. Each account can do it once |
+
+### ABI of KirealReports
+
+<ContractAbi of="KirealReports" />
+
+## KirealMath
+
+This contract has the formulas that reports are made of. It holds no tokens and remembers nothing. The [Math explorer](/lab/math) explains every formula and lets you try it.
+
+Prices are square roots, multiplied by 2^96, as in Uniswap. Fees are in millionths, except for launch curves, where `feeBps` is in hundredths of a percent.
+
+### ABI of KirealMath
+
+<ContractAbi of="KirealMath" />

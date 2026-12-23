@@ -22,11 +22,8 @@ export function AddressChip({
   copy = true,
 }: AddressChipProps) {
   const href = explorer(place, value);
-  const text = (
-    <span className={`font-mono text-[0.92em] ${full ? "break-all" : "whitespace-nowrap"}`}>
-      {full ? value : shortHex(value)}
-    </span>
-  );
+  const shown = full ? value : shortHex(value);
+  const text = <span className={`font-mono text-[0.92em] ${full ? "break-all" : "whitespace-nowrap"}`}>{shown}</span>;
   return (
     <span className="inline-flex max-w-full items-center" title={value}>
       {href ? (
@@ -34,8 +31,8 @@ export function AddressChip({
           href={href}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex min-w-0 items-center gap-1 decoration-1 underline-offset-4 hover:underline"
-          aria-label={`${what} ${value} in the block explorer`}
+          className="-my-3.5 inline-flex min-w-0 items-center gap-1 py-3.5 decoration-1 underline-offset-4 hover:underline"
+          aria-label={`${what} ${shown} in the block explorer`}
         >
           {text}
           <OutsideIcon className="size-4 shrink-0 text-muted" />

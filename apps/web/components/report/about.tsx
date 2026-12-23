@@ -1,12 +1,12 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useConfig } from "@/components/site/providers";
 import { AddressChip } from "@/components/ui/address";
 import { Button } from "@/components/ui/button";
 import { CopyButton, CopyTextButton } from "@/components/ui/copy";
 import { DownloadIcon } from "@/components/ui/icons";
+import { later } from "@/components/ui/later";
 import { Facts } from "@/components/ui/section";
 import { getSnapshot, type Report } from "@/lib/api";
 import { errorText } from "@/lib/errors";
@@ -14,14 +14,14 @@ import { bytesText, countText, dayText, momentText, plural } from "@/lib/format"
 import { checkOf, ENGINE_NAME } from "@/lib/report";
 import { explorer, site } from "@/lib/site";
 import { CheckTag } from "./check-tag";
-import { RecomputePanel } from "./recompute";
 import type { Recompute } from "./use-recompute";
 
+const RecomputePanel = later(() => import("./recompute").then((module) => module.RecomputePanel));
 /** Loads the code for wallets, and only when somebody wants to anchor. */
-const Anchor = dynamic(() => import("@/components/wallet/anchor").then((module) => module.Anchor), {
-  ssr: false,
-  loading: () => <p className="text-15 text-muted">Loading</p>,
-});
+const Anchor = later(
+  () => import("@/components/wallet/anchor").then((module) => module.Anchor),
+  <p className="text-15 text-muted">Loading</p>,
+);
 
 function save(bytes: Uint8Array<ArrayBuffer>, name: string): void {
   const url = URL.createObjectURL(new Blob([bytes], { type: "text/plain" }));
@@ -105,7 +105,7 @@ export function About({ report, recompute, onRecompute }: AboutProps) {
           {problem}
         </p>
       )}
-      <RecomputePanel report={report} state={recompute} onRetry={onRecompute} />
+      {recompute.at !== "idle" && <RecomputePanel report={report} state={recompute} onRetry={onRecompute} />}
       {anchoring && <Anchor report={report} />}
     </div>
   );

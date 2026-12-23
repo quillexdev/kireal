@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Toasts } from "@/components/ui/toast";
 import { isPreview, PREVIEW_COOKIE } from "@/lib/preview";
 import { earlyConfig } from "@/lib/server";
+import { isProduction, networkName } from "@/lib/site";
 import { Footer } from "./footer";
 import { Header } from "./header";
 import { Providers } from "./providers";
@@ -13,6 +14,7 @@ export async function Frame({ children }: { readonly children: ReactNode }) {
   return (
     <Providers config={config} preview={isPreview(jar.get(PREVIEW_COOKIE)?.value)}>
       <div className="flex min-h-dvh flex-col">
+        {!isProduction && <p className="sheet pt-2 text-13 text-muted">{networkName}. Coins here have no value.</p>}
         <Header />
         <main id="main" tabIndex={-1} className="flex-1">
           {children}

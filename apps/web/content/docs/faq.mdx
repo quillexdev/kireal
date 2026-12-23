@@ -1,0 +1,96 @@
+import { networkName, site } from "@/lib/site";
+
+## The numbers
+
+### Why is the exit value lower than the market cap on other sites?
+
+Market cap is the last price times the supply, as if everyone could sell at that price. Exit value is what the token's pools would really pay. Every sale pushes the price down, so a large sale gets far less than the last price. Kireal also leaves out tokens that nobody can sell now. [What exit value means](/docs/exit-value) has the details.
+
+### Is a low exit ratio bad?
+
+It means that the pools can only pay a small part of what the tokens are worth at the current price. What you make of that is up to you. Kireal measures and doesn't rate.
+
+### Why can a small sale get more than its face value?
+
+Face value uses the price of one pool. If another pool pays a little more, a small sale goes there. It isn't an error, and [this page](/docs/exit-value#when-exit-value-is-above-face-value) explains it.
+
+### Why are there no values in dollars?
+
+A dollar value would need a price for ETH, and that isn't in the token's pools. So you'd have to trust another source. If a token has pools with USDG, which is meant to be worth one US dollar, it also has a report in USDG.
+
+### Does the exit value include a token's own tax?
+
+No. Kireal reads pools, not the token's own rules. A token can still tax, limit or block transfers. [What isn't counted](/docs/what-isnt-counted#rules-of-the-token-itself) says more.
+
+### Why can't I enter my own amount?
+
+If a hook takes part in every sale in a token's pools, only Uniswap's quoter can price them. Kireal asks it for eight sizes and doesn't guess what lies between them. See [Hooked pools](/docs/hooked-pools).
+
+## Reports
+
+### Why can't Kireal find my token?
+
+- **Search for its address.** Names and symbols can be used by anyone, and Kireal doesn't know all of them.
+- **It has to be on {networkName}.** Kireal doesn't read any other network.
+- **It needs a pool.** Kireal reads Uniswap v3 and v4 pools with ETH, WETH or USDG. A token that a launchpad still sells itself, or that only has a Uniswap v2 pair, can't be measured yet.
+- **A pool has to buy it.** Some pools have a [hook](/docs/hooked-pools) that refuses every sale. If a token has no other pools, there's nothing to measure.
+
+### How old is a report?
+
+Its block and time are on the report. When you open a token's page, Kireal makes a new one, unless there's one from the last 30 seconds. Large reports are used for longer.
+
+### Can a report change later?
+
+No. Its address is made from its content, so a changed report would have another address. If you want to be sure to keep one, download its snapshot. Anyone can compute the report again from that file.
+
+### What does "Differs from Uniswap's quoter" mean?
+
+For at least one part of a sale, Kireal's engines and Uniswap's quoter got different amounts. The report stays public so that anyone can look into it, but treat it with care.
+
+### What does "Read from one source" mean?
+
+Kireal reads every block from two separate sources and compares them. If the second one doesn't answer in time, the report is published and says so.
+
+### Why do I get "Too many requests"?
+
+Each visitor can ask for six new reports a minute, and send 120 requests a minute in total. Everyone behind the same internet connection counts as one visitor. Wait a minute and try again.
+
+## Locks
+
+### What happens to locks if Kireal stops?
+
+{site.explorerUrl ? "Locks don't depend on Kireal. Anyone can release them from the block explorer." : "Locks don't depend on Kireal. Anyone can release them straight from the contract."} [Release a lock without this site](/docs/contracts#release-a-lock-without-this-site) shows how.
+
+### I locked tokens by mistake. Can I get them back?
+
+No. Nobody can cancel or change a lock, not even whoever created it, and Kireal can't either. The tokens go to the beneficiary on the dates of the schedule, even if you entered the wrong address.
+
+### Who pays to release tokens?
+
+Whoever sends the transaction pays for its gas. It doesn't have to be the beneficiary.
+
+## Kireal
+
+### What does Kireal cost?
+
+Nothing. Kireal takes no fee, neither for reports nor for locks. Creating or releasing a lock and anchoring a report are transactions, and the network charges gas for those.
+
+### Do I need a wallet?
+
+Not for reports, the labs or the API. You need one to create, release or move a lock, and to anchor a report. Wallets that are an extension of your browser work, and so do wallet apps that have a browser of their own.
+
+### Can I buy or sell tokens here?
+
+No. Kireal shows what a sale would pay, and never sends one.
+
+### Does Kireal have a token?
+
+No. Anyone can give a token any name, so a token that's called Kireal has nothing to do with this site.
+
+### Does Kireal belong to Robinhood or Uniswap?
+
+No. Kireal is an independent project. It reads Robinhood Chain and Uniswap's contracts, which are open to everyone, and isn't affiliated with either of them.
+
+### I found a mistake. Where can I report it?
+
+[Open an issue]($REPO/issues) on GitHub, with the address of the report or the page. If it could put someone's tokens at risk, [tell us privately](/security#report-a-vulnerability).

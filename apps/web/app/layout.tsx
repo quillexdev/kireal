@@ -28,7 +28,8 @@ export const metadata: Metadata = {
   description:
     "See what a token can actually be sold for. Kireal works out what the Uniswap pools on Robinhood Chain would really pay.",
   applicationName: "Kireal",
-  openGraph: { type: "website", siteName: "Kireal", locale: "en_US" },
+  // "./" is the address of whichever page inherits this.
+  openGraph: { type: "website", siteName: "Kireal", locale: "en_US", url: "./" },
   twitter: { card: "summary_large_image" },
   formatDetection: { telephone: false, address: false, email: false },
 };

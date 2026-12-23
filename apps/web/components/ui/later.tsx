@@ -1,0 +1,31 @@
+"use client";
+
+import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+
+/**
+ * A part of a page that doesn't exist on the server, and whose code only comes when the part is drawn for the first
+ * time. It does what `next/dynamic` does without `ssr`, but that would be a kilobyte in every page.
+ */
+export function later<Props extends object>(
+  load: () => Promise<ComponentType<Props>>,
+  waiting: ReactNode = null,
+): ComponentType<Props> {
+  let known: ComponentType<Props> | null = null;
+  // biome-ignore lint/correctness/noComponentHookFactories: like React's own lazy(), it's only called outside of components
+  return function Later(props: Props) {
+    const [state, setState] = useState<{ Part: ComponentType<Props> | null; error?: unknown }>({ Part: known });
+    useEffect(() => {
+      if (known) return;
+      load().then(
+        (Part) => {
+          known = Part;
+          setState({ Part });
+        },
+        (error: unknown) => setState({ Part: null, error }),
+      );
+    }, []);
+    // The page around it says so, and offers to try again.
+    if (state.error) throw state.error;
+    return state.Part ? <state.Part {...props} /> : waiting;
+  };
+}

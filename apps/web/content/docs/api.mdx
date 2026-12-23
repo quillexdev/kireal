@@ -1,0 +1,465 @@
+import { TestNetworkOnly } from "@/components/docs/test-network-only";
+
+This site gets its data from Kireal's API. You can use the same API in your own programs, for free and without a key.
+
+```sh
+curl "$API/v1/config"
+```
+
+## Basics
+
+- **Every address starts with** `$API/v1`.
+- **Answers are JSON.** Only the two files of a report are plain text.
+- **Amounts are text**, such as `"1000000000000000000"`. They're whole numbers in the smallest unit of their asset. ETH has 18 decimals, so this one is 1 ETH. USDG has 6.
+- **Times are Unix seconds**, which count from the start of 1970 in UTC.
+- **Addresses and hashes are in lowercase.** In a request, capital letters work too.
+- **Tokens choose their own names and symbols.** Show them as plain text, together with the token's address.
+
+In the examples on this page, replace everything in braces with your own values.
+
+## Endpoints
+
+| Endpoint | What it gives you |
+| --- | --- |
+| [`GET /v1/search`](#get-v1-search) | Tokens by address, symbol or name |
+| [`GET /v1/tokens/{address}`](#get-v1-tokens-address) | A token with its newest reports and its locks |
+| [`GET /v1/tokens/{address}/history`](#get-v1-tokens-address-history) | How a token's reports changed over time |
+| [`POST /v1/tokens/{address}/reports`](#post-v1-tokens-address-reports) | A new report |
+| [`GET /v1/jobs/{id}`](#get-v1-jobs-id) | How far a new report is |
+| [`GET /v1/reports`](#get-v1-reports) | All reports, the newest first |
+| [`GET /v1/reports/{hash}`](#get-v1-reports-hash) | One report |
+| [`GET /v1/reports/{hash}/snapshot`](#get-v1-reports-hash-snapshot) | The file with a report's inputs |
+| [`GET /v1/reports/{hash}/result`](#get-v1-reports-hash-result) | The file that a report's hash is made from |
+| [`GET /v1/locks`](#get-v1-locks) | Locks, the newest first |
+| [`GET /v1/locks/{id}`](#get-v1-locks-id) | One lock with its history |
+| [`GET /v1/config`](#get-v1-config) | The network, all contracts, and what is open |
+| [`GET /v1/status`](#get-v1-status) | Whether everything works |
+| [`GET /v1/stats`](#get-v1-stats) | How many reports, tokens and locks there are |
+| [`GET /v1/openapi.json`](#get-v1-openapi-json) | This page for programs |
+
+## Ask for a report
+
+A new report takes a moment, so you ask for it first and fetch it later:
+
+```sh
+curl "$API/v1/tokens/{address}/reports" -H "Content-Type: application/json" -d '{"quote":"ETH"}'
+```
+
+A report counts as new for 30 seconds, and a large one [for longer](#post-v1-tokens-address-reports). If there's such a report, you get its `hash` with the status 200. Otherwise you get a `jobId` with the status 202. With that, ask about once a second how far the report is:
+
+```sh
+curl "$API/v1/jobs/{jobId}"
+```
+
+As soon as `state` is `done`, the answer has the `hash` of the new report:
+
+```sh
+curl "$API/v1/reports/{hash}"
+```
+
+## Limits
+
+| What | Limit |
+| --- | --- |
+| Requests | 120 a minute |
+| New reports | 6 a minute |
+| Lookups of tokens that Kireal doesn't know yet | 20 a minute |
+| Size of a request's body | 4,096 bytes |
+
+These limits are for each IP address. With IPv6, they're for each network, which is the first half of the address. A minute starts with your first request. If you get a report that's already there, it doesn't count as a new one.
+
+Above a limit, the answer is the error `RATE_LIMITED`. Its header `Retry-After` says how many seconds you have to wait.
+
+For everyone together, Kireal makes at most 20,000 reports a day, counted in UTC, and fewer if they take up too much space. After that, the answer to requests for new ones is `REPORTS_BUSY`.
+
+## Pages of a list
+
+`GET /v1/reports` and `GET /v1/locks` give you one page at a time. `limit` sets how many `items` a page has, from 1 to 100. Without it, there are 25.
+
+If there are more, `nextCursor` isn't `null`. Send it as `cursor` to get the next page, and leave the other parameters as they are:
+
+```sh
+curl "$API/v1/reports?limit=100&cursor={nextCursor}"
+```
+
+## How long answers stay fresh
+
+The header `Cache-Control` says how long you can keep an answer:
+
+| Answer | Time |
+| --- | --- |
+| The two files of a report | A year, because they never change |
+| The OpenAPI file | 5 minutes |
+| Reports, lists, history, search, status and stats | 10 seconds |
+| A token, and the configuration | 5 seconds |
+| One lock | 3 seconds |
+| New reports, jobs and errors | Not at all |
+
+The numbers of a report never change. It's only kept for 10 seconds because somebody can add an anchor to it.
+
+## Use it on a website
+
+Every website may read from the API in its visitors' browsers. New reports can only be requested from Kireal's own site, or from programs that aren't a browser.
+
+## Errors
+
+Every error has the same form:
+
+```json
+{
+  "error": {
+    "code": "REPORT_NOT_FOUND",
+    "message": "This report doesn't exist.",
+    "requestId": "{ID of your request}"
+  }
+}
+```
+
+Programs should use `code`. The `message` is for people, and its words can change. If you tell us about a problem, include the `requestId`. It's also in the header `X-Request-Id` of every answer.
+
+| Code | Status | What it means |
+| --- | ---: | --- |
+| `BAD_REQUEST` | 400 | Something in the request isn't valid |
+| `NOT_FOUND` | 404 | The API has no such endpoint |
+| `TOKEN_NOT_FOUND` | 404 | There's no contract at the token's address |
+| `NOT_ERC20` | 422 | The contract there isn't a token |
+| `BAD_DECIMALS` | 422 | The token has an unusual number of decimals, so it can't be read |
+| `BAD_SUPPLY` | 422 | The token has an unusual supply, so it can't be read |
+| `NO_POOLS` | 422 | Kireal found no Uniswap v3 or v4 pool that buys this token for this asset. The `message` says whether there are pools that refuse every sale, and whether some may still be missing |
+| `NOTHING_SELLABLE` | 422 | Every token is burned, locked or already in the pools |
+| `TOO_MANY_TICKS` | 422 | The token's pools have too many price steps to read |
+| `TOO_MANY_CALLS` | 422 | Reading the token's pools would take too many requests |
+| `ENGINES_DISAGREE` | 500 | The two engines got different results, so nothing was published |
+| `SOURCES_DISAGREE` | 503 | The two sources gave different data. Try again |
+| `REPORT_TIMEOUT` | 504 | The report wasn't ready in time. Try again |
+| `REPORTS_BUSY` | 503 | The [limit](#limits) for new reports is reached. Earlier reports still work |
+| `REPORT_NOT_FOUND` | 404 | No report has this hash |
+| `LOCK_NOT_FOUND` | 404 | No lock has this number |
+| `JOB_NOT_FOUND` | 404 | There's no such job, or it's more than a day old |
+| `RATE_LIMITED` | 429 | You've reached a limit. Wait as long as `Retry-After` says |
+| `UPSTREAM_UNAVAILABLE` | 503 | The network is slow to answer. Try again |
+| `INTERNAL` | 500 | Something went wrong in the API |
+
+Problems with a token's pools only show up while its report is being made. You find them in the field `error` of the job, and the answer itself has the status 200.
+
+## Tokens
+
+### `GET /v1/search`
+
+Finds tokens by address, symbol or name. Tokens that already have a report come first, followed by those that the network's block explorer knows. Anyone can give a token any name, so compare the address.
+
+```sh
+curl "$API/v1/search?q={text}"
+```
+
+| Parameter | What it is |
+| --- | --- |
+| `q` | 1 to 100 characters. Required |
+
+There are at most 20 `items`, and `nextCursor` is always `null`.
+
+| Field | What it is |
+| --- | --- |
+| `address` | The token's address |
+| `symbol` and `name` | What the token calls itself, or `null` |
+| `decimals` | How many decimals its amounts have. `null` until Kireal has read the token |
+
+### `GET /v1/tokens/{address}`
+
+A token with its newest reports and its locks.
+
+```sh
+curl "$API/v1/tokens/{address}"
+```
+
+| Field | What it is |
+| --- | --- |
+| `token` | The token's `address`, `symbol`, `name` and `decimals` |
+| `quotes` | What its Uniswap v3 and v4 pools pay with: a list of `ETH` and `USDG`, which can be empty |
+| `reports` | The newest [report](#get-v1-reports-hash) for `ETH` and the one for `USDG`, or `null` |
+| `locks` | All of the token's locks together: their `count`, how many still hold tokens (`active`), and the amounts `total`, `vested` and `released` |
+| `unlocks` | How much vests on each of the next 90 days. `day` is the time at which the day starts in UTC, and `amount` is what vests on it. Days without anything are left out |
+| `asOf` | The time of the block that `locks` and `unlocks` belong to |
+
+### `GET /v1/tokens/{address}/history`
+
+How a token's reports changed over time. There are at most 200 `items`, spread evenly over the time since the first report, the oldest first.
+
+```sh
+curl "$API/v1/tokens/{address}/history?quote={ETH or USDG}"
+```
+
+| Parameter | What it is |
+| --- | --- |
+| `quote` | `ETH` or `USDG`. Required |
+
+| Field | What it is |
+| --- | --- |
+| `hash` | The report's hash |
+| `blockTime` | The time of its block |
+| `face` | The face value of the sellable supply |
+| `exitFull` | The exit value of the sellable supply. `null` if nobody knows it |
+
+## Reports
+
+### `POST /v1/tokens/{address}/reports`
+
+[Asks for a report](#ask-for-a-report). The request has a JSON body with one field:
+
+```sh
+curl "$API/v1/tokens/{address}/reports" -H "Content-Type: application/json" -d '{"quote":"USDG"}'
+```
+
+| Parameter | What it is |
+| --- | --- |
+| `quote` | What the token is sold for: `ETH` or `USDG`. Required |
+
+| Field | What it is |
+| --- | --- |
+| `hash` | With the status 200: a report that's still new |
+| `jobId` | With the status 202: the [job](#get-v1-jobs-id) that makes a new one |
+
+A report counts as new for 30 seconds. If its two files take up more than 18,000 bytes, compressed with gzip, it counts as new for longer: one second for every 600 bytes.
+
+Until this site is open to everyone, the answer is `NOT_FOUND`.
+
+### `GET /v1/jobs/{id}`
+
+How far a new report is.
+
+```sh
+curl "$API/v1/jobs/{jobId}"
+```
+
+| Field | What it is |
+| --- | --- |
+| `id` | The job's ID |
+| `state` | `queued`, `reading`, `computing`, `checking`, `done` or `failed` |
+| `blockNumber` | The block that the report is about. `null` until it's chosen |
+| `hash` | The report's hash once it's `done`, and `null` before |
+| `error` | Why it `failed`, with a `code` and a `message` as in [Errors](#errors). With `NO_POOLS`, `v2Pair` is the token's Uniswap v2 pair, if it has one |
+
+The API forgets a job after a day.
+
+### `GET /v1/reports`
+
+All reports, the newest first, [one page at a time](#pages-of-a-list).
+
+```sh
+curl "$API/v1/reports?token={address}&quote={ETH or USDG}"
+```
+
+| Parameter | What it is |
+| --- | --- |
+| `token` | Only reports about this token |
+| `quote` | Only reports for `ETH`, or only those for `USDG` |
+| `limit` and `cursor` | Which page |
+
+Each of the `items` has these fields:
+
+| Field | What it is |
+| --- | --- |
+| `hash` | The report's hash |
+| `token` | The token's `address`, `symbol`, `name` and `decimals` |
+| `quote` | What it's sold for: `ETH` or `USDG` |
+| `blockNumber` and `blockTime` | The block that was read, and its time |
+| `sellable` | The sellable supply |
+| `face` | The face value of the sellable supply |
+| `exitFull` | The exit value of the sellable supply. `null` if nobody knows it |
+| `chainCheck` | Whether Uniswap's quoter agrees, as in a [report](#get-v1-reports-hash) |
+| `createdAt` | When the report was published |
+
+### `GET /v1/reports/{hash}`
+
+One report with everything that this site shows about it.
+
+```sh
+curl "$API/v1/reports/{hash}"
+```
+
+| Field | What it is |
+| --- | --- |
+| `hash` | The report's hash |
+| `snapshotHash` | The hash of its snapshot file |
+| `token` | The token's `address`, `symbol`, `name` and `decimals` |
+| `quote` | What it's sold for: the `asset`, which is `ETH` or `USDG`, and its `decimals` |
+| `blockNumber`, `blockHash` and `blockTime` | The block that was read |
+| `supply` | The whole supply of the token |
+| `sellable` | The sellable supply, which is what's left without `excluded` |
+| `face` | The face value of the sellable supply |
+| `reference` | The pool whose price gives the face value. `kind` is `pool` or `hook`, and `index` is its place in `pools` or in `hookedPools` |
+| `excluded` | Tokens that aren't counted: the `address` that holds them, the `reason`, which is `burn`, `pool` or `lock`, and the `amount` |
+| `lockedUntil` | When the last token in Kireal's locks vests. `null` if they hold none |
+| `pools` | The pools that the engines compute: `index`, `kind` (`v3` or `v4`), `id`, `feePips`, which is the fee in millionths, and `spotPrice`, which is the price of one token and only meant for display. `hook` is the address of a hook that takes no part in sales, or `null` |
+| `hookedPools` | The [hooked pools](/docs/hooked-pools): `index`, `id`, `spotPrice`, `hook`, `feePips` and `tickSpacing`. Here, `spotPrice` is the best price that a trial sale got, and the fee is `null` if the hook sets it |
+| `sizes` | The eight sales. Their fields are in the next table |
+| `chainCheck` | Whether Uniswap's quoter agrees: `match`, `differs`, `partial` if it couldn't answer for all pools, `quoted` if every pool is hooked, so that all numbers are its own, or `unavailable` |
+| `sources` | `2`, or `1` if the second source didn't answer in time |
+| `v4Pools` | What identifies the v4 pools, for anyone who wants to read them again: `id`, `currency0`, `currency1`, `fee`, `tickSpacing` and `hooks` |
+| `skippedPools` and `skippedCount` | The pools that weren't used, with their `id` and the `reason`, and how many there are. At most 100 are listed |
+| `v2` | The token's Uniswap v2 `pair`, which isn't part of the report, and how much of the asset it holds (`reserve`). `null` if there's none |
+| `v4IndexPercent` | How much of the chain's history had been searched for v4 pools |
+| `engines` | The versions of the first engine (`a`) and the second one (`b`), and what the second one was built with (`level`) |
+| `snapshotBytes` | The size of the snapshot file |
+| `createdAt` | When the report was published |
+| `anchors` and `anchorCount` | Who has anchored the report (`by`), when (`at`), in which transaction (`tx`), and whether that was the `first` time. The oldest 20 are listed, and the count is for all |
+
+Each of the `sizes` has these fields:
+
+| Field | What it is |
+| --- | --- |
+| `bps` | The size of the sale in hundredths of a percent, so `10000` is the whole sellable supply |
+| `amount` and `faceValue` | How many tokens that is, and their face value |
+| `engine` | What the engines computed: the tokens that the pools take (`sold`), what they pay (`out`), and the part of each pool (`legs`), with `pool`, `sold`, `out` and `check` |
+| `quotes` | What Uniswap's quoter said that each hooked `pool` pays for the whole sale (`out`) |
+| `best` | The exit value (`out`) and its `source`: `engine`, `hook` or `none`. With `hook`, `pool` says which one. With `none`, there's no exit value, because no quote could be used |
+| `check` | Whether Uniswap's quoter agrees with this sale: `match`, `differs` or `unavailable`. If the engines found that no pool pays anything, the quoter was asked whether that's true. `null` if there was nothing to ask, for example because every pool is hooked |
+
+A pool can be skipped for these reasons:
+
+| Reason | What it means |
+| --- | --- |
+| `BEYOND_LIMIT` | The report already has eight pools of this kind that pay more, or there are too many to look at all of them |
+| `TOO_MANY_TICKS` | It has too many price steps to read |
+| `NO_LIQUIDITY` | It has nothing to pay with |
+| `FULL_FEE` | It keeps the whole sale as its fee |
+| `EDGE_PRICE` | Its price is at the end of Uniswap's range |
+| `REFUSED` | Its hook refused every sale that Kireal tried, or didn't pay for it |
+
+### `GET /v1/reports/{hash}/snapshot`
+
+The [snapshot file](/docs/recompute#the-snapshot-file) with all inputs of the report, as plain text.
+
+```sh
+curl "$API/v1/reports/{hash}/snapshot" -o {file}
+```
+
+### `GET /v1/reports/{hash}/result`
+
+The [result file](/docs/recompute#the-result-file) as the engines wrote it. The report's hash is the Keccak-256 of these bytes.
+
+```sh
+curl "$API/v1/reports/{hash}/result" -o {file}
+```
+
+## Locks
+
+### `GET /v1/locks`
+
+Locks, the newest first, [one page at a time](#pages-of-a-list).
+
+```sh
+curl "$API/v1/locks?token={address}"
+```
+
+| Parameter | What it is |
+| --- | --- |
+| `token` | Only locks of this token |
+| `beneficiary` | Only locks that release to this address, or that are offered to it |
+| `creator` | Only locks that this address created |
+| `limit` and `cursor` | Which page |
+
+Each of the `items` has these fields:
+
+| Field | What it is |
+| --- | --- |
+| `id` | The number of the lock |
+| `token` | The token's `address`, `symbol`, `name` and `decimals`. All but the address are `null` if the token can't be read |
+| `creator` | Who created the lock |
+| `beneficiary` | Who gets the tokens |
+| `pendingBeneficiary` | Who the lock is offered to, or `null` |
+| `total` | All tokens of the lock |
+| `vested` | How many of them have vested |
+| `released` | How many of them were released |
+| `start`, `cliff` and `end` | The schedule |
+| `duration` | The seconds from the start to the end |
+| `transferable` | Whether the beneficiary can move the lock to another address |
+| `createdAt` and `createdTx` | When the lock was created, and in which transaction |
+| `asOf` | The time of the newest block, which `vested` belongs to |
+
+Lists without a `beneficiary` or a `creator` leave out the locks that Kireal made to test itself.
+
+### `GET /v1/locks/{id}`
+
+One lock with the fields above, and with its history.
+
+```sh
+curl "$API/v1/locks/{id}"
+```
+
+| Field | What it is |
+| --- | --- |
+| `events` | What happened to the lock, the newest first: `kind`, which is `created`, `released`, `offered` or `transferred`, the `account` that it was about, the `amount` or `null`, the transaction (`tx`) and the time (`at`). At most 100 are listed |
+| `eventCount` | How many events there are |
+
+## Kireal itself
+
+### `GET /v1/config`
+
+The network, all contracts, and what is open.
+
+```sh
+curl "$API/v1/config"
+```
+
+| Field | What it is |
+| --- | --- |
+| `env` | `production`, or `staging` or `rehearsal` on test networks |
+| `chainId` | The ID of the chain |
+| `contracts` | The addresses of [Kireal's contracts](/docs/contracts): `math`, `locks` and `reports` |
+| `uniswap` | The addresses of [the contracts that Kireal reads](/docs/contracts#the-contracts-that-kireal-reads): `v2Factory`, `v3Factory`, `v3Quoter`, `poolManager`, `stateView`, `v4Quoter`, `multicall`, `weth` and `usdg` |
+| `contractsReady` | Whether Kireal's contracts are on the chain |
+| `locksOpen` and `locksOpenSince` | Whether this site offers new locks and anchors, and since when. The time is `null` while it doesn't, and always on test networks |
+| `siteOpen` | Whether this site is open to everyone |
+| `quotes` | What tokens can be sold for: `asset`, `address` and `decimals` |
+| `sizes` | The sizes of a sale in hundredths of a percent |
+| `explorerUrl` | The network's block explorer, or `null` |
+| `version` and `commit` | The version of the API, and the commit that it was built from |
+
+### `GET /v1/status`
+
+Whether everything works. The page [Status](/status) shows the same.
+
+```sh
+curl "$API/v1/status"
+```
+
+| Field | What it is |
+| --- | --- |
+| `overall` | `operational`, `delayed` or `down` |
+| `chainId` and `latestBlock` | The chain, and its newest block |
+| `services` | The programs behind this site: the `name`, which is `api`, `indexer` (it reads the chain) or `reporter` (it makes the reports), the `state`, which is `ok`, `delayed` or `down`, `lastSeen` and `version` |
+| `v4IndexPercent` | How much of the chain's history has been searched for v4 pools |
+| `engine` | [What was tested or proved](/security#how-a-report-is-checked) about the second engine: `level`, `version`, `engineSha256`, `sourceCommit`, `rattleCommit`, `axioms`, `provedAt`, `testedAt` and `properties`. Each property has an `id`, a `statement`, a `status`, which is `tested` or `proved`, and the `evidence` |
+| `last24h` | The last 24 hours: the number of `reports`, the median time that one took, in seconds (`medianSeconds`), how often Uniswap's quoter gave an answer (`checksRun`) and agreed (`checksMatched`), and how many reports `failed` because of Kireal or the network |
+| `recompute` | Old reports that Kireal computed again in the last 30 days (`run`), and how many gave the same hash (`matched`) |
+
+Everything that can't be measured right now is `null`.
+
+### `GET /v1/stats`
+
+How many reports there are, how many `tokens` they're about, and how many locks still hold tokens.
+
+```sh
+curl "$API/v1/stats"
+```
+
+| Field | What it is |
+| --- | --- |
+| `reports` | The number of reports |
+| `tokens` | The number of tokens with a report |
+| `activeLocks` | The number of locks that haven't released everything |
+
+### `GET /v1/openapi.json`
+
+A description of the whole API in the format OpenAPI 3.1. Many tools can read it, for example to make a client for your programming language.
+
+```sh
+curl "$API/v1/openapi.json"
+```
+
+<TestNetworkOnly>
+
+This test network has one more endpoint, `GET /v1/launch`. It says how far the release on Robinhood Chain is.
+
+</TestNetworkOnly>

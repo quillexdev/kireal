@@ -1,5 +1,5 @@
 import type { Job, Lock, LockDetail, Report, ReportItem, Status, Token, TokenRef } from "@kireal/api/schemas";
-import { type ApiCode, isApiCode } from "@kireal/engine/errors";
+import type { ApiCode } from "@kireal/engine/errors";
 import type { Address, Hex } from "@kireal/engine/types";
 import { ApiError } from "./errors";
 import { site } from "./site";
@@ -44,9 +44,10 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
     throw new ApiError("UPSTREAM_UNAVAILABLE", 0, null);
   }
   if (response.ok) return response;
-  type Said = { error?: { code?: string; message?: string; requestId?: string } };
+  // A newer API may have codes that this page doesn't know. They get the text for everything else.
+  type Said = { error?: { code?: ApiCode; message?: string; requestId?: string } };
   const { error = {} } = ((await response.json().catch(() => null)) ?? {}) as Said;
-  const code: ApiCode = error.code && isApiCode(error.code) ? error.code : "INTERNAL";
+  const { code = "INTERNAL" } = error;
   const wait = Number(response.headers.get("Retry-After"));
   const { requestId = null, message = null } = error;
   throw new ApiError(code, response.status, requestId, wait > 0 ? wait : null, null, message);

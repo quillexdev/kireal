@@ -1,0 +1,42 @@
+In Uniswap v4, whoever opens a pool can attach a small program to it, called a *hook*. The pool runs the hook at set moments, for example before every swap. Hooks can do useful things, such as adjusting the pool's fee or collecting a share for the token's creator.
+
+Some hooks take part in every sale. They can change how much it pays, or refuse it. What such a hook does isn't written in the pool. It's in the hook's own code, which can be anything. So Kireal doesn't guess. It asks Uniswap's quoter, and tests the answer with a trial sale.
+
+## How Kireal tells them apart
+
+A hook's address says what the hook may do. Its last 14 bits are switches, one for each right, and Uniswap's contract only gives a hook the rights whose switches are on. An address never changes, and neither do these rights.
+
+If one of these four is on, the hook takes part in sales. Bits are counted from the end, starting with 0:
+
+| Switch | What it allows |
+| --- | --- |
+| Bit 7 | To run before each swap, where it can set the fee or refuse the swap |
+| Bit 6 | To run after each swap, where it can still refuse it |
+| Bit 3 | To change the amounts of a swap before it happens |
+| Bit 2 | To change the amounts of a swap after it has happened |
+
+You can see this in the last two digits of the hook's address, where the letters a to f stand for 10 to 15. If either of them is 4 or more, at least one of the four switches is on.
+
+Kireal calls such a pool a *hooked pool*. All others are computed by Kireal's own engines, even if they have a hook for something else.
+
+## Where their numbers come from
+
+The *quoter* is a contract by Uniswap. It runs a swap in the pool, with everything that the hook does, reads the result, and then undoes the whole thing. Nothing is sold, and anyone can ask it.
+
+But a quote is only what the swap promises, and a hook can promise any amount. So Kireal also makes a *trial sale*. It sells the same tokens, collects the money, makes sure that nobody else is left with a debt, and then undoes all of it too. This happens in the memory of a node and never on the chain. A quote only counts if the trial sale got exactly the same amount.
+
+Kireal does this for the eight sizes of a report, all at the report's block, and puts the quotes into the report's snapshot. If a hooked pool pays more for a size than the best split over all other pools, the report uses its quote.
+
+On the report, these pools have a table of their own. A hook can use another price than the one that its pool names, so the price in that table is the best one that a trial sale got, after all fees. A few more trials with tiny amounts make sure that it's close to what the next small sale would get.
+
+## What that means for you
+
+- **There's no second opinion.** For other pools, Kireal's engines and the quoter check each other. For a hooked pool, both the quote and the trial sale run the hook's own code. If every pool of a token is hooked, all amounts on the report come from the quoter, and the report says so.
+- **Your browser can't compute it.** When you recompute a report, the quotes are taken from the snapshot as they are. To check them too, read the inputs again on the page [Verify](/verify), or with the command [`check`](/docs/command-line#check-a-report). Both ask a node of your choice.
+- **The hook can act differently later.** It can depend on the time, on who is selling, or on settings that somebody changes. It could even tell a trial sale from a real one.
+- **Only the eight sizes are known.** The field **Your amount** doesn't use hooked pools, and a sale is never split between a hooked pool and others.
+- **Some sizes can be missing.** If the trial sale fails, needs more than 5 million gas, or gets another amount than the quoter said, the report says "Not quoted" for that size. If that happens at every size, the pool isn't part of the report.
+
+## How common they are
+
+On 22 December 2026, Robinhood Chain had 1,033,227 pools of Uniswap v4 with ETH, WETH or USDG in them. About a quarter of them had a hook that can change what a sale pays. Among the pools opened in the 24 hours before, it was 71%, mostly from two launchpads that use one hook for all of their tokens. [The measurement]($REPO/blob/main/reports/run-1/S5.md) is in the repository.

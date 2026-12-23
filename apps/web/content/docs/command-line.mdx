@@ -1,0 +1,95 @@
+Kireal has a tool for the terminal, called `kireal`. It makes, checks and recomputes reports on your own computer, with the same code as this site.
+
+## Install it
+
+The tool isn't published as a package, so you build it from Kireal's repository. You need Git, [Node.js](https://nodejs.org) 22.13 or newer, and [pnpm](https://pnpm.io).
+
+```sh
+git clone $REPO
+cd kireal
+pnpm install
+pnpm --filter @kireal/cli build
+```
+
+That makes a single file. Run it with Node.js, from the same folder. This prints all commands and options:
+
+```sh
+node packages/cli/dist/main.js help
+```
+
+In the examples on this page, replace everything in braces with your own values.
+
+## Make a report
+
+```sh
+node packages/cli/dist/main.js report {token} --rpc {node} $NETWORK
+```
+
+`{token}` is the address of a token. `{node}` is the address of a node, which is a computer that keeps a copy of the chain and answers questions about it. This site uses `$RPC`.
+
+The tool reads the token's pools at the newest block and prints the eight sales with their exit values, and the hash of the report. It asks a single node, runs one engine, and doesn't compare the result with Uniswap's quoter. The report stays on your computer.
+
+With `--quote USDG`, the tokens are sold for USDG and not for ETH. With `--out {file}`, you also get the [snapshot](/docs/recompute#the-snapshot-file), so that anyone can compute the report again.
+
+Uniswap v4 pools are found in the history of the chain. Searching all of it can take minutes. With `--api $API`, the tool takes older pools from the newest published report and only searches what came after it. That's quick, but it misses the pools that the report left out.
+
+## Check a report
+
+```sh
+node packages/cli/dist/main.js check {report hash} --rpc {node} $NETWORK
+```
+
+This checks everything about a published report, in three steps:
+
+| Line | What it compares |
+| --- | --- |
+| Result | The report with what your computer makes from the same inputs |
+| Inputs | Every line of the inputs with what your node says about the same block |
+| Quotes | What each pool pays for its part of a sale with what Uniswap's quoter says |
+
+Each line starts with "Match" if everything is the same, and lists the differences if it isn't.
+
+Most nodes only keep what the newest blocks looked like. For older reports you need an *archive node*, which keeps all of them.
+
+## Recompute a report
+
+```sh
+node packages/cli/dist/main.js recompute {report hash} $NETWORK
+```
+
+This downloads the inputs of a report, computes it again and prints the hash. It has to be the one that you asked for. It also works with a file, and then it needs no connection:
+
+```sh
+node packages/cli/dist/main.js recompute {snapshot file}
+```
+
+## Run a formula
+
+```sh
+node packages/cli/dist/main.js math {function} {arguments}
+```
+
+This runs one formula of the contract [KirealMath](/docs/contracts#kirealmath) on your computer. Without arguments, it says what the function takes. There are eleven: `mulDiv`, `mulDivUp`, `sqrtPriceAtTick`, `tickAtSqrtPrice`, `amount0Delta`, `amount1Delta`, `nextSqrtPriceFromInput`, `swapStep`, `curveBuy`, `curveSell` and `vested`.
+
+## Options
+
+| Option | What it does |
+| --- | --- |
+| `--rpc` | The node to ask. For `report` and `check` |
+| `--quote` | What the token is sold for: `ETH` or `USDG`. Without it, that's ETH |
+| `--out` | Saves the snapshot of a new report to this file |
+| `--api` | The address of Kireal's API. Without it, `check` and `recompute` use the variable `KIREAL_API_URL`, and if there's none, the API for Robinhood Chain |
+
+## Exit codes
+
+A script can tell from the exit code how a command ended:
+
+| Code | What it means |
+| --- | --- |
+| 0 | It worked, and everything that was compared is the same |
+| 1 | Something isn't the same, or there's nothing to compute |
+| 2 | The snapshot file isn't written correctly |
+| 3 | The numbers in the snapshot don't fit together |
+| 4 | No token can be sold |
+| 64 | The command wasn't written correctly |
+| 69 | A node or Kireal's API couldn't answer |

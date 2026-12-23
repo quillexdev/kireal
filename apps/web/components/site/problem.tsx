@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { lookOf } from "@/components/ui/look";
 
 export interface ProblemProps {
   readonly error: Error & { readonly digest?: string };
@@ -14,9 +14,9 @@ export function Problem({ error, reset }: ProblemProps) {
       <h1 className="max-w-[20em] text-30 tracking-[-0.015em] sm:text-42">Something went wrong.</h1>
       {error.digest && <p className="mt-4 text-muted">Reference: {error.digest}</p>}
       <div className="mt-8">
-        <Button variant="primary" onClick={reset}>
+        <button type="button" onClick={reset} className={lookOf("primary")}>
           Try again
-        </Button>
+        </button>
       </div>
     </div>
   );

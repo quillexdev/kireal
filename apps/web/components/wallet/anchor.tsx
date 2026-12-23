@@ -1,17 +1,16 @@
 "use client";
 
 import { reportsAbi } from "@kireal/engine/abi";
-import { useQueryClient } from "@tanstack/react-query";
 import { useReadContract } from "wagmi";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import type { Report } from "@/lib/api";
+import { invalidateQueries } from "@/lib/query";
 import { site } from "@/lib/site";
 import { WalletGate, WalletScope } from "./connect";
 import { TransactionLink, TransactionProgress, useTransaction } from "./transaction";
 
 function AnchorWith({ report, account }: { readonly report: Report; readonly account: `0x${string}` }) {
-  const client = useQueryClient();
   const { state, send, isBusy } = useTransaction();
   const { data: hasAnchored } = useReadContract({
     address: site.contracts.reports,
@@ -30,7 +29,7 @@ function AnchorWith({ report, account }: { readonly report: Report; readonly acc
     if (!receipt) return;
     toast("Anchored on chain.", <TransactionLink hash={receipt.transactionHash} />);
     // The page shows it as soon as the index has it.
-    setTimeout(() => void client.invalidateQueries({ queryKey: ["report", report.hash] }), 4_000);
+    setTimeout(() => invalidateQueries({ queryKey: ["report", report.hash] }), 4_000);
   };
   return (
     <div className="flex flex-col items-start gap-4">

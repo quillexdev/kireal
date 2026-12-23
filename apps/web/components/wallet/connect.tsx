@@ -1,7 +1,8 @@
 "use client";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { useConnection, useDisconnect, useSwitchChain, WagmiProvider } from "wagmi";
+import { useConnection, useDisconnect, useSwitchChain, WagmiContext } from "wagmi";
 import { isSameChain, useConfig } from "@/components/site/providers";
 import { AddressChip } from "@/components/ui/address";
 import { Button } from "@/components/ui/button";
@@ -13,9 +14,16 @@ import { wagmi } from "@/lib/wagmi";
 import { walletErrorText } from "@/lib/wallet-errors";
 import { Wallets } from "./wallets";
 
+/** wagmi asks the chain through this library. The rest of the site has `lib/query.ts` for that. */
+const queries = new QueryClient({
+  defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: 2 } },
+});
+
 /** Everything that talks to a wallet stands in one of these. They all share the same connection. */
 export const WalletScope = ({ children }: { readonly children: ReactNode }) => (
-  <WagmiProvider config={wagmi}>{children}</WagmiProvider>
+  <WagmiContext value={wagmi}>
+    <QueryClientProvider client={queries}>{children}</QueryClientProvider>
+  </WagmiContext>
 );
 
 export function ConnectButton({ variant = "primary" }: { readonly variant?: "primary" | "secondary" }) {
@@ -58,7 +66,7 @@ export function AccountButton({ address }: { readonly address: string }) {
   const { mutate: disconnect } = useDisconnect();
   return (
     <>
-      <Button onClick={() => setOpen(true)} aria-label={`Wallet ${address}`}>
+      <Button onClick={() => setOpen(true)} aria-label={`Wallet ${shortHex(address)}`}>
         <span className="font-mono text-13">{shortHex(address)}</span>
       </Button>
       <Dialog open={open} title="Your wallet" onClose={() => setOpen(false)}>

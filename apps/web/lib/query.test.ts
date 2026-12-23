@@ -57,8 +57,7 @@ describe("a question", () => {
     expect(query.state).toMatchObject({ error: null, isFetching: true });
     await vi.advanceTimersByTimeAsync(1);
     expect(queryFn).toHaveBeenCalledTimes(3);
-    expect(query.state).toMatchObject({ isFetching: false, errorUpdateCount: 1 });
-    expect(query.state.error).toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    expect(query.state).toMatchObject({ isFetching: false, error: { code: "UPSTREAM_UNAVAILABLE" } });
   });
 
   it("isn't tried again if the answer would be the same, or if the page doesn't want that", async () => {
@@ -87,22 +86,22 @@ describe("a question", () => {
     const { dataUpdatedAt } = query.state;
     await vi.advanceTimersByTimeAsync(10);
     await query.refetch();
-    expect(query.state).toMatchObject({ data: "old", errorUpdateCount: 1, dataUpdatedAt });
-    expect(query.state.error?.message).toBe("gone");
+    expect(query.state).toMatchObject({ data: "old", error: { message: "gone" }, dataUpdatedAt });
     // The reason stays in view while it asks again, because there is something to show.
     const third = query.refetch();
     expect(query.state).toMatchObject({ isFetching: true, error: { message: "gone" } });
     await third;
-    expect(query.state).toMatchObject({ data: "new", error: null });
+    expect(query.state).toMatchObject({ data: "new", error: null, lastError: null });
   });
 
-  it("forgets why it failed when it's asked again, if there is nothing to show", async () => {
+  it("starts from nothing when it's asked again, if there is nothing to show", async () => {
     const { query } = question(() => Promise.reject(new Error("gone")), { retry: false });
     watch(query as never);
     await query.refetch();
-    expect(query.state.error).not.toBeNull();
+    expect(query.state).toMatchObject({ error: { message: "gone" }, lastError: { message: "gone" } });
     void query.refetch();
-    expect(query.state).toMatchObject({ error: null, isFetching: true, errorUpdateCount: 1 });
+    // Who wants to know can still find out why the last question failed.
+    expect(query.state).toMatchObject({ error: null, isFetching: true, lastError: { message: "gone" } });
   });
 
   it("ends when nobody waits for it any more, and begins again for the next page", async () => {

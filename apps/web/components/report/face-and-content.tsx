@@ -90,7 +90,12 @@ export function FaceAndContent({
           <path d="M0 0V10" className="stroke-line-strong" strokeWidth="1.5" />
         </pattern>
       </defs>
-      <rect width="100%" height="100%" className="fill-surface" />
+      {/* Only the outer half of the outline is left, so that it doesn't cover the thinnest streaks. */}
+      <rect
+        width="100%"
+        height="100%"
+        className={`fill-surface stroke-ink transition-[stroke-width] duration-200 [paint-order:stroke] ${matched ? "[stroke-width:8]" : "[stroke-width:3]"}`}
+      />
       {unknown && <rect width="100%" height="100%" fill={`url(#${id}-unknown)`} />}
 
       {!unknown &&
@@ -147,12 +152,6 @@ export function FaceAndContent({
         </g>
       </g>
 
-      <rect
-        width="100%"
-        height="100%"
-        fill="none"
-        className={`stroke-ink transition-[stroke-width] duration-200 ${matched ? "[stroke-width:5]" : "[stroke-width:1.5]"}`}
-      />
       {unknown && (
         <text
           x="50%"

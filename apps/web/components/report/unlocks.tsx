@@ -1,42 +1,40 @@
 "use client";
 
 import { Amount } from "@/components/ui/amount";
-import { DataTable } from "@/components/ui/table";
+import { type Column, DataTable } from "@/components/ui/table";
 import type { Report, Token } from "@/lib/api";
-import { dayText } from "@/lib/format";
 import { quoteUnit, tokenUnit } from "@/lib/report";
+import { type UnlockRow, unlockRows } from "@/lib/unlocks";
 import { useSales } from "./use-sales";
 
 /** What Kireal's locks release soon, and what the pools of today would pay for it. */
 export function Unlocks({ token: { unlocks }, report }: { readonly token: Token; readonly report: Report }) {
   const [token, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
+  const rows = unlockRows(unlocks);
   const { sales } = useSales(
     report,
-    unlocks.map(({ amount }) => BigInt(amount)),
+    rows.map(({ amount }) => amount),
   );
-  if (unlocks.length === 0) {
+  if (rows.length === 0) {
     return <p className="measure text-15 text-muted">No Kireal locks release this token in the next 90 days.</p>;
   }
+  const sold: Column<UnlockRow> = {
+    title: "If sold into today's pools",
+    end: true,
+    render: (_, index) => {
+      const sale = sales?.[index];
+      return sale ? <Amount value={sale.out} unit={quote} className="text-streak" /> : "…";
+    },
+  };
   return (
     <DataTable
       caption="Unlocks in the next 90 days"
-      rows={unlocks}
-      keyOf={({ day }) => day}
+      rows={rows}
+      keyOf={({ name }) => name}
       columns={[
-        { title: "Date", head: true, render: ({ day }) => dayText(day) },
+        { title: "Date", head: true, render: ({ name }) => name },
         { title: "Amount", end: true, render: ({ amount }) => <Amount value={amount} unit={token} /> },
-        ...(report.pools.length > 0
-          ? [
-              {
-                title: "If sold into today's pools",
-                end: true,
-                render: (_: unknown, index: number) => {
-                  const sale = sales?.[index];
-                  return sale ? <Amount value={sale.out} unit={quote} className="text-streak" /> : "…";
-                },
-              },
-            ]
-          : []),
+        ...(report.pools.length > 0 ? [sold] : []),
       ]}
     />
   );

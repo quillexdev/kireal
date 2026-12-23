@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { priceText } from "./format";
-import { parseAmount } from "./parse";
+import { parseAmount, typedNumber } from "./parse";
 import { ticksUpTo } from "./scale";
 
 describe("parseAmount", () => {
@@ -18,6 +18,34 @@ describe("parseAmount", () => {
   });
   it.each(["", ".", "abc", "1.2.3", "1,23", "-1", "1e6", "0.0000001", "0x10"])("refuses %j", (text) => {
     expect(parseAmount(text, 6)).toBeNull();
+  });
+});
+
+describe("typedNumber", () => {
+  /** A field after somebody changed something, with the caret behind it. */
+  const after = (value: string, caret = value.length, inputType = "insertText") => {
+    const field = {
+      value,
+      selectionStart: caret,
+      setRangeText: (text: string, start: number, end: number) => {
+        field.value = field.value.slice(0, start) + text + field.value.slice(end);
+      },
+    };
+    return { currentTarget: field, nativeEvent: { inputType } } as unknown as Parameters<typeof typedNumber>[0];
+  };
+  const [comma, point] = [() => true, () => false];
+
+  it("takes a typed comma for a decimal point where people write it like this", () => {
+    expect(typedNumber(after("0,"), comma)).toBe("0.");
+    expect(typedNumber(after("12,5", 3), comma)).toBe("12.5");
+    expect(typedNumber(after(",", 1, "insertCompositionText"), comma)).toBe(".");
+    expect(typedNumber(after("0,"), point)).toBe("0,");
+  });
+  it("leaves everything else alone", () => {
+    expect(typedNumber(after("1,234", 5), comma)).toBe("1,234");
+    expect(typedNumber(after("1,234.5", 2, "insertFromPaste"), comma)).toBe("1,234.5");
+    expect(typedNumber(after("1,", 2, "deleteContentBackward"), comma)).toBe("1,");
+    expect(typedNumber(after(""), comma)).toBe("");
   });
 });
 

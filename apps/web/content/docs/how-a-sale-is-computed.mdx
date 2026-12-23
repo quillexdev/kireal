@@ -1,0 +1,145 @@
+A pool follows fixed rules, and everybody can see what it holds. So what a sale pays can be computed before it happens. This page explains the rules and then follows one sale through them.
+
+## How a pool sets its price
+
+A pool holds a token and an asset that pays for it, such as ETH. When somebody sells tokens to it, it has more tokens and less ETH, and its price falls. How fast it falls depends on the pool's *liquidity*, a number for how much the pool has to trade with around the current price. With twice the liquidity, the same sale moves the price about half as far.
+
+In Uniswap v3 and v4, the people who fund a pool choose the range of prices in which their assets may be used. So the liquidity of a pool isn't the same everywhere. It changes wherever somebody's range begins or ends.
+
+As long as the liquidity stays the same, two formulas say everything about a sale:
+
+```formula
+tokens sold = liquidity × (1 ÷ √new price − 1 ÷ √old price)
+ETH paid = liquidity × (√old price − √new price)
+```
+
+Where the liquidity changes, the computation stops, takes the new liquidity and goes on from there. That's why Kireal sells step by step. The pool takes its fee from the tokens first, and only the rest is sold.
+
+## Worked example
+
+The numbers below come from a test case in Kireal's repository, called S2. Its token and its two pools were made for testing and don't exist on any network. Amounts are cut and not rounded, so the last digit of a sum can be off by one.
+
+### The token and its pools
+
+| Tokens | Amount |
+| --- | ---: |
+| Supply | 1,000,000,000 |
+| Burned | 100,000,000 |
+| In the pools | 50,000,000 |
+| Locked | 200,000,000 |
+| Sellable supply | 650,000,000 |
+
+One token costs very little, so the prices on this page are for a million tokens.
+
+| Before the sale | Pool A | Pool B |
+| --- | ---: | ---: |
+| Uniswap version | v3 | v4 |
+| Fee | 0.3% | 1% |
+| Price of a million tokens | 0.00999601 ETH | 0.0101166 ETH |
+| Liquidity | 80,000 | 45,000 |
+| Liquidity changes at a price of | 0.00549707 ETH | 0.00560812 ETH |
+| Liquidity below that price | 20,000 | 30,000 |
+
+### 1. Find the face value
+
+First, Kireal tries to sell all 650,000,000 tokens to each pool alone. Pool A would pay 2.92384&nbsp;ETH and pool B 2.3923&nbsp;ETH. Pool A pays more, so its price counts for the face value:
+
+```formula
+650 million tokens × 0.0099960186 ETH for a million = 6.49741 ETH
+```
+
+### 2. Split the sale
+
+Selling everything to one pool would leave the other one unused. So Kireal cuts the sale into 64 equal slices, here of 10,156,250 tokens. Each slice goes to the pool that pays more for it, after all the slices before it.
+
+For the first slice, pool A would pay 0.0999526&nbsp;ETH and pool B 0.0994843&nbsp;ETH, so it goes to pool A. That lowers the price in pool A, and the second slice goes to pool B. At the end, the slices are spread like this:
+
+| The split | Pool A | Pool B |
+| --- | ---: | ---: |
+| Slices | 36 | 28 |
+| Tokens | 365,625,000 | 284,375,000 |
+
+### 3. Walk down each pool
+
+Now each pool's part is computed as one sale. Here is pool A, whose price starts at 0.00999601&nbsp;ETH for a million tokens:
+
+| Step in pool A | Tokens, with fee | ETH paid | Price after it |
+| --- | ---: | ---: | ---: |
+| 1. To the end of a section | 4,022,682 | 0.0398902 | 0.00989656 |
+| 2. To where the liquidity falls to 20,000 | 275,663,463 | 2.02713 | 0.00549707 |
+| 3. Until everything is sold | 85,938,854 | 0.357456 | 0.00316625 |
+| Together | 365,625,000 | 2.42448 | |
+
+The two formulas give these numbers too. Here is the ETH paid in step 2, with the prices of a single token:
+
+```formula
+80,000 × (√0.00000000989656 − √0.00000000549707) = 2.02713 ETH
+```
+
+Nothing changes at the end of step 1. Uniswap keeps the list of prices at which liquidity changes in sections, and its contract stops at the end of each one. Every stop rounds the numbers once more, so Kireal stops at the same places.
+
+Pool B starts at 0.0101166&nbsp;ETH for a million tokens:
+
+| Step in pool B | Tokens, with fee | ETH paid | Price after it |
+| --- | ---: | ---: | ---: |
+| 1. To where the liquidity falls to 30,000 | 155,055,495 | 1.15624 | 0.00560812 |
+| 2. Until everything is sold | 129,319,504 | 0.5441 | 0.00322064 |
+| Together | 284,375,000 | 1.70034 | |
+
+Both pools end at almost the same price. That's what a good split looks like: moving tokens from one pool to the other wouldn't pay noticeably more.
+
+### 4. Add it up
+
+```formula
+Exit value: 2.42448 + 1.70034 = 4.12482 ETH
+Exit ratio: 4.12482 ÷ 6.49741 = 63.4%
+```
+
+Kireal compares the exit value with selling everything to a single pool and keeps what pays the most. Here that's the split.
+
+### All eight sizes
+
+Every report computes eight sizes of a sale in the same way:
+
+| Part sold | Slices to A and B | Exit value | Face value | Exit ratio |
+| --- | ---: | ---: | ---: | ---: |
+| 0.1% | 0 and 64 | 0.00650073 | 0.00649741 | 100.0% |
+| 0.5% | 27 and 37 | 0.0323813 | 0.032487 | 99.6% |
+| 1% | 34 and 30 | 0.0645781 | 0.0649741 | 99.3% |
+| 5% | 39 and 25 | 0.316296 | 0.32487 | 97.3% |
+| 10% | 40 and 24 | 0.616997 | 0.649741 | 94.9% |
+| 25% | 41 and 23 | 1.43631 | 1.62435 | 88.4% |
+| 50% | 41 and 23 | 2.57709 | 3.2487 | 79.3% |
+| 100% | 36 and 28 | 4.12482 | 6.49741 | 63.4% |
+
+At 0.1%, the exit value is slightly above the face value. The price in pool B is 1.2% higher than in pool A, so pool B pays more even after its fee of 1%, and it gets the whole sale.
+
+### Run it yourself
+
+With [Kireal's command line tool](/docs/command-line), this computes the example from its file:
+
+```sh
+node packages/cli/dist/main.js recompute engine/vectors/S2.snapshot
+```
+
+It prints the hash of the result, which has to be this one:
+
+```
+0x2c2454b24a1924e6f8f9135067e72e37cde893f0d5f3d4846a719c8fedc84288
+```
+
+The [result file](/docs/recompute#the-result-file) with every number in full is [in the repository]($REPO/blob/main/engine/vectors/S2.result).
+
+## Why the last digit matters
+
+The engines only use whole numbers, counted in the smallest unit of each asset. One ETH has 1,000,000,000,000,000,000 of them. What goes into a pool is rounded up and what comes out is rounded down, at the same places as in Uniswap's contracts. So it's not enough for a report to be close to what Uniswap's contracts compute. It has to be equal, and the smallest difference shows that something is wrong.
+
+## If the pools run dry
+
+A sale ends when the price has passed the last range with liquidity. Nothing can be sold below it at any price. The report then says how many tokens the pools take, and counts only what they pay for those.
+
+## Is this the highest possible amount?
+
+It's the most that Kireal found, not a proven maximum. A finer split could pay slightly more. But what each pool would pay for its part is exact.
+
+[Hooked pools](/docs/hooked-pools) aren't part of a split. Uniswap's quoter prices each whole sale in them, and Kireal shows whichever pays more: the split, or one hooked pool.

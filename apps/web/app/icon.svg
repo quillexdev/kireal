@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<title>Kireal</title>
+<style>
+.ground { fill: #f1f3f6 }
+.upright { fill: #171a21 }
+.streak { fill: #8e1b52 }
+@media (prefers-color-scheme: dark) {
+  .ground { fill: #171b24 }
+  .upright { fill: #e8ebf1 }
+  .streak { fill: #f48fbb }
+}
+</style>
+<rect class="ground" width="32" height="32" rx="4"/>
+<path class="upright" d="M2 2h4v28H2z"/>
+<path class="streak" d="M22 2h8L16 16l4 4h-8l-4-4zM14 22h8l4 4h-8zM20 28h8l2 2h-8z"/>
+</svg>

@@ -1,23 +1,14 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type Asset, askForReport, getJson, type Job, paths, type Report } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
+import { invalidateQueries, pause, useQuery } from "@/lib/query";
 
 export interface Stage {
   readonly at: "reading" | "computing" | "checking";
   readonly block: string | null;
 }
-
-const pause = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      reject(signal.reason);
-    });
-  });
 
 /** Follows a job until there is a report, or a reason why there is none. */
 async function follow(id: string, onStage: (stage: Stage) => void, signal: AbortSignal): Promise<string> {
@@ -33,7 +24,6 @@ async function follow(id: string, onStage: (stage: Stage) => void, signal: Abort
 
 /** Asks for a new report as soon as the page is open, or takes one that is less than 30 seconds old. */
 export function useFreshReport(address: string, quote: Asset) {
-  const client = useQueryClient();
   const [stage, setStage] = useState<Stage>({ at: "reading", block: null });
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ["fresh-report", address, quote],
@@ -42,8 +32,8 @@ export function useFreshReport(address: string, quote: Asset) {
       const asked = await askForReport(address, quote, signal);
       const hash = "hash" in asked ? asked.hash : await follow(asked.jobId, setStage, signal);
       const report = await getJson<Report>(paths.report(hash), { signal });
-      void client.invalidateQueries({ queryKey: ["token", address] });
-      void client.invalidateQueries({ queryKey: ["history", address] });
+      invalidateQueries({ queryKey: ["token", address] });
+      invalidateQueries({ queryKey: ["history", address] });
       return report;
     },
     staleTime: 30_000,

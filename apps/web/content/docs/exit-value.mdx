@@ -1,0 +1,47 @@
+import { networkName } from "@/lib/site";
+
+The price of a token is what its next small trade would pay. It doesn't say how many tokens could be sold at that price. So Kireal gives two values for the same tokens, and compares them.
+
+## Face value
+
+Face value is **every token that can be sold, times the current price**.
+
+It's close to what other sites call market cap, but Kireal first takes out the tokens that nobody can sell now, such as burned and locked ones. What's left is the *sellable supply*. [What isn't counted](/docs/what-isnt-counted) says exactly what is taken out.
+
+A token with several pools has several prices, which are usually close together. Face value uses the price of one of them: the pool that would pay the most for the whole sellable supply. The pool's fee isn't subtracted. [Hooked pools](/docs/hooked-pools) are the exception, because nobody can tell their fees from their price.
+
+## Exit value
+
+Exit value is **what the pools would pay for those tokens if they were sold now**.
+
+A pool can only pay with what it holds. Every token that comes in makes the next one worth a little less to it, and after a very large sale there's hardly anything left to pay with. That's why the exit value of a large sale is lower than its face value, often by a lot.
+
+Kireal spreads each sale over the token's pools in the way that pays the most, as far as it can find, and subtracts the pools' fees. If the pools run dry before everything is sold, the report says how many tokens they take.
+
+## Exit ratio
+
+The exit ratio is **exit value divided by face value**. At 40%, the pools would pay 0.4 ETH for each ETH of face value.
+
+The ratio describes the pools, not the quality of a token. It's low if the pools hold little compared with the tokens outside of them. It changes when people trade, when tokens unlock, and when somebody adds assets to a pool or takes them out.
+
+## Eight sizes of a sale
+
+Hardly anyone sells everything at once. So each report computes eight sales: 0.1%, 0.5%, 1%, 5%, 10%, 25%, 50% and 100% of the sellable supply. The exit curve shows all of them. For any other amount, use the field **Your amount** on the report.
+
+Small sales usually get close to their face value, and the ratio falls as the sale grows. The [worked example](/docs/how-a-sale-is-computed#all-eight-sizes) shows that for one token with two pools.
+
+## When exit value is above face value
+
+The exit value of a small sale can be a little higher than its face value. Face value uses the price of a single pool, and another pool may pay slightly more. A small sale simply goes there. It isn't an error, and Kireal shows it as it is.
+
+## ETH and USDG
+
+Pools pay in different assets. Kireal reads those that pay in ETH and those that pay in USDG, a token that's meant to be worth one US dollar. Each asset has a report of its own, and the two are never added up. WETH is ETH in the form of a token, so both count as ETH.
+
+There are no other values in dollars, because they would need a price that isn't in the pools.
+
+## One block, one report
+
+A report is about one block. {networkName} makes about ten blocks a second, so a report is a picture of a moment, not of a day.
+
+When you open a token's page, Kireal makes a new report, unless there's one from the last 30 seconds. Large reports are used for longer, because each one takes up a lot of space. Older reports stay as they were. Once a token has three of them, its page also shows how the ratio changed over time.

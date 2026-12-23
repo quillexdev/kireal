@@ -1,14 +1,7 @@
 import Link from "next/link";
 import { type ButtonHTMLAttributes, type ComponentProps, type ReactNode, useId } from "react";
+import { lookOf, type Variant } from "./look";
 
-type Variant = "primary" | "secondary" | "quiet";
-const LOOKS: Record<Variant, string> = {
-  primary: "bg-streak text-on-streak border border-streak px-5 hover:bg-ink hover:border-ink hover:text-bg",
-  secondary: "border border-line-strong bg-surface px-5 text-ink hover:border-ink",
-  quiet: "text-streak underline decoration-1 underline-offset-4 hover:decoration-2",
-};
-const BASE =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-control text-15 font-medium transition-colors duration-150";
 const OFF =
   "aria-disabled:border-line aria-disabled:bg-transparent aria-disabled:text-muted aria-disabled:no-underline";
 
@@ -39,7 +32,7 @@ export function Button({
       aria-busy={busy || undefined}
       aria-describedby={reason ? id : rest["aria-describedby"]}
       onClick={off ? (event) => event.preventDefault() : onClick}
-      className={`relative overflow-hidden ${BASE} ${LOOKS[variant]} ${reason ? OFF : ""} ${className}`}
+      className={`relative overflow-hidden ${lookOf(variant)} ${reason ? OFF : ""} ${className}`}
     >
       {children}
       {busy && <span aria-hidden="true" className="working absolute bottom-0 left-0 h-0.5 w-1/4 bg-current" />}
@@ -64,7 +57,7 @@ export function ButtonLink<Route extends string>({
   ...rest
 }: ComponentProps<typeof Link<Route>> & { readonly variant?: Variant; readonly children: ReactNode }) {
   return (
-    <Link {...rest} className={`${BASE} ${LOOKS[variant]} ${className}`}>
+    <Link {...rest} className={`${lookOf(variant)} ${className}`}>
       {children}
     </Link>
   );

@@ -1,0 +1,62 @@
+import { FaceAndContent } from "@/components/report/face-and-content";
+import { networkName } from "@/lib/site";
+
+Kireal shows what a token on {networkName} can actually be sold for.
+
+Many sites multiply a token's last price by its supply and call the result its market cap. That assumes that everyone could sell at the last price. They can't: every sale pushes the price down, so the next seller gets less. Kireal reads the places where a token is traded and works out what they would really pay.
+
+## The idea in one picture
+
+<div className="mt-8">
+  <FaceAndContent
+    hash="0x4b697265616c"
+    share={0.36}
+    label="The outline is a token's face value. The filled part is its exit value, which is what the pools would really pay."
+  />
+</div>
+
+People once tested a coin by rubbing it on a dark stone. The streak that it left showed how much precious metal was in it, whatever the number on its face said. Kireal does this with tokens:
+
+- **Face value** is the outline: every token that can be sold, times the current price.
+- **Exit value** is the streak inside it: what the pools would pay for all of those tokens if they were sold now.
+- **Exit ratio** is the exit value as a share of the face value. The more of the outline is filled, the closer the two are.
+
+## Where the numbers come from
+
+A blockchain has its own kind of exchange, called a pool. It's a program that holds two assets, for example a token and ETH, and swaps one for the other. Its rules and what it holds are public, so anyone can work out what a sale would pay before it happens. For each report, Kireal does this in four steps:
+
+1. **Read the pools at one block.** A block is a numbered page of the chain's record, so everybody means the same moment. Kireal finds the token's Uniswap v3 and v4 pools and copies their state from two separate sources.
+2. **Set aside what can't be sold.** Burned tokens, tokens already in the pools, and locked tokens that haven't vested don't count. Vesting means that a lock frees its tokens over time.
+3. **Sell it, step by step.** Two programs, written separately, run the same whole-number math as Uniswap's contracts, down to the last unit. We call them engines.
+4. **Check it against the chain.** Uniswap has a contract of its own that says what a sale would pay, called the quoter. It prices the same sale at the same block.
+
+If the two sources or the two engines disagree, nothing is published.
+
+## How to read a report
+
+| Part of the page | What it tells you |
+| --- | --- |
+| The first sentence | What sellers would get if every token that can be sold went to the pools now, and how much of the face value that is |
+| The picture | The same as two areas. Move the slider below it to see smaller sales |
+| Your amount | What a sale of any size you enter would get |
+| Exit curve | Eight sales, from 0.1% to 100% of what can be sold |
+| Pools | Where the sale goes, what each pool pays, and whether Uniswap's quoter agrees |
+| What isn't counted | The tokens that nobody can sell now, and why |
+| About this report | The block, the sources, the engines, and the buttons to check everything yourself |
+
+## What it can't tell you
+
+Kireal reads pools, not the token's own rules. A token can still tax, limit or block transfers. New buyers, other exchanges and gas aren't included.
+
+A report is a measurement of one moment. It isn't advice, and Kireal doesn't rate tokens.
+
+## You don't have to believe it
+
+A report never changes. Its address is made from its content, so a different number would mean a different address. You can download everything that went into it, or press **Recompute** and let your own browser do the whole computation again. [Recompute a report yourself](/docs/recompute) shows how.
+
+## Where to go next
+
+- [What exit value means](/docs/exit-value), if the numbers surprise you.
+- [How a sale is computed](/docs/how-a-sale-is-computed), to follow one sale from start to end.
+- [Locks](/docs/locks), if you want to lock tokens on a schedule.
+- [API](/docs/api) and [Command line](/docs/command-line), if you want to build with Kireal.

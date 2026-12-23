@@ -12,8 +12,8 @@ export interface QueryState<T> {
   readonly isFetching: boolean;
   /** Unix milliseconds. 0 before the first answer. */
   readonly dataUpdatedAt: number;
-  /** How many questions failed so far, each after all of its tries. */
-  readonly errorUpdateCount: number;
+  /** The same as `error`, but it also stays while a question runs that starts from nothing. */
+  readonly lastError: Error | null;
 }
 /** `P` is `T` too. With a name of its own, TypeScript can find out what `T` is by looking at what `queryFn` returns. */
 export interface QueryOptions<T, P = T> {
@@ -44,7 +44,7 @@ const UNASKED: QueryState<never> = {
   error: null,
   isFetching: false,
   dataUpdatedAt: 0,
-  errorUpdateCount: 0,
+  lastError: null,
 };
 const STALE_AFTER = 5_000;
 const FORGET_AFTER = 5 * 60_000;
@@ -122,12 +122,11 @@ export class Query<T> {
     let result: Partial<QueryState<T>>;
     try {
       const data = await this.tries(signal);
-      result = { data: isSame(this.state.data, data) ? this.state.data : data, error: null, dataUpdatedAt: Date.now() };
-    } catch (error) {
-      result = {
-        error: error instanceof Error ? error : new Error(String(error)),
-        errorUpdateCount: this.state.errorUpdateCount + 1,
-      };
+      const kept = isSame(this.state.data, data) ? this.state.data : data;
+      result = { data: kept, error: null, lastError: null, dataUpdatedAt: Date.now() };
+    } catch (thrown) {
+      const error = thrown instanceof Error ? thrown : new Error(String(thrown));
+      result = { error, lastError: error };
     }
     // Whoever stopped it has already said what is true now.
     if (signal.aborted) return;
@@ -151,7 +150,8 @@ export class Query<T> {
   /** Changes the answer from outside. A question that is still open doesn't know about that, so it ends. */
   readonly setData = (change: (data: T | undefined) => T): void => {
     this.stop();
-    this.set({ data: change(this.state.data), error: null, isFetching: false, dataUpdatedAt: Date.now() });
+    const data = change(this.state.data);
+    this.set({ data, error: null, lastError: null, isFetching: false, dataUpdatedAt: Date.now() });
   };
 
   /** Something has changed, so the answer is no longer right, and neither is one that is still on its way. */
