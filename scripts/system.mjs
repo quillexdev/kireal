@@ -4,9 +4,11 @@
 // it needs:
 //   node scripts/wb.mjs --dirty "node scripts/system.mjs [options] '<command>' ['<command>' ...]"
 //     ops <command> [arguments]   a command of `ops`, such as: ops acceptance web:W5 reports:R1
-//     anything else               a shell command in the root of the copy that runs. WEB_URL, API_URL, RPC_URL and
-//                                 ANVIL_URL say where everything is. Files for later belong into DATA_DIR
+//     anything else               a shell command in the root of the copy that runs. WEB_URL, API_URL, RPC_URL,
+//                                 ANVIL_URL and DATABASE_URL say where everything is. Files for later belong into
+//                                 DATA_DIR
 //   --no-site      leaves out the website, which takes the longest to build
+//   --set <name>=<value>   changes a variable of the website, such as NEXT_PUBLIC_APP_ENV=production
 //   --out <name>   keeps DATA_DIR and the logs in /work/out/<name>, until the next system with this name. To bring them
 //                  here: node scripts/wb.mjs get out/<name> <folder>
 // The commands run one after another, all of them, and the last lines say which ones failed.
@@ -46,16 +48,23 @@ const MARK = "KIREAL_SYSTEM";
 
 const args = process.argv.slice(2);
 const commands = [];
+const siteChanges = {};
 let hasSite = true;
 let out = "";
 while (args.length > 0) {
   const arg = args.shift();
   if (arg === "--no-site") hasSite = false;
   else if (arg === "--out") out = args.shift() ?? "";
-  else commands.push(arg);
+  else if (arg === "--set") {
+    const [, name, value] = /^(NEXT_PUBLIC_\w+)=(.*)$/.exec(args.shift() ?? "") ?? [];
+    if (!name) throw new Error("--set needs a public variable of the website, as in NEXT_PUBLIC_APP_ENV=production");
+    siteChanges[name] = value;
+  } else commands.push(arg);
 }
 if (commands.length === 0 || commands.some((command) => command.startsWith("--")) || !/^[\w-]*$/.test(out)) {
-  console.error("Usage: node scripts/system.mjs [--no-site] [--out <name>] '<command>' ['<command>' ...]");
+  console.error(
+    "Usage: node scripts/system.mjs [--no-site] [--set <name>=<value>] [--out <name>] '<command>' ['<command>' ...]",
+  );
   process.exit(64);
 }
 if (!existsSync("/opt/run.mjs")) throw new Error("This only runs on the workbench (docs/11 section 3)");
@@ -261,6 +270,8 @@ const MARK_REQUESTS = `data:text/javascript,${encodeURIComponent(
   `const plain=fetch;globalThis.fetch=(url,init)=>plain(url,{...init,headers:{...init?.headers,"${FROM_SITE}":"1"}})`,
 )}`;
 
+const siteVariables = () => ({ ...withOwn(siteVariablesOf("rehearsal")), ...siteChanges });
+
 /** A copy of its own, because building writes into the folder, and other jobs use the same checkout. */
 async function copyCheckout() {
   await must("copy", "cp", ["-al", `${CHECKOUT}/.`, repo], { cwd: folder });
@@ -288,7 +299,7 @@ async function buildContracts() {
 }
 async function buildSite() {
   const env = {
-    ...withOwn(siteVariablesOf("rehearsal")),
+    ...siteVariables(),
     NEXT_TELEMETRY_DISABLED: "1",
     // Next.js starts as many workers as this, less one. The host has many more cores than this container may use.
     CIRCLE_NODE_TOTAL: "5",
@@ -409,7 +420,7 @@ async function startEverything() {
       "site",
       [join(repo, "node_modules/next/dist/bin/next"), "start", "-p", String(portOf.web)],
       {
-        ...withOwn(siteVariablesOf("rehearsal")),
+        ...siteVariables(),
         PREVIEW_SECRET: own.PREVIEW_SECRET,
         NODE_OPTIONS: `--import=${MARK_REQUESTS}`,
       },
@@ -434,6 +445,7 @@ async function runCommand(command) {
     API_URL: urlOf("api"),
     RPC_URL: urlOf("rpc"),
     ANVIL_URL: urlOf("anvil"),
+    DATABASE_URL: own.DATABASE_URL,
     MATH_ADDRESS: math,
     LOCKS_ADDRESS: locks,
     REPORTS_ADDRESS: reports,
