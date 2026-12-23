@@ -341,6 +341,11 @@ contract KirealLocks is ReentrancyGuard {
 }
 ```
 
+**Berubah (D-100):** dua pemeriksaan ditambahkan sebelum kontraknya dipasang, karena sesudahnya tidak bisa lagi. ABI-nya tetap.
+
+- `create` menolak dengan `UnsupportedToken` bila saldo kontrak atas token itu sudah lebih kecil daripada `lockedOf` sebelum kunci baru dibuat. Kalau tidak, token milik orang baru akan membayar kunci yang lebih lama.
+- `_release` membaca saldo kontrak sebelum dan sesudah transfer, dan gagal dengan `SafeERC20FailedOperation` bila saldonya tidak berkurang. Beberapa token menjawab "berhasil" tanpa memindahkan apa pun, dan `released` tidak pernah bisa dikoreksi. Jumlahnya sendiri tidak dibandingkan: token yang menghitung dalam saham bisa memindahkan satu satuan lebih sedikit, dan perbandingan yang ketat akan menahannya selamanya.
+
 ## 6. `KirealReports.sol`
 
 ```solidity
@@ -379,9 +384,13 @@ contract KirealReports {
 
 `token` dan `l2Block` hanya petunjuk dari pemanggil. Indexer memakainya untuk tampilan **setelah** mencocokkan hash dengan laporan yang tersimpan.
 
+**Berubah (D-101):** komentar kontrak ini dan teks situs mengatakan apa yang benar-benar terbukti: siapa yang lebih dulu mengirim hash itu, dan kapan. Itu tidak membuktikan siapa yang membuat laporannya, dan juga tidak membuktikan bahwa laporannya benar. Untuk token yang sepi, hash laporan di blok mendatang bahkan bisa dihitung lebih dulu.
+
 ## 7. `foundry.toml`
 
 **Berubah:** `libs` hanya berisi `lib`, `allow_paths` kosong, dan sumber dari npm dibaca dari `contracts/deps/`, tempat `collect-artifacts.mjs` menyalin berkas yang versinya sudah diperiksa (D-29).
+
+**Berubah (D-101):** `bytecode_hash = "ipfs"`, jadi kode setiap kontrak berakhir dengan hash sumbernya sendiri. `contracts/code.json` menyimpan hash dari kode yang diuji, dan `check-build.mjs` membandingkannya dengan hasil build. `check-compiler.mjs` memastikan bahwa sumber yang diterbitkan memang menghasilkan kode itu, dan bahwa bug compiler yang sudah diketahui tidak mengenainya.
 
 ```toml
 [profile.default]
@@ -430,6 +439,7 @@ Handler melibatkan beberapa token, token ERC-777 yang memanggil balik, token ber
 - Batas tepat: `start`, `cliff`, `start + duration`, masing-masing ±1 detik. `duration` minimum dan maksimum.
 - Batch 1 dan 100 kunci berhasil, 0 dan 101 ditolak. Satu jadwal salah membatalkan seluruh batch dan menyebut indeksnya.
 - Token berbiaya ditolak. Token tanpa nilai kembali (gaya lama) diterima.
+- **Berubah (D-100):** transfer yang tidak memindahkan apa pun tidak dihitung sebagai pencairan, token yang membulatkan saham tetap bisa keluar, dan kunci baru ditolak selama saldo token itu kurang dari yang terutang.
 - Pemindahan beneficiary: dua langkah, ditolak bila tidak `transferable`, pencairan sebelum diterima tetap ke alamat lama.
 - Masuk kembali saat `create` dan `release` tidak menggandakan dana.
 - `KirealReports`: pencatat pertama tidak bisa ditimpa, orang lain tetap bisa mencatat.
@@ -454,7 +464,7 @@ Likuiditas v3 dan swap v3 memakai kontrak bantu kecil buatan sendiri yang memang
 
 ## 9. Verifikasi sumber
 
-Ketiga kontrak diverifikasi autopilot di Blockscout (`11` §8).
+Ketiga kontrak diverifikasi autopilot di Blockscout (`11` §8). **Berubah:** juga di Sourcify, dan hanya kecocokan penuh yang dihitung, yaitu sumber yang hash-nya ada di dalam kodenya (D-101).
 
 ## 10. Daftar periksa peninjau (S11)
 

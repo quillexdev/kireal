@@ -3,7 +3,7 @@
 ## 1. Umum
 
 - Node.js, TypeScript, satu Dockerfile multi-stage per service, pengguna non-root, `NODE_ENV=production`.
-- Setiap service menyajikan `GET /healthz` (proses hidup) dan `GET /readyz` (database, RPC, dan pekerjaan pertama siap). Railway memakai `/readyz` sebagai healthcheck. **Berubah:** setelah pernah siap, `/readyz` tetap 200 (D-54).
+- Setiap service menyajikan `GET /healthz` (proses hidup) dan `GET /readyz` (database, RPC, dan pekerjaan pertama siap). Railway memakai `/readyz` sebagai healthcheck. **Berubah:** setelah pernah siap, `/readyz` tetap 200 (D-54), dan `ops` juga siap selagi semua node mati (D-97).
 - Log JSON lewat `pino` dengan `service`, `env`, `requestId`, `token`, `reportHash`. Header otorisasi dan URL RPC berisi API key disensor.
 - `SIGTERM`: berhenti mengambil pekerjaan, selesaikan yang berjalan (maks 25 detik), tutup koneksi.
 - `indexer` memegang `pg_advisory_lock` di koneksi khusus. Bila dua instance menyala saat deploy, yang kedua menunggu.
@@ -74,7 +74,8 @@ create table lock_events (
 create table anchors (
   tx_hash text not null, log_index integer not null,
   report_hash text not null, token text not null, by_address text not null,
-  l2_block bigint not null, first boolean not null, block_time timestamptz not null,
+  l2_block numeric(20) not null,        -- dari pemanggil, jadi bisa sebesar apa pun dalam 64 bit (D-102)
+  first boolean not null, block_time timestamptz not null,
   primary key (tx_hash, log_index)
 );
 create index on anchors (report_hash);
@@ -100,7 +101,7 @@ create table heartbeats (
 );
 ```
 
-Baris `reports` tidak pernah diubah atau dihapus. Migrasi yang mengubah format memakai versi berkas baru (`kireal-result,2`), dan versi lama tetap bisa dihitung ulang.
+Baris `reports` tidak pernah diubah atau dihapus. **Berubah:** kecuali dua keterangan di luar berkasnya: hasil chain check boleh membaik (D-95), dan `correction` boleh diisi (D-89). Migrasi yang mengubah format memakai versi berkas baru (`kireal-result,2`), dan versi lama tetap bisa dihitung ulang.
 
 **Berubah:** kolom dan tabel tambahan ada di D-32, D-44, D-52, dan D-89. Skema yang berlaku ada di `packages/db/migrations`.
 
@@ -109,7 +110,7 @@ Baris `reports` tidak pernah diubah atau dihapus. Migrasi yang mengubah format m
 1. **Pool v4:** semua event `Initialize` di `PoolManager` sejak blok deploy-nya, disimpan bila salah satu sisinya ETH, WETH, atau USDG.
 2. **Locks dan Reports:** event ketiga kontrak Kireal.
 3. Rentang blok **menyesuaikan diri**: mulai 10.000, kalikan dua bila ringan, bagi dua bila RPC menolak. Batas antar-penyedia berkisar 100 sampai 100.000 blok, sebagian membatasi ukuran jawaban.
-4. Log dan kursor ditulis dalam satu transaksi. Baris di atas blok aman ditandai dan dibaca ulang bila hash blok berubah. **Berubah:** semuanya dibaca ulang di setiap putaran (D-32), bagian demi bagian, dan diganti mulai dari blok pertama yang isinya berubah. Node yang menghilangkan event dari blok yang masih sama tidak dipercaya, kunci yang nomornya terlewat dibaca ulang, dan indexer berhenti sebelum volume database penuh (D-110).
+4. Log dan kursor ditulis dalam satu transaksi. Baris di atas blok aman ditandai dan dibaca ulang bila hash blok berubah. **Berubah:** semuanya dibaca ulang di setiap putaran (D-32), bagian demi bagian, dan diganti mulai dari blok pertama yang isinya berubah. Node yang menghilangkan event dari blok yang masih sama tidak dipercaya, kunci yang nomornya terlewat dibaca ulang, dan indexer berhenti sebelum volume database penuh (D-110). Kursor baru melewati sebuah rentang bila node yang menjawab juga punya blok terakhirnya (D-102).
 5. Sebelum riwayat pool v4 selesai dibaca, laporan tetap berjalan dengan pool v3, dan menyebutkan: `Still indexing Uniswap v4 pools ({percent}%). Some pools may be missing.`
 
 ### 3.4 Curve launchpad
@@ -142,7 +143,7 @@ stateDiagram-v2
 **Langkah**
 
 1. Validasi token: ada kode, `decimals()` ≤ 36, `totalSupply()` > 0. Simbol dan nama dibersihkan dari karakter kontrol dan pengubah arah, dipotong 32 karakter.
-2. Pilih blok `B` = blok terbaru RPC A. Tunggu sampai RPC B melihat blok itu (maks 5 detik), lalu cocokkan **hash blok** dari keduanya. Berbeda berarti salah satu di cabang lain: ulangi dengan blok baru. **Berubah:** RPC A sudah dibaca selama RPC B ditunggu (D-90).
+2. Pilih blok `B` = blok terbaru RPC A. Tunggu sampai RPC B melihat blok itu (maks 5 detik), lalu cocokkan **hash blok** dari keduanya. Berbeda berarti salah satu di cabang lain: ulangi dengan blok baru. **Berubah:** RPC A sudah dibaca selama RPC B ditunggu (D-90). Satu sumber bisa terdiri dari beberapa node, jadi hash blok yang dibaca bersama datanya juga dicocokkan, dan sekali lagi sebelum sebuah laporan ditandai `differs`. Bila node yang menjawab ternyata punya blok lain di ketinggian itu, laporan dimulai lagi sekali, lalu gagal dengan `SOURCES_DISAGREE`.
 3. Baca semua data `04` §2 di blok `B`, digabung lewat Multicall3 (maks 500 panggilan per permintaan).
 4. Untuk pool ber-hook, panggil `V4Quoter.quoteExactInputSingle` di blok `B` untuk delapan ukuran.
    **Berubah:** setiap kuotasi harus terbukti terbayar oleh penjualan percobaan (D-40, D-42).
@@ -155,7 +156,7 @@ stateDiagram-v2
    - Sebagian tidak bisa ditanya, misalnya simulasi melewati ribuan tick dan kehabisan gas `eth_call` → `partial`.
    - State blok `B` sudah hilang → `unavailable`.
    - Semua pool ber-hook → `quoted` (D-44).
-8. Simpan `reports` dalam satu transaksi dengan `on conflict (hash) do nothing`, karena dua permintaan pada blok yang sama menghasilkan hash yang sama.
+8. Simpan `reports` dalam satu transaksi dengan `on conflict (hash) do nothing`, karena dua permintaan pada blok yang sama menghasilkan hash yang sama. **Berubah:** hasil chain check yang lebih lengkap menggantikan yang lama (D-95).
 
 **ENGINES_DISAGREE:** tidak ada laporan yang terbit. Snapshot disimpan di `report_failures`, alarm **kritis**, dan permintaan lain tetap berjalan.
 
@@ -165,14 +166,16 @@ stateDiagram-v2
 
 | Job | Service | Jadwal | Isi |
 |---|---|---|---|
-| `verify-source` | `ops` | Setelah deploy, ulangi 10× | Verifikasi ketiga kontrak di Blockscout |
+| `verify-source` | `ops` | Setelah deploy, ulangi 10× | Verifikasi ketiga kontrak di Blockscout. **Berubah:** langkah T5 dan M3 autopilot yang melakukannya, di explorer dan di Sourcify (D-108). T5 mencoba sepuluh kali dalam 24 jam, lalu sekali sehari. M3 mencoba sepuluh kali, lalu dihitung gagal |
 | `lock-audit` | `ops` | 1 jam | Bandingkan `locks` dengan `getLock`, dan `lockedOf` dengan saldo token |
+| `index-check` | `ops` | Harian | Bandingkan pool v4 di database dengan event dari sumber B, mulai dari akhir run sebelumnya. Satu run paling lama 10 menit dan 1.000 permintaan. Bila belum sampai ujung, dilanjutkan sejam kemudian (D-103). Setiap run juga membandingkan pencatat pertama setiap laporan dengan `KirealReports` (D-111) |
 | `recompute-audit` | `ops` | Harian | 20 laporan lama acak: unduh lewat API publik, hitung ulang, cocokkan hash |
 | `backup` | `ops` | Harian | `pg_dump` terkompresi ke volume, simpan 7. Versi klien sama dengan server |
+| `restore-test` | `ops` | Harian | Pulihkan backup terbaru ke database kosong di server yang sama, bandingkan isinya, lalu hapus (D-104) |
 | `prune` | `indexer` | Harian | Hapus `report_failures` > 30 hari dan `ops_runs` > 90 hari |
 | `fee-tiers` | `indexer` | Harian | Cari tingkat fee Uniswap v3 yang belum dikenal Kireal (D-53) |
 
-**Berubah:** setiap backup juga dicoba dipulihkan setiap hari (`restore-test`), dan arti kegagalan `lock-audit` ada di D-67.
+**Berubah:** job yang gagal diulang 10 menit kemudian, `restore-test` sejam kemudian. Yang tidak lulus terlalu lama menyalakan `JOB_OVERDUE`: `lock-audit` setelah 6 jam, yang lain setelah 2 hari (D-104). Arti kegagalan `lock-audit` ada di D-67.
 
 Tidak ada job yang membuat laporan sendiri. Riwayat hanya berisi laporan yang benar-benar diminta orang. **Berubah:** suite `reports-live` dan canary juga meminta laporan di production, sebelum dan sesudah situs dibuka (D-56). Laporan itu dibuat dengan cara yang sama dan ikut dihitung di statistik.
 

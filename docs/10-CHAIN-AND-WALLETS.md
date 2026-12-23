@@ -93,11 +93,11 @@ Treasury harus **baru dan belum pernah mengirim transaksi**, karena alamat kontr
 
 **Pembuatan.** Skrip `services/ops/scripts/create-wallets.mjs`, dijalankan **di S5 untuk ketiga lingkungan sekaligus** di komputer kerja, supaya semua alamat kontrak sudah diketahui sejak service pertama kali dideploy:
 
-1. Buat kunci dengan `generatePrivateKey()` dari viem, dipasang di folder terpisah: `pnpm --dir .run/wallets add viem@2.58.15`.
+1. Buat kunci dengan `generatePrivateKey()` dari viem, dipasang di folder terpisah: `pnpm --dir .run/wallets add viem@2.58.15`. **Berubah:** 2.58.14 (D-22).
 2. Kirim setiap kunci lewat **stdin** ke `railway variable set <NAME> --stdin --service ops --environment <env> --skip-deploys`.
 3. Tulis cadangan terenkripsi (scrypt + AES-256-GCM) ke `.secrets/<env>.wallets.enc`, dan kata sandi acaknya ke `.secrets/<env>.password.txt`. Folder `.secrets/` diabaikan git.
 4. Cetak **alamat saja**, termasuk alamat ketiga kontrak yang dihitung dari nonce.
-5. Menolak berjalan bila variabelnya sudah ada, kecuali dengan `--rotate`.
+5. Menolak berjalan bila variabelnya sudah ada, kecuali dengan `--rotate`. **Berubah:** variabel yang belum disegel dibandingkan dengan cadangannya, lalu disegel. Sejak dompet baru ada di cadangan sampai semuanya tersimpan di Railway, ada berkas `.secrets/<env>.unfinished`. Bila skrip berhenti selama berkas itu ada, jalankan lagi **tanpa** `--rotate`, dan ia melanjutkan dengan dompet yang sama. Bila berhenti sebelumnya, Railway masih memakai dompet lama, jadi mulai lagi dengan `--rotate`.
 
 ## 7. Pendanaan
 
@@ -110,7 +110,7 @@ testnet = 3 × (deploy 3 kontrak + infrastruktur uji bila perlu + acceptance pen
 mainnet = 3 × (deploy 3 kontrak + canary) + nilai yang dikunci canary
 ```
 
-**Berubah:** biaya data hanya dihitung untuk yang dideploy. Gas untuk suite dan canary adalah angka tetap yang diukur di `rehearsal` dan diukur ulang setiap kali kasusnya bertambah. Faktor 3 menutup selisihnya.
+**Berubah:** biaya data hanya dihitung untuk yang dideploy. Gas untuk suite dan canary adalah angka tetap yang diukur di `rehearsal` dan diukur ulang setiap kali kasusnya bertambah. Faktor 3 menutup selisihnya. `ops estimate-funding` dan halaman `/launch` menghitung dengan kode yang sama, dan yang sudah ada di dompet uji atau di tangan canary ikut dihitung. Autopilot mulai dari dua kali biaya (D-105).
 
 Angkanya diperbarui tiap jam sampai saldo masuk, dibulatkan ke atas, dan ditampilkan di `/launch`. Autopilot memeriksa saldo tiap 60 detik. Agent tidak memakai faucet.
 

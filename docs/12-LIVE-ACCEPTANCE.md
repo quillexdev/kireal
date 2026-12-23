@@ -70,7 +70,7 @@ Bukti terpenting sebelum situs dibuka. Tidak butuh dompet atau saldo.
 
 1. Pilih 60 token dari pool yang terindeks: 20 v3, 20 v4 tanpa hook, 20 ber-hook, tersebar dari yang dalam sampai yang dangkal.
 2. Buat laporan untuk semuanya.
-3. **Lulus bila:** tidak ada satu pun `differs`; tidak ada `ENGINES_DISAGREE`; median waktu ≤ 8 detik; semua laporan `Match` saat dihitung ulang di browser; galat yang muncul punya penjelasan benar.
+3. **Lulus bila:** tidak ada satu pun `differs`; tidak ada `ENGINES_DISAGREE`; median waktu ≤ 8 detik; semua laporan `Match` saat dihitung ulang di browser; galat yang muncul punya penjelasan benar. **Berubah:** quoter juga harus mengonfirmasi sedikitnya 95% bagian penjualan, dan alasan galat dicocokkan dengan chain. Token yang belum pernah punya laporan didahulukan (D-109).
 4. Daftar token tidak ditulis di repo atau laporan publik, cukup jumlah dan jenisnya.
 
 Satu `differs` berarti bug. Cari penyebabnya, tambahkan snapshot-nya ke vektor uji, perbaiki, ulangi dari nol.
@@ -89,9 +89,11 @@ Satu `differs` berarti bug. Cari penyebabnya, tambahkan snapshot-nya ke vektor u
 | F8 | Database dipulihkan dari backup, dan dibangun ulang dari nol | Kunci dan catatan kembali sama. Laporan kembali dari backup |
 | F9 | Autopilot dimatikan di setiap langkah lalu dinyalakan lagi | Lanjut dari langkah itu, tanpa kontrak ganda |
 
+**Berubah:** F3 memutus node setelah 0, 2, 4, 7, dan 10 permintaan lagi, jadi di tahap yang berbeda-beda. F8 butuh sedikitnya satu laporan dan satu kunci di dalam backup, jadi jalankan `reports` dan `locks` lebih dulu. F9 mengosongkan semuanya, jadi ia yang terakhir. Ia mematikan autopilot di T1–T4, T6–T8, dan M1–M5. T5 dilewati, karena `rehearsal` tidak punya explorer.
+
 ## 6. Web (Playwright terhadap URL Vercel)
 
-Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite. **Berubah:** W3, W9, W12, dan W16 terbagi dalam beberapa kasus (D-77). Suite ini memakai Chromium. Firefox dan mesin Safari diperiksa dengan `scripts/browsers.mjs` dari workbench (D-84).
+Dompet uji: skrip awal mendaftarkan penyedia EIP-6963 yang ditandatangani kunci uji di `ops`. Kode ini hanya ada di suite. **Berubah:** W3, W9, W12, dan W16 terbagi dalam beberapa kasus (D-77). Di production, kasus yang butuh dompet uji tidak ada, dan sisanya hanya membaca. Suite ini memakai Chromium. Firefox dan mesin Safari diperiksa dengan `scripts/browsers.mjs` dari workbench (D-84).
 
 | ID | Alur |
 |---|---|

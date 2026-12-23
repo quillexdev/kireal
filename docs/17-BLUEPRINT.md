@@ -5,7 +5,7 @@ Nama berkas, tanda tangan, dan ABI di sini mengikat, kecuali compiler menolaknya
 ## 1. Konvensi
 
 - ESM di semua paket. Nama paket: `@kireal/engine`, `@kireal/chain`, `@kireal/db`, `@kireal/cli`.
-- Paket dikonsumsi sebagai source TypeScript. Service dibundel dengan **esbuild** menjadi satu berkas `dist/main.js`. Pemeriksaan tipe terpisah dengan `tsc --noEmit`.
+- Paket dikonsumsi sebagai source TypeScript. Service dibundel dengan **esbuild** menjadi satu berkas `dist/main.js` (`api` juga `dist/migrate.js`, yang dijalankan sebelum deployment baru, dan `reporter` juga `dist/engine-a.worker.js`, tempat mesin A berjalan). Pemeriksaan tipe terpisah dengan `tsc --noEmit`.
 - Uji unit memakai Vitest di sebelah kodenya (`*.test.ts`), hanya dijalankan di `workbench`.
 - Skrip akar: `typecheck`, `lint`, `test`, `build`, `check`. Tidak dijalankan di lokal.
 - Galat domain memakai kelas `KirealError` dengan `code` dari satu daftar di `@kireal/engine/errors`.
@@ -95,7 +95,7 @@ export function hookChangesSwaps(hook: Address): boolean;               // bit d
 
 ## 4. ABI
 
-Sudah lolos `parseAbi` viem 2.58.15 (**Berubah:** yang dipakai 2.58.14, D-22). Suite `contracts` membandingkannya dengan artefak Foundry, dan selisih apa pun menggagalkan gerbang S3. `KirealLocks` juga bisa mengembalikan galat OpenZeppelin `ReentrancyGuardReentrantCall()` dan `SafeERC20FailedOperation(address token)`.
+Sudah lolos `parseAbi` viem 2.58.15 (**Berubah:** yang dipakai 2.58.14, D-22). Suite `contracts` membandingkannya dengan artefak Foundry, dan selisih apa pun menggagalkan gerbang S3. `KirealLocks` juga bisa mengembalikan galat OpenZeppelin `ReentrancyGuardReentrantCall()` dan `SafeERC20FailedOperation(address token)`. **Berubah:** yang kedua ikut di `locksAbi`, karena situs menjelaskannya dengan kata-kata (D-100).
 
 ```ts
 export const mathAbi = parseAbi([
@@ -147,6 +147,7 @@ export const locksAbi = parseAbi([
   "error NothingToRelease()",
   "error NotTransferable()",
   "error NotBeneficiary()",
+  "error SafeERC20FailedOperation(address token)",
 ]);
 ```
 
@@ -208,7 +209,7 @@ export const reportsAbi = parseAbi([
 - Pasang versi Foundry yang dikunci, dan cocokkan SHA-256-nya.
 
 **anvil (`rehearsal`)**
-- Jangan fork RPC publik, karena state lama ditolak. Mulai dari chain kosong dengan `--host :: --port $PORT --chain-id 46630 --block-time 1 --state /data/state.json --allow-origin "*"`. Pastikan state 300 blok terakhir bisa dibaca, karena laporan dan quoter membaca blok yang sudah lewat. **Berubah:** `$PORT` milik pintu publik yang membatasi metode, dan `anvil` sendiri hanya mendengarkan di port privat (D-33).
+- Jangan fork RPC publik, karena state lama ditolak. Mulai dari chain kosong dengan `--host :: --port $PORT --chain-id 46630 --block-time 1 --state /data/state.json --allow-origin "*"`. Pastikan state 300 blok terakhir bisa dibaca, karena laporan dan quoter membaca blok yang sudah lewat. **Berubah:** `$PORT` milik pintu publik yang membatasi metode, dan `anvil` sendiri hanya mendengarkan di port privat (D-33). Akun berisi ETH di chain itu juga bukan milik `anvil` yang kata-katanya diketahui semua orang (D-106). Kata-katanya sendiri ada di argumen `anvil`, jadi hanya proses di container yang sama yang bisa melihatnya.
 - Multicall3: baca kode dari testnet dengan `eth_getCode`, pasang dengan `anvil_setCode` di alamat yang sama.
 - WETH: pakai kontrak uji sendiri, karena WETH asli berada di belakang proxy.
 

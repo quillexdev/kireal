@@ -5,26 +5,21 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 ## Now
 
 - **Step:** S8, the website
-- **Written:** every page, the jobs, the autopilot and all suites of `ops`. A first pass of S11 compared every statement
-  of the docs with the code (`reports/run-1/trace/`) and found about 200 differences. The documents are corrected
-  (D-82 to D-93), and the code is being repaired
-- **At work in the background (2026-12-23, since 05:30 UTC):** two workflows change this working tree without committing.
-  `backend-findings`: services, jobs, autopilot, commands, contracts. `website-findings`: frame and texts, tools, report
-  pages, and the browser suite with the missing flows (W7, W8, W10, L6). Each group has an author and a fresh reviewer.
-  Their lists are in `.run/fix/`, only on this computer. If they were interrupted, read `git status` and `git diff`:
-  whatever is there was made by them, and has to be reviewed before it's committed. `services` and `commands` are written
-- **Review of the contracts (S11, point 1):** a third workflow, `attack-the-contracts`, only reads and runs scratch tests.
-  Two of its three reviewers were stopped by Anthropic's safeguards for cyber security, before they could report. They
-  aren't started again in other words. `reports/run-1/S11.md` has to say which part nobody has tried. The questions of
-  docs/03 section 10 are answered from the code and its tests
-- **Proved so far, all at `c79acc2` on temporary systems:** `reports`, `locks`, `api`, `content`, `lock-audit`,
-  `recompute-audit`, `backup`, `restore-test`, and `web` except W9, W9-token and W12-motion, whose repairs are being made
-- **Proved at `daee6fc`:** the runbook for a lost database (`scripts/try-restore.mjs`). **At `805dab2`:** the heaviest
-  snapshot takes 1.8 s alone and at most 10 s if four are made at once, in the reporter's own container (D-94)
-- **Next action:** integrate both workflows in small commits, write their facts into the documents (from D-95 on), run
-  every suite on a temporary system, look at every picture, write `reports/run-1/S8.md`
-- **After the group `contracts` is done:** two more checks in `KirealLocks`. A release has to take tokens out of the
-  contract, and a token that the contract already has too little of can't be locked. Then all tests of S3 again
+- **Done in this session, all pushed:** the repairs that came out of a first pass of S11 over all documents
+  (`reports/run-1/trace/`) in the services, the jobs, the autopilot, the commands and the contracts. Each group had an
+  author and a fresh reviewer, and was checked alone on the pushed version (D-95 to D-111)
+- **Contracts:** `create` refuses a token that the contract already has too little of, and a release has to take tokens
+  out of it (D-100). Before that, somebody could record locks that nobody had paid for, and other people's tokens would
+  have paid them. The code ends with a hash of its source (D-101), and `contracts/code.json` has the hashes of the code
+  that was tested. After the deployment nothing in `contracts/src` may change, not even a comment
+- **At work in the background:** the workflow `website-findings` changes `apps/web` and
+  `services/ops/src/acceptance/{web,content}` without committing. Each of its groups has an author and a fresh reviewer.
+  If it was interrupted, `git status` shows what is there, and it has to be reviewed before it's committed
+- **Next action:** integrate the website in small commits, add `covered` (does the lock contract have what its locks are
+  owed?), run every suite on a temporary system, look at every picture, write `reports/run-1/S8.md`
+- **Before S11 can pass:** `reports/run-1/S11.md` has to name what nobody independent has tried. Two of the three
+  reviewers of the contracts (theft, and tokens that get trapped) were stopped by Anthropic's safeguards for cyber
+  security before they could report, and they aren't started again in other words. The auditor and the judge finished
 - **Held back:** deployments. In this session `railway up` and production deployments on Vercel need the owner's own word,
   so the deployed rehearsal is older than `main`, and the suites of `main` can't pass against it. Everything is checked on
   temporary systems instead (D-85). S9 to S12 need the deployments
@@ -65,12 +60,13 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 - Checks on the workbench, on the pushed commit: `node scripts/wb.mjs "<command>" "<command>"`. All commands run at the
   same time. `node scripts/wb.mjs fix` formats the pushed commit there and applies the difference here.
 - S2: `pnpm exec vitest run packages/engine packages/cli`
-- S3, first: `cd contracts && node script/collect-artifacts.mjs && forge build && node script/check-build.mjs && node script/parity-cases.mjs >/dev/null && forge fmt --check src test script`
+- S3, first: `cd contracts && node script/collect-artifacts.mjs && forge build && node script/check-build.mjs && node script/parity-cases.mjs >/dev/null && forge fmt --check src test script && node script/check-coverage.mjs`
 - S3, then at the same time: `forge test --threads 4 --match-contract "LocksInvariant"`, `forge test --no-match-contract "V[34]Parity|Invariant"`, `forge test --match-contract "V[34]Parity"`, `node contracts/script/mutate.mjs 3 1/3` (and 2/3, 3/3). Slither and coverage run in a copy of the folder, because they write to `out/`: `slither . --config-file slither.config.json` and `forge coverage`
 - S4: `node scripts/engine-release.mjs` builds, checks and publishes. It needs a new version in `engine/rust/Cargo.toml`
 
-- Deploying a service: commit and push, `node scripts/railway.mjs variables <env> <service...>`, then in a clean copy of
-  that commit (`git worktree add --detach <folder> <commit>`, because the upload takes the whole folder, D-59)
+- Deploying a service: commit and push, make a clean copy of that commit (`git worktree add --detach <folder> <commit>`,
+  because the upload takes the whole folder, D-59), `node scripts/railway.mjs variables <env> <service...> --from <folder>`,
+  then in that copy
   `railway up --project 46142c2d-4c88-4e1d-ad3e-34aa581cfbe8 --service <service> --environment <env> --detach`, then
   `node scripts/railway.mjs wait <env> <service...>`. The API goes first, because only it migrates the database
 - Checks with changes that aren't committed: `node scripts/wb.mjs --dirty=<path,path> "<command>"`

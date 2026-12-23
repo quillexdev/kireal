@@ -146,22 +146,22 @@ Mesin keadaan di `ops`. Setiap langkah idempoten, disimpan di tabel `launch_step
 
 | ID | Langkah | Gagal |
 |---|---|---|
-| T1 | Tunggu saldo Treasury ≥ kebutuhan. Cek tiap 60 detik | Terus menunggu |
+| T1 | Tunggu saldo Treasury ≥ kebutuhan. Cek tiap 60 detik. **Berubah:** halaman meminta tiga kali biayanya, dan autopilot mulai dari dua kali (D-105) | Terus menunggu |
 | T2 | Simulasikan, lalu deploy tiga kontrak di nonce 0, 1, 2 | `needs_agent` |
 | T3 | Cek pasca-deploy (`11` §8) | `needs_agent` |
 | T4 | Bila Uniswap resmi tidak ada: danai TestInfra, pasang infrastruktur dan pool uji | Ulangi 5× |
-| T5 | Verifikasi sumber di explorer | Ulangi 10× dalam 24 jam, tidak menahan T6 |
-| T6 | Suite `reports`, `locks`, `api`, `web`, `content` | Ulangi 2×, lalu `needs_agent` |
-| T7 | Pengamatan 24 jam: `lock-audit` tiap jam, kunci uji dicairkan sampai selesai | `needs_agent` |
+| T5 | Verifikasi sumber di explorer | Ulangi 10× dalam 24 jam, tidak menahan T6. **Berubah:** sesudahnya diulang sekali sehari sampai berhasil, dan tidak menahan gerbang |
+| T6 | Suite `reports`, `locks`, `api`, `web`, `content`. **Berubah:** sebelum setiap suite, sisa di dompet uji dikumpulkan ke Treasury | Ulangi 2×, lalu `needs_agent` |
+| T7 | Pengamatan 24 jam: `lock-audit` tiap jam, kunci uji dicairkan sampai selesai. **Berubah:** gagal juga bila kontrak memegang kurang dari utangnya untuk token kunci uji itu | `needs_agent` |
 | T8 | Gerbang mainnet (`12` §7) | Tampilkan butir yang gagal |
 
 **Mainnet**
 
 | ID | Langkah | Gagal |
 |---|---|---|
-| M1 | Tunggu gerbang T8 lulus untuk commit yang sama. Baru setelah itu `/launch` menampilkan alamat mainnet | Terus menunggu |
+| M1 | Tunggu gerbang T8 lulus untuk commit yang sama. Baru setelah itu `/launch` menampilkan alamat mainnet. **Berubah:** langkah ini juga mengulang `reports-live`, dan menyebut alasannya selama menunggu | Terus menunggu. Hanya laporan yang salah, saat kedua node sepakat, yang dihitung gagal |
 | M2 | Tunggu saldo. Saldo dari pemilik adalah persetujuan deploy | Terus menunggu |
-| M3 | Deploy tiga kontrak, cek, verifikasi | `needs_agent` |
+| M3 | Deploy tiga kontrak, cek, verifikasi. **Berubah:** Locks tidak terbuka sebelum sumbernya terbit, jadi di sini verifikasi yang gagal 10× adalah kegagalan | `needs_agent` |
 | M4 | Canary (`12` §7) | `needs_agent`, Locks tetap tertutup |
 | M5 | Buka Locks dan Anchor di production, jalankan suite production | |
 
@@ -173,7 +173,7 @@ Pada M3, kontrak sudah ada tetapi UI Locks dan Anchor baru terbuka setelah M4 lu
 
 | Hambatan | Lakukan |
 |---|---|
-| `railway ssh` tidak bisa dipakai | Jalankan pemeriksaan lewat `ops` dengan `OPS_COMMAND`, baca hasil dari log |
+| `railway ssh` tidak bisa dipakai | Jalankan pemeriksaan lewat `ops` dengan `OPS_COMMAND`, baca hasil dari log. Setiap deployment menjalankannya tepat sekali, juga bila container-nya dimulai ulang (D-97). Setelah itu kembalikan ke `autopilot`, atau `idle` di `rehearsal` |
 | Nama repo atau project terpakai | Tambahkan `-app`, lalu `-hq` |
 | Environment tidak bisa dibuat lewat CLI | Railway GraphQL API dengan token login. Bila tetap gagal, buat tiga project terpisah |
 | *Root directory* Vercel tidak bisa disetel lewat CLI | Vercel REST API `PATCH /v9/projects/{id}` dengan `rootDirectory` |

@@ -21,7 +21,7 @@ Semua pembacaan dilakukan pada **satu blok L2 yang sama**, yaitu blok terbaru sa
 | Data | Sumber |
 |---|---|
 | `totalSupply`, `decimals` | Token |
-| Baris `x` | Saldo token di: alamat burn umum (`0x0`, `0x…dead`), setiap pool v3 token itu yang ditemukan, dan `PoolManager` v4. Untuk `KirealLocks`: Σ (`total` − `vestedAt(timestamp blok)`) dari semua kunci token itu, jadi bagian yang sudah cair tetap dihitung bisa dijual |
+| Baris `x` | Saldo token di: alamat burn umum (`0x0`, `0x…dead`), setiap pool v3 token itu yang ditemukan, dan `PoolManager` v4. Untuk `KirealLocks`: Σ (`total` − `vestedAt(timestamp blok)`) dari semua kunci token itu, jadi bagian yang sudah cair tetap dihitung bisa dijual. **Berubah:** paling banyak sebesar yang benar-benar ada di sana (D-96) |
 | Pool v3 | `UniswapV3Factory.getPool(token, WETH atau USDG, fee)` untuk setiap tingkat fee yang aktif |
 | Pool v4 | Event `Initialize` di `PoolManager` yang sudah diindeks, dengan lawan ETH, WETH, atau USDG |
 | Harga, tick, likuiditas | `slot0` dan `liquidity` (v3), `StateView.getSlot0` dan `getLiquidity` (v4) |

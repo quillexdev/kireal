@@ -100,14 +100,18 @@ Gambar OG: kalimat jawaban, gambar Face and Content, token, blok. Dibuat dari da
 **`/locks`:** kolom cari token atau alamat, tabel kunci terbaru. `Your locks` bila dompet terhubung, dibagi `You receive` dan `You created`. Kosong: `No locks yet.` / `Lock tokens on a schedule that nobody can change, including you.` / `Create a lock`.
 
 **`/locks/new`:**
-1. **Token** — alamat, saldo dompet, peringatan: `Rebasing tokens aren't supported. If the issuer can freeze addresses, it can also stop releases.`
+1. **Token** — alamat, saldo dompet, peringatan: `Rebasing tokens aren't supported. If the issuer can freeze addresses, take tokens back or limit how much may move at once, it can do that to locked tokens too. Then releases can fail.`
 2. **Schedules** — tabel yang bisa diketik, ditempel, atau diunggah sebagai CSV: `beneficiary, amount, start, cliff, end, transferable`. Bisa diisi dari Vesting lab. Galat per baris: `Line {n}: {reason}`. Lebih dari 100 baris: `This takes {n} transactions.`
 3. **Review** — grafik pencairan, jumlah total, dan kotak centang wajib: `I understand that nobody can cancel, change or speed up these locks.`
 4. `Approve {amount} {SYMBOL}` lalu `Create {n} locks`. Persetujuan hanya sebesar yang dibutuhkan, tidak pernah tanpa batas.
 
 Setelah selesai: daftar tautan kunci dan `Copy all links`.
 
+**Ditambah: kunci baru dijeda** (`ops locks-pause`, `14` §4). Pengunjung yang belum mengisi apa pun hanya melihat `New locks are paused on this site.` / `We're looking into a problem. Existing locks work as before, and whatever has vested can be released.` / `See existing locks`. Yang sudah mengisi sesuatu melihat kalimat yang sama sebagai pemberitahuan di atas formulir, ditambah `What you've filled in stays here.`; tombolnya mati dengan alasannya, dan formulir hidup lagi sendiri setelah jeda selesai. Pengaturan ditanyakan lagi sebelum setiap persetujuan, selama menunggu persetujuan, dan sebelum setiap transaksi. Tanpa jawaban dalam 8 detik tidak ada yang dikirim. API menyimpan pengaturan selama 5 detik, jadi jeda berlaku untuk permintaan baru ke dompet setelah sekitar 5 detik. Halaman kunci yang ada, daftar kunci, dan pencairan tidak melihat pengaturan ini.
+
 **`/locks/[id]`:** token, penerima, pembuat, grafik jadwal dengan titik "now", `Vested`, `Released`, `Still locked`, tanggal cliff dan akhir. Tombol `Release {amount}` untuk siapa saja: `Anyone can send this. The tokens go to {beneficiary}.` Beneficiary melihat `Transfer to another address` bila diizinkan. Riwayat dengan tautan transaksi.
+
+**Ditambah: token yang hilang.** Saat dibuka dan setelah setiap transaksi sendiri, halaman menanyakan `lockedOf(token)` dan `balanceOf(KirealLocks)` di blok yang sama. Bila saldo lebih kecil, muncul `Some locked tokens are gone.` atau `The locked tokens are gone.` dengan kedua jumlahnya. Itu berlaku untuk semua kunci token itu bersama-sama, jadi bisa muncul juga di halaman kunci yang sudah cair seluruhnya. Bila isinya kurang dari yang bisa dicairkan kunci ini, halaman tidak lagi bilang bahwa itu bisa dicairkan. Tanpa jawaban dari jaringan tidak ada pemberitahuan dan tidak ada galat.
 
 ## 7. Labs
 
@@ -117,7 +121,7 @@ Semua kolom **kosong** saat dibuka, dengan contoh format sebagai *placeholder*. 
 
 **Vesting lab** — baris jadwal per penerima atau kelompok. Keluaran: grafik pasokan cair bertumpuk, tabel per bulan, ekspor CSV, `Turn this into locks`. Kosong: `Add a schedule to see when tokens unlock.`
 
-**Math explorer** — satu bagian per fungsi `KirealMath`: rumus dalam kalimat, masukan, hasil browser, hasil kontrak, dan `Same` atau `Different`. Status bukti dari `verdict.json`: `Proved` atau `Tested`.
+**Math explorer** — satu bagian per fungsi `KirealMath`: rumus dalam kalimat, masukan, hasil browser, hasil kontrak, dan `Same` atau `Different`. Status bukti dari `verdict.json`: `Proved` atau `Tested`. **Ditambah:** setiap fungsi menyebut setidaknya satu sifat dari `verdict.json`, dan sebuah uji memintanya. Selama kontrak atau kunci belum dibuka, halaman hanya menampilkan hasil browser, tanpa kolom kontrak.
 
 ## 8. Verify
 
@@ -163,7 +167,8 @@ Jangan menulis kata audit di halaman ini, baik mengklaim maupun menyangkal.
 | Dompet: jaringan salah | `Switch to Robinhood Chain to continue.` + `Switch network` |
 | Saldo gas kurang | `You need about {amount} ETH for gas.` |
 | `InvalidSchedule` | `Line {n}: check the amount and dates.` |
-| `UnsupportedToken` | `This token doesn't arrive in full, so it can't be locked. It may take a fee on transfers.` Kontrak hanya tahu bahwa yang tiba kurang |
+| `UnsupportedToken` | `This token can't be locked safely. It may take a fee on transfers, or its locked balance has shrunk.` Kontrak memakai satu galat untuk keduanya (D-100) |
+| `SafeERC20FailedOperation` (ditambah, D-100) | `The token's own contract didn't move the tokens. Nothing was sent.` |
 | `NothingToRelease` | `Nothing has vested since the last release.` |
 | `NotTransferable` | `This lock can't be moved to another address.` |
 | `AlreadyAnchored` | `You've already anchored this report.` |
@@ -199,6 +204,7 @@ Halaman untuk pemilik. Tidak ada di navigasi. Isinya dari `GET /v1/launch`.
 
 1. **Langkah berikutnya**, satu kalimat besar:
    - Menunggu saldo testnet: `Send {amount} testnet ETH to deploy the contracts.` Alamat, salin, QR, saldo, tautan faucet.
+   - **Ditambah:** selama biayanya belum diketahui (`requiredWei: null`), di kedua jaringan: `Asking the network what the deployment costs.` Halaman tidak pernah meminta 0 ETH.
    - Berjalan: `Deploying and testing. Nothing to do.`
    - Pengamatan: `Watching the test network. {hours} hours left.`
    - Gerbang gagal: `{n} checks didn't pass.` dengan daftarnya.

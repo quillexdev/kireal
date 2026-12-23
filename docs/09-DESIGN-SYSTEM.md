@@ -98,4 +98,4 @@ Huruf K dari satu garis tegak (muka koin) dan satu goresan miring yang pecah di 
 
 ## 11. Aksesibilitas (WCAG 2.2 AA)
 
-Semua bisa dioperasikan dengan papan tik, termasuk penggeser ukuran (panah, Home, End). Fokus terlihat 2 px `streak` dengan jarak 2 px. Sasaran sentuh ≥ 44 px. Galat formulir terhubung lewat `aria-describedby`. Progres laporan dan transaksi diumumkan lewat `aria-live="polite"`. Zoom 200% tanpa kehilangan fungsi. `lang="en"`.
+Semua bisa dioperasikan dengan papan tik, termasuk penggeser ukuran (panah, Home, End). Fokus terlihat 2 px `streak` dengan jarak 2 px. Sasaran sentuh ≥ 44 px, di setiap lebar layar, juga untuk tautan yang berdiri sendiri. Tautan di tengah kalimat mengikuti tinggi barisnya. Galat formulir terhubung lewat `aria-describedby`. Progres laporan dan transaksi diumumkan lewat `aria-live="polite"`. Zoom 200% tanpa kehilangan fungsi. `lang="en"`.

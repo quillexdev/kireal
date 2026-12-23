@@ -80,7 +80,7 @@ type Status = {
 };
 ```
 
-`delayed`: detak > 3 menit atau indexer tertinggal > 120 detik. `down`: > 15 menit.
+`delayed`: detak > 3 menit atau indexer tertinggal > 120 detik. `down`: > 15 menit. **Berubah:** indexer juga tertinggal bila salah satu bagian indeksnya (`v4-pools`, dan setelah kontrak Kireal ada juga `locks` dan `reports`) berhenti maju atau belum pernah dibaca. Umur blok terakhirnya dihitung dari jam, jadi node yang tertinggal dari chain juga terlihat.
 
 `Launch` memakai bentuk yang dijelaskan di `11` §9.
 

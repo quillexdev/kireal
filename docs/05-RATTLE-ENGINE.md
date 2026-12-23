@@ -56,9 +56,9 @@ Tujuan: menghasilkan toolchain, lalu biner mesin beserta verdict-nya. Satu volum
 **Langkah**
 
 1. Catat kemampuan mesin: `nproc`, batas memori cgroup, `/proc/cpuinfo` (wajib `avx2`, `bmi2`, `fma`), ruang disk.
-2. Pasang rustup, Bazelisk sebagai `bazel`, gcc, git, Bash ≥ 4.4, coreutils ≥ 8.31.
+2. Pasang rustup, Bazelisk sebagai `bazel`, gcc, git, Bash ≥ 4.4, coreutils ≥ 8.31. **Berubah:** Bazelisk v1.27.0, dan `forge.sh` memeriksa SHA-256-nya (`e1508323f347ad1465a887bc5d2bfb91cffc232d11e8e997b623227c6b32fb76`) sebelum menjalankannya.
 3. Clone `anthropics/rattle` dan checkout commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Cocokkan hash penuh.
-4. `(cd antt && rustup target add x86_64-unknown-linux-musl)` lalu `cd rattle && ./bootstrap.sh`, di latar belakang dengan log ke `/forge/logs`. Build yang sehat bisa diam selama satu jam.
+4. `(cd antt && rustup target add x86_64-unknown-linux-musl)` lalu `cd rattle && ./bootstrap.sh`, di latar belakang dengan log ke `/forge/logs`. Build yang sehat bisa diam selama satu jam. **Berubah:** setelah 12 jam prosesnya dihentikan.
 5. Cek instalasi: `echo hello | bazel run //tests/programs/cat` mencetak `hello`.
 6. Simpan `build/rattle` dan SHA-256-nya di `/forge/toolchain/`.
 7. Build `engine/rattle`, salin hasil ke `/forge/artifacts/<git-sha>/`.
@@ -69,7 +69,7 @@ Bila `RATTLE_SSH_TARGET` diisi (Linux x86-64, ≥ 12 core, ≥ 32 GiB), jalankan
 
 | Kondisi | Tindakan |
 |---|---|
-| RAM ≥ 32 GiB dan ≥ 12 core | Jalankan bootstrap |
+| RAM ≥ 32 GiB dan ≥ 12 core | Jalankan bootstrap. **Berubah:** `forge.sh` juga menolak mesin dengan kurang dari 12 core, berapa pun memorinya |
 | RAM 20–31 GiB | Coba **satu kali**. Bila proses dimatikan karena memori, ke baris berikutnya |
 | Tidak cukup, dan `RATTLE_SSH_TARGET` ada di `owner.env` | Jalankan bootstrap di sana |
 | Tidak cukup, tanpa mesin lain | Pakai L0. Tulis di laporan bahwa L1/L2 butuh mesin 32 GiB, dan lanjut |
@@ -152,6 +152,8 @@ pub fn mul_div_up(a: U256, b: U256, d: U256) -> Option<U256>
 | E5 | `ticks` | `sqrt_price_at_tick` di dalam batas untuk semua tick sah | 2 |
 | E6 | `ticks` | Naik tegas, dan `tick_at_sqrt_price` adalah kebalikannya | 3, sulit |
 | E4 | `swap` | Langkah demi langkah sama dengan Uniswap | Diuji, bukan dibuktikan |
+
+**Berubah:** bukti yang tertulis di `verdict.json` untuk E4 dihitung dari perbandingan yang baru saja berjalan: berapa snapshot acak, berapa yang menghasilkan laporan yang sama, dan sisanya ditolak kedua mesin dengan alasan yang sama. E6 berlaku untuk ke-1.774.545 tick, dan jalan baliknya untuk 1.774.544 tick di bawah yang terakhir. Harga tick terakhir ditolak, sama seperti di Uniswap, karena tidak ada pool yang bisa mencapainya.
 
 ```rattle
 /// The curve after a sale. `x0 * y0 = k` never changes.

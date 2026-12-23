@@ -2,36 +2,49 @@
 
 ## 1. Alarm
 
-Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta tabel `alarms` (D-52). Alarm yang menghitung persentase baru menyala dari 3 kegagalan (D-53).
+Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta tabel `alarms` (D-52). Alarm yang menghitung persentase baru menyala dari 3 kegagalan (D-53). Alarm yang sama tentang hal yang sama dikirim lagi paling cepat 15 menit kemudian (D-89). `AUTOPILOT_STOPPED`, `INDEX_GAP`, `JOB_OVERDUE`, dan `SERVICE_DOWN` diulang sekali sehari selama masalahnya masih ada. Pesan yang tidak diterima webhook tidak dihitung, jadi dikirim lagi saat masalahnya diperiksa berikutnya (D-111).
 
 | Alarm | Tingkat | Pemicu |
 |---|---|---|
 | `ENGINES_DISAGREE` | Kritis | Dua mesin berbeda hasil |
 | `CHECK_DIFFERS` | Kritis | Hasil berbeda dari quoter Uniswap |
 | `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal |
-| `LOCK_DRIFT` | Kritis | Saldo token < `lockedOf`, atau database berbeda dari kontrak. Sekali per token (D-67) |
+| `LOCK_DRIFT` | Kritis | Saldo token < `lockedOf`, atau database berbeda dari kontrak. Token yang bermasalah hanya disebut sekali, dan baru lagi setelah 24 audit tanpa masalah (D-67, D-111). Juga, paling sering sekali sehari, bila 1.500 permintaan tidak cukup untuk menanyakan semua token |
 | `ENGINE_HASH` | Kritis | SHA-256 biner tidak cocok saat mulai |
+| `INDEX_GAP` | Kritis | `index-check` menemukan pool v4 yang hilang, berlebih, atau berbeda dari sumber B (D-103), atau laporan yang pencatat pertamanya di database berbeda dari `KirealReports` (D-111) |
 | `SOURCES_DISAGREE` | Tinggi | > 5% laporan dalam 1 jam |
 | `REPORT_FAILURES` | Tinggi | > 20% laporan gagal dalam 1 jam |
-| `INDEXER_LAG` | Tinggi | > 5 menit |
+| `INDEXER_LAG` | Tinggi | Sebagian indeks berhenti maju atau tertinggal > 5 menit, atau belum pernah dibaca. Umur bloknya dihitung dari jam. Juga bila sumber A tertinggal > 2 menit dari sumber B, karena itu lebih cepat terlihat dan bukan salah indexer. Sendiri-sendiri untuk setiap bagian |
 | `DATABASE_FULL` | Tinggi | Database memakai > 70% volume (D-53) |
 | `NEW_FEE_TIER` | Tinggi | Uniswap v3 mengaktifkan tingkat fee yang belum dikenal (D-53) |
 | `AUTOPILOT_STOPPED` | Tinggi | Autopilot berhenti dengan `needs_agent` (§5) |
-| `BACKUP_FAILED` | Sedang | Backup harian gagal |
+| `SERVICE_DOWN` | Tinggi | `api`, `indexer`, `reporter`, atau database tidak ada dalam tiga kali periksa berturut-turut, sekali tiap 5 menit, jadi 10–15 menit setelah hilang (D-104). `ops` mengingatnya di `/data/watch.json`, juga selagi database tidak menjawab dan `ops` terus dimulai ulang |
+| `JOB_OVERDUE` | Tinggi | Job rutin di `ops` tidak lulus terlalu lama (`06` §5) |
+| `BACKUP_FAILED` | Sedang | `backup` atau `restore-test` gagal. Selama volume tidak punya ruang untuk salinan kedua, alarm ini datang setiap jam |
 
 ## 2. Penanganan insiden
 
 **`ENGINES_DISAGREE` atau `CHECK_DIFFERS`**
-1. Ambil snapshot dari `report_failures` atau `reports`.
-2. Jalankan kedua mesin, `@uniswap/v3-sdk`, dan `KirealMath` di `workbench` atas snapshot itu.
+1. Ambil snapshotnya. Untuk laporan yang gagal: `ops failure-snapshot latest`, atau dengan nomor dari log, lalu `node scripts/ops.mjs <environment> --get snapshots <folder>`. Kegagalan disimpan 30 hari. Untuk laporan yang terbit: `/v1/reports/<hash>/snapshot`.
+2. Bandingkan kedua mesin, `@uniswap/v3-sdk`, dan `KirealMath` atas snapshot itu: `node scripts/wb.mjs --dirty=<folder>/<nomor>.snapshot "node packages/engine/parity/snapshot.ts <folder>/<nomor>.snapshot"`. Perintah itu menjual ke setiap pool satu per satu, untuk setiap ukuran, dan menyebut selisih yang pertama. Kode akhirnya 0 bila tidak ada selisih, 1 bila ada, dan 70 bila perbandingannya sendiri gagal, yang tidak mengatakan apa pun tentang kedua mesin. Pool dengan hook yang ikut menentukan harga dilewati, karena hanya quoter Uniswap yang bisa menghitungnya.
 3. Perkecil sampai pool dan jumlah terkecil yang masih berbeda. Tambahkan ke vektor uji.
 4. Perbaiki, jalankan semua uji kesamaan dan `reports-live`, lalu rilis.
 5. Bila laporan yang sudah terbit terpengaruh, ikuti `13` §6.
 
 **`LOCK_DRIFT`**
 1. Pastikan bukan token rebasing atau pembekuan.
-2. Bila benar bug kontrak: pasang pemberitahuan di web, matikan pembuatan kunci di UI, jelaskan token mana yang terpengaruh. Kontrak tidak bisa dijeda.
+2. Bila benar bug kontrak: pasang pemberitahuan di web (`ops notice "<teks>"`), matikan pembuatan kunci di UI (`ops locks-pause`), jelaskan token mana yang terpengaruh. Kontrak tidak bisa dijeda. Situs menampilkan keduanya dalam semenit. Kembali seperti semula dengan `ops notice --clear` dan `ops locks-resume`.
 3. Pemegang kunci yang sudah matang sebagian disarankan mencairkan. Sediakan tautan langsung.
+
+**`INDEX_GAP`**
+1. Alarm menyebut berapa pool yang hilang, berlebih, atau berbeda, di blok mana, dan tiga contohnya. Laporan token yang pool-nya hilang tidak lengkap, dan halamannya tidak tahu itu. Bila alarmnya menyebut `anchors`, contohnya adalah hash laporan yang pencatat pertamanya salah atau hilang.
+2. Baca ulang alirannya dari awal, seperti di bagian "Database rusak atau hilang" langkah 4, dengan `stream = 'v4-pools'`, atau `stream = 'reports'` untuk `anchors`.
+3. Jalankan `ops index-check` lagi. Yang sudah benar hilang dari hitungannya. Bila isi alirannya berubah, pemeriksaan pool juga mulai lagi dari blok pertama dengan sendirinya. Di mainnet itu butuh sekitar 3 hari, dan `percent` di ringkasannya menyebut sampai di mana.
+4. Bila yang sama hilang lagi, node pertama di `RPC_URLS_A` menyembunyikan event. Tukar urutannya, lalu ulangi langkah 2.
+
+**`SERVICE_DOWN`:** lihat status dan log service itu (`node scripts/railway.mjs status`, `railway logs --service <nama> --environment <env>`), lalu mulai ulang. Bila databasenya yang tidak menjawab, alarm ini hanya sampai ke log dan webhook.
+
+**`JOB_OVERDUE`:** cari galat job itu di log `ops`, lalu jalankan sendiri dengan `node scripts/ops.mjs <environment> <nama job>`. Bila log-nya tidak menyebut apa pun, job sebelumnya mungkin macet. Mulai ulang `ops`.
 
 **RPC bermasalah:** pindah ke cadangan, turunkan jumlah pekerjaan bersamaan (`REPORT_CONCURRENCY` di `reporter`, bawaan 4), tampilkan keadaan di `/status`.
 
@@ -68,7 +81,7 @@ Sesudahnya `ops index-rebuild` menyebut aliran `locks` berbeda. Itu benar, karen
 2. Setel `OPS_COMMAND=idle` di `ops` dan deploy ulang, lalu hentikan `api`, `indexer`, dan `reporter`. Dengan `idle`, container tetap hidup tanpa database. Autopilot akan berhenti sendiri tanpa skema dan memutus sesi SSH bersama pemulihannya, atau mulai menulis ke tabel yang belum lengkap. `api` akan membuat tabelnya sendiri, dan `pg_restore` lalu gagal.
    Di container `ops` (`railway ssh --service ops --environment <env>`) pilih folder terbaru di `/data/backups`.
 3. Pulihkan ke database kosong: `pg_restore --exit-on-error --no-owner --no-privileges --dbname "$DATABASE_URL" /data/backups/<nama>/database.dump`. Perintah `restore-test` melakukan hal yang sama ke database sementara setiap hari dan membandingkan isinya.
-4. Nyalakan lagi ketiga service, `api` lebih dulu, dan kembalikan `OPS_COMMAND=autopilot`. `indexer` melanjutkan dari kursor yang ikut dipulihkan, setua apa pun backup itu. **Berubah (D-82):** `ops index-rebuild` tidak mengubah database. Ia membaca pool, kunci, dan catatan dari chain ke database sementara, lalu menyebut aliran mana yang berbeda. Untuk membaca ulang satu aliran dari awal: hentikan `indexer`, jalankan `update chain_cursors set next_block = first_block where stream = '<aliran>'` dengan `psql` di container `Postgres` (`railway ssh --service Postgres --environment <env>`), lalu nyalakan lagi. Isinya diganti sedikit demi sedikit, dan situs tetap jalan.
+4. Nyalakan lagi ketiga service, `api` lebih dulu, dan kembalikan `OPS_COMMAND=autopilot`. `indexer` melanjutkan dari kursor yang ikut dipulihkan, setua apa pun backup itu. **Berubah (D-82):** `ops index-rebuild` tidak mengubah database. Ia membaca pool, kunci, dan catatan dari chain ke database sementara, lalu menyebut aliran mana yang berbeda. Untuk membaca ulang satu aliran dari awal: hentikan `indexer`, jalankan `update chain_cursors set next_block = first_block, head_block = first_block - 1 where stream = '<aliran>'` dengan `psql` di container `Postgres` (`railway ssh --service Postgres --environment <env>`), lalu nyalakan lagi. Isinya diganti sedikit demi sedikit, dan situs tetap jalan.
 5. Jalankan `ops lock-audit` dan `ops recompute-audit`.
 
 Langkah 2 sampai 5 bisa dicoba tanpa risiko dengan `scripts/try-restore.mjs` di sistem sementara (D-85). Skrip itu benar-benar menghapus database, memulihkannya, dan membandingkan isinya: 105 kunci yang belum dikenal backup terbaca lagi dari chain, dan laporan yang ada di backup kembali byte demi byte.
@@ -83,7 +96,7 @@ Langkah 2 sampai 5 bisa dicoba tanpa risiko dengan `scripts/try-restore.mjs` di 
 | Kapan | Apa |
 |---|---|
 | Mingguan | Tinjau kegagalan laporan, waktu median, biaya RPC dan Railway |
-| Bulanan | Uji pemulihan backup di `staging`, perbarui dependensi yang punya celah |
+| Bulanan | Uji pemulihan backup di `staging`, perbarui dependensi yang punya celah. **Berubah:** pemulihan diuji sendiri setiap hari (`restore-test`), dan seluruh langkahnya bisa dicoba dengan `scripts/try-restore.mjs` |
 | Tiap rilis mesin | Semua uji kesamaan, perbarui `engine/release.json`, catat verdict |
 | Uniswap merilis versi baru | Laporan lama tetap. Dukungan baru lewat `kind` baru dan versi berkas baru |
 
@@ -92,9 +105,9 @@ Langkah 2 sampai 5 bisa dicoba tanpa risiko dengan `scripts/try-restore.mjs` di 
 1. Commit dan push. `node scripts/wb.mjs "pnpm run check"` harus hijau.
 2. Deploy ke `rehearsal` (`PROGRESS.md` menyebut perintahnya), lalu `acceptance all`. Untuk perubahan mesin, reporter, atau kontrak: tiga kali berturut-turut, ditambah `faults`.
 3. Beri tag `run-<n>-rc<m>`, lalu deploy tag itu ke `staging` dan `production`. `api` selalu lebih dulu karena hanya `api` yang menjalankan migrasi.
-4. Selama gerbang mainnet belum lulus, bukti harus dari commit yang sama: jalankan ulang `gate-evidence` di `staging`. Setelah kontrak mainnet ada, versi baru tidak menyentuh kontrak.
+4. Selama gerbang mainnet belum lulus, bukti harus dari commit yang sama. `ops evidence` mencetaknya dari `ops_runs`: di `rehearsal` setelah `acceptance all` yang ketiga dan sebelum yang berikutnya, dan di `production` untuk butir `live`. Gabungkan keduanya dengan butir `contracts` dan `review` di satu berkas `reports/….json`, push ke `main`, lalu jalankan `gate-evidence` di `staging` dengan alamat berkas itu di `raw.githubusercontent.com`, dengan commit lengkap di dalamnya. GitHub butuh sampai 5 menit sebelum menyajikannya. Setelah kontrak mainnet ada, versi baru tidak menyentuh kontrak.
 5. Mundur: deploy tag sebelumnya. Migrasi hanya menambah, atau menghapus kolom yang sudah tidak dipakai oleh versi yang sedang berjalan, jadi versi sebelumnya tetap bisa membaca database.
 
 ## 5. Bila autopilot berhenti
 
-Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan menempel isi `PROMPT.md`. Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce-nya sudah terpakai.
+Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan menempel isi `PROMPT.md`. Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal dengan `ops launch-reset <langkah>` (`ops status` menyebut langkahnya). Alamat dan transaksi kontrak yang sudah ada tetap diingat. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce-nya sudah terpakai.

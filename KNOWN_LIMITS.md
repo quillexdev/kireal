@@ -50,6 +50,17 @@ remove it. The site doesn't promise anything listed here.
 - **Remedy:** take the terms of older locks, which never change, from Kireal's own index, and only compare their sum with
   the contract.
 
+## Pools that one node leaves out
+
+- **What:** the list of Uniswap v4 pools comes from one node. Another one checks it once a day.
+- **Why:** Uniswap's contract has no list of its pools, so Kireal has to read every event since it was deployed. Asking two
+  nodes for all of them, all the time, is more than public nodes allow.
+- **Effect:** if the first node leaves out a pool, reports miss it until the daily check gets to its block. Then an alarm
+  names it. The very first check of all blocks takes about three days. Pools of Uniswap v3 are asked for directly, from
+  both sources.
+- **Remedy:** the two paid nodes that "Public nodes only" describes. They're asked first, and they allow more requests, so
+  the check of all blocks is over sooner.
+
 ## Another version of the lock contract
 
 - **What:** the indexer, the database, the API and the site know exactly one `KirealLocks` contract.
@@ -82,7 +93,8 @@ remove it. The site doesn't promise anything listed here.
   message. The nodes forget old blocks after minutes. So `Check the inputs too` on `/verify` only works for new
   reports, unless somebody enters the address of an archive node. Recomputing a report always works.
 - **Remedy:** put two paid nodes of different providers into `owner.env` as `RPC_URL_PRIMARY` and `RPC_URL_SECONDARY`,
-  run `node scripts/railway.mjs variables production api indexer reporter ops`, and deploy these services again.
+  run `node scripts/railway.mjs variables production api indexer reporter ops --from <the copy that is deployed>`, and
+  deploy these services again.
 
 ## Uniswap on the testnet
 
@@ -102,7 +114,8 @@ remove it. The site doesn't promise anything listed here.
   700 MB, then fewer. The daily test that restores a backup works up to a database of about 1.75 GB. Alarms are in the
   database and in the logs.
 - **Remedy:** copy `/data/backups` of the service `ops` to another place now and then. Put `ALERT_WEBHOOK_URL` into
-  `owner.env`, run `node scripts/railway.mjs variables production indexer reporter ops`, and deploy them again.
+  `owner.env`, run `node scripts/railway.mjs variables production indexer reporter ops --from <the copy that is
+  deployed>`, and deploy them again.
 
 ## Browsers
 
