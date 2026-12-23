@@ -1,15 +1,15 @@
 import { ETH, erc20Abi, isNodeTrouble } from "@kireal/chain";
 import { burnGas, contract, type FakeContract, nodeError, Revert, useGas } from "@kireal/chain/testing";
-import { chainCursors, lockEvents, locks, opsRuns } from "@kireal/db";
+import { alarmMessages, chainCursors, lockEvents, locks, opsRuns } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import type { Address, Hex } from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
 import { jsonValue } from "@kireal/service-shared/json";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getAddress, pad, toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, inject, it } from "vitest";
 import { lockAudit, shortTokens } from "./lock-audit.ts";
-import { LOCKS, type TestContext, testContext } from "./testing.ts";
+import { LOCKS, type TestContext, testContext, testWebhook } from "./testing.ts";
 
 const START = 1_800_000_000;
 /** The block that the indexer has read last. The chain is at block 1,000. */
@@ -49,7 +49,17 @@ afterEach(async () => {
   await database.close();
 });
 
-const audit = () => lockAudit(test.context, { pauseMs: 5 });
+const audit = (options: Parameters<typeof lockAudit>[1] = {}) => lockAudit(test.context, { pauseMs: 5, ...options });
+/** What the scheduler does: every result is kept, and the next audit can read it. Says how many alarms there were. */
+async function auditAndKeep(options: Parameters<typeof lockAudit>[1] = {}): Promise<[boolean, number]> {
+  const { passed, summary } = await audit(options);
+  const run = { command: "lock-audit", commit: "c".repeat(40), passed, summary: jsonValue(summary) };
+  await database.db.insert(opsRuns).values(run);
+  const [alarm] = await test.raised();
+  return [passed, alarm?.times ?? 0];
+}
+/** What a summary says about all tokens in trouble. */
+const inTrouble = (count: number) => ({ count, hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
 /** What these locks still have to pay, by token. */
 function debtsOf(all: readonly Row[]): Map<string, bigint> {
   const debts = new Map<string, bigint>();
@@ -128,7 +138,7 @@ describe("the lock audit", () => {
     deploy(all);
     expect(await audit()).toEqual({
       passed: true,
-      summary: { block: BLOCK, locks: 4, tokens: 2, differences: {}, examples: [], troubled: [] },
+      summary: { block: BLOCK, locks: 4, tokens: 2, differences: {}, examples: [], troubled: [], all: inTrouble(0) },
     });
     expect(blocks()).toEqual([BLOCK]);
     expect(await test.raised()).toEqual([]);
@@ -137,7 +147,10 @@ describe("the lock audit", () => {
 
   it("has nothing to do without locks, and before there is a contract", async () => {
     await moveTo(BLOCK);
-    const nothing = { block: BLOCK, locks: 0, tokens: 0, differences: {}, examples: [], troubled: [] };
+    const nothing = {
+      ...{ block: BLOCK, locks: 0, tokens: 0 },
+      ...{ differences: {}, examples: [], troubled: [], all: inTrouble(0) },
+    };
     expect(await audit()).toEqual({ passed: true, summary: nothing });
     deploy([]);
     expect(await audit()).toEqual({ passed: true, summary: nothing });
@@ -274,6 +287,7 @@ describe("a hostile token", () => {
           `the contract has 699 of ${account(0xa09)}, and owes 700`,
         ],
         troubled: [account(0xa03), account(0xa09)],
+        all: inTrouble(2),
       },
     });
   });
@@ -282,18 +296,6 @@ describe("a hostile token", () => {
     const all = [lock(1), lock(2, { token: OTHER })];
     await store(all);
     deploy(all);
-    /** What the scheduler does: every result is kept, and the next audit can read it. */
-    const auditAndKeep = async () => {
-      const { passed, summary } = await audit();
-      await database.db.insert(opsRuns).values({
-        command: "lock-audit",
-        commit: "c".repeat(40),
-        passed,
-        summary: jsonValue(summary),
-      });
-      const [alarm] = await test.raised();
-      return [passed, alarm?.times ?? 0];
-    };
     expect(await auditAndKeep()).toEqual([true, 0]);
     test.chain.contracts.set(TOKEN, tokenWith(1n));
     expect(await auditAndKeep()).toEqual([true, 1]);
@@ -303,15 +305,76 @@ describe("a hostile token", () => {
     expect(test.chain.requests.length - asked).toBeLessThan(asked);
     test.chain.contracts.set(OTHER, tokenWith(1n));
     expect(await auditAndKeep()).toEqual([true, 2]);
-    // One that has recovered and is in trouble again is new.
-    deploy(all);
-    expect(await auditAndKeep()).toEqual([true, 2]);
-    test.chain.contracts.set(TOKEN, tokenWith(1n));
-    expect(await auditAndKeep()).toEqual([true, 3]);
     // Wrong records are never old news.
     await database.db.update(locks).set({ released: 1n }).where(eq(locks.id, 2n));
+    expect(await auditAndKeep()).toEqual([false, 3]);
     expect(await auditAndKeep()).toEqual([false, 4]);
-    expect(await auditAndKeep()).toEqual([false, 5]);
+  });
+
+  it("isn't news every time that it comes back, but it is after a day without trouble", async () => {
+    const all = [lock(1), lock(2, { token: OTHER })];
+    await store(all);
+    const [fine, short] = [tokenWith(700n), tokenWith(1n)];
+    deploy(all);
+    // This one is in trouble all the time, so there is always something to remember.
+    test.chain.contracts.set(OTHER, short);
+    expect(await auditAndKeep()).toEqual([true, 1]);
+    for (const [times, token] of [
+      [2, short],
+      [2, fine],
+      [2, short],
+      ...Array.from({ length: 23 }, () => [2, fine] as const),
+      [2, short],
+      ...Array.from({ length: 24 }, () => [2, fine] as const),
+      [3, short],
+    ] as const) {
+      test.chain.contracts.set(TOKEN, token);
+      expect(await auditAndKeep()).toEqual([true, times]);
+    }
+  });
+
+  it("stays new until people have a message about it", async () => {
+    const webhook = await testWebhook();
+    test.close();
+    test = testContext(database, { ALERT_WEBHOOK_URL: webhook.url });
+    try {
+      const all = [lock(1), lock(2, { token: OTHER })];
+      await store(all);
+      deploy(all);
+      test.chain.contracts.set(TOKEN, tokenWith(1n));
+      webhook.status = 500;
+      expect(await auditAndKeep()).toEqual([true, 1]);
+      expect(await auditAndKeep()).toEqual([true, 2]);
+      webhook.status = 204;
+      expect(await auditAndKeep()).toEqual([true, 3]);
+      expect(await auditAndKeep()).toEqual([true, 3]);
+      expect(webhook.messages).toHaveLength(3);
+      // The last message is only a moment old, but it was about something else.
+      test.chain.contracts.set(OTHER, tokenWith(1n));
+      expect(await auditAndKeep()).toEqual([true, 4]);
+      expect(await auditAndKeep()).toEqual([true, 4]);
+      expect(webhook.messages).toHaveLength(4);
+      expect(webhook.messages.at(-1)).toContain(`the contract has 1 of ${OTHER}, and owes 700`);
+    } finally {
+      webhook.close();
+    }
+  });
+
+  it("is news even if hundreds of others are in trouble already", async () => {
+    const all = Array.from({ length: 260 }, (_, i) => lock(i + 1, { token: account(0xa000 + i) }));
+    await store(all);
+    deploy(all);
+    const isShort = (i: number) => test.chain.contracts.set(account(0xa000 + i), tokenWith(1n));
+    for (let i = 0; i < 250; i++) isShort(i);
+    expect(await auditAndKeep()).toEqual([true, 1]);
+    expect(await auditAndKeep()).toEqual([true, 1]);
+    const { summary } = await audit();
+    expect(summary).toMatchObject({ differences: { shortTokens: 250 }, all: inTrouble(250) });
+    expect(summary.troubled).toEqual(all.slice(0, 200).map(({ token }) => token));
+    // This one comes after the first two hundred, so nobody has kept its name.
+    isShort(255);
+    expect(await auditAndKeep()).toEqual([true, 2]);
+    expect(await auditAndKeep()).toEqual([true, 2]);
   });
 
   it("may need a lot of gas, or say more than it should", async () => {
@@ -323,7 +386,37 @@ describe("a hostile token", () => {
       return word(700n);
     });
     test.chain.contracts.set(OTHER, () => `${word(700n)}${"ab".repeat(500_000)}`);
-    expect((await audit()).passed).toBe(true);
+    expect(await audit()).toMatchObject({ passed: true, summary: { differences: {} } });
+  });
+
+  it("never gets more than five million gas, next to others or alone", async () => {
+    const given = new Set<number>();
+    let requests = 0;
+    test.chain.before = (_, questions) => {
+      const balances = questions.filter(({ data }) => data.startsWith("0x70a08231"));
+      for (const { limit } of balances) given.add(limit);
+      if (balances.length > 0) requests++;
+    };
+    const all = Array.from({ length: 300 }, (_, i) => lock(i + 1, { token: account(0xa000 + i) }));
+    await store(all);
+    deploy(all);
+    expect((await audit()).summary.differences).toEqual({});
+    expect([[...given], requests]).toEqual([[180_000], 2]);
+    // One of them would need a little more, and another one makes every request fail that it's in.
+    const contracts = [...Array(20).keys()].map((i) => account(0xa000 + i));
+    for (const token of contracts) test.chain.contracts.set(token, () => burnGas());
+    test.chain.contracts.set(account(0xa003), () => {
+      useGas(5_100_000);
+      return word(700n);
+    });
+    test.chain.contracts.set(account(0xa004), () => {
+      throw new Revert(`0x${"ff".repeat(2_000_000)}`);
+    });
+    expect((await audit()).summary.differences).toEqual({ unreadableTokens: 20 });
+    expect(Math.max(...given)).toBe(5_000_000);
+    const tokens = all.map(({ token }) => token);
+    expect(await shortTokens(test.context, tokens)).toEqual(contracts);
+    expect(Math.max(...given)).toBe(5_000_000);
   });
 
   it("can't make the audit send thousands of requests", async () => {
@@ -334,10 +427,42 @@ describe("a hostile token", () => {
     // The indexer stands still here, so the second look is at the same block.
     const { passed, summary } = await audit();
     expect(passed).toBe(true);
-    expect(summary).toMatchObject({ tokens: 2_600, differences: { unreadableTokens: 2_600 } });
+    expect(summary).toMatchObject({
+      tokens: 2_600,
+      differences: { unreadableTokens: 2_600 },
+      all: inTrouble(2_600),
+    });
     expect(summary.examples).toHaveLength(3);
     expect(summary.troubled).toHaveLength(200);
-    expect(test.chain.requests.length).toBeLessThan(2 * 2_100);
+    // Each look asks nine of them at a time.
+    expect(test.chain.requests.length).toBeLessThan(2 * 330);
+  });
+
+  it("can keep others from being asked, and then somebody hears about that once a day", async () => {
+    const all = Array.from({ length: 700 }, (_, i) => lock(i + 1, { token: account(0xa000 + i) }));
+    await store(all);
+    deploy(all);
+    for (const { token } of all.slice(0, 500)) test.chain.contracts.set(token, () => burnGas());
+    // The first page of tokens takes more than this, so nobody asks the end of it, or the second one.
+    const options = { mostRequests: 50 };
+    expect((await audit(options)).summary).toMatchObject({
+      tokens: 700,
+      differences: { unreadableTokens: 369, unaskedTokens: 331 },
+      examples: expect.arrayContaining(["too many tokens don't answer, so the others weren't asked"]),
+    });
+    // It looks twice. After the last token, the contract only has to say what it owes of those on the second page.
+    expect(test.chain.requests).toHaveLength(2 * (50 + 1));
+    const times = [];
+    for (let i = 0; i < 4; i++) times.push((await auditAndKeep(options))[1]);
+    // First as news, then because of what is missing, and then not again on the same day.
+    expect(times).toEqual([2, 3, 3, 3]);
+    const [alarm] = await test.raised();
+    expect(alarm).toMatchObject({ name: "LOCK_DRIFT", detail: { unreadableTokens: 369, unaskedTokens: 331 } });
+    await database.db.update(alarmMessages).set({ sentAt: sql`now() - interval '25 hours'` });
+    expect(await auditAndKeep(options)).toEqual([true, 4]);
+    expect(await auditAndKeep(options)).toEqual([true, 4]);
+    // With enough requests, all of them are asked again.
+    expect((await audit()).summary.differences).toEqual({ unreadableTokens: 500 });
   });
 });
 
@@ -387,7 +512,7 @@ describe("a difference", () => {
   });
 
   it("can't come from rows that are newer than the cursor, because nothing is compared until they fit", async () => {
-    // Blocks have become final: the cursor went back to them, and a payment after them is still in the table.
+    // The chain has become shorter, and a payment from a block that is gone is still in the table.
     const all = [lock(1)];
     await store(all);
     deploy([lock(1, { released: 100n })]);

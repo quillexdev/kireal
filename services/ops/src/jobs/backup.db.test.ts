@@ -258,7 +258,7 @@ describe("a backup that fails", () => {
     replace("pg_dump", `${FILE}; echo half > $file; echo "${said}, ${PASSWORD}" >&2; exit 1`);
     const message = "pg_dump ended with 1: connection to server at [removed] failed for postgres, [removed]";
     await expect(backup(test.context)).rejects.toThrow(message);
-    expect(await test.raised()).toEqual([{ name: "BACKUP_FAILED", times: 1, detail: { message } }]);
+    expect(await test.raised()).toEqual([{ name: "BACKUP_FAILED", times: 1, detail: { job: "backup", message } }]);
     expect(test.lines.join()).not.toContain(PASSWORD);
     expect(backups()).toEqual([old]);
   });
@@ -312,6 +312,10 @@ describe("the restore test", () => {
       },
     });
     expect(await copies()).toEqual([]);
+    const message = `The copy of the backup ${summary.name} differs in locks, settings`;
+    expect(await test.raised()).toEqual([
+      { name: "BACKUP_FAILED", times: 1, detail: { job: "restore-test", message } },
+    ]);
   });
 
   it("uses the newest backup, and removes its copy even if that can't be restored", async () => {
@@ -320,8 +324,10 @@ describe("the restore test", () => {
     pretend(1);
     expect((await restoreTest(test.context)).summary.name).toBe(summary.name);
     truncateSync(dumpIn(summary.name), 50_000);
+    expect(await test.raised()).toEqual([]);
     await expect(restoreTest(test.context)).rejects.toThrow("pg_restore ended with 1: pg_restore: error:");
     expect(await copies()).toEqual([]);
+    expect(await test.raised()).toMatchObject([{ name: "BACKUP_FAILED", times: 1, detail: { job: "restore-test" } }]);
   });
 
   it("removes copies that a killed process has left, but not one that is in use", async () => {
@@ -341,7 +347,7 @@ describe("the restore test", () => {
     }, 10_000);
   });
 
-  it("does nothing if there is no backup, or no room for a copy", async () => {
+  it("fails without doing anything if there is no backup, or no room for a copy", async () => {
     await expect(restoreTest(test.context)).rejects.toThrow("There is no backup yet");
     const nowhere = testContext(database, { BACKUP_DIR: join(test.folder, "nowhere") });
     await expect(restoreTest(nowhere.context)).rejects.toThrow("There is no backup yet");
@@ -350,10 +356,16 @@ describe("the restore test", () => {
     await backup(test.context);
     replace("pg_restore", "echo nobody may call this >&2; exit 1");
     const full = { ...test.context, env: { ...test.context.env, DATABASE_VOLUME_BYTES: 10_000_000 } };
-    await expect(restoreTest(full)).rejects.toThrow(
-      /^The database's volume has no room for a copy of \d+ MB, because \d+ MB of its 10 MB are used$/,
-    );
+    const noRoom = /^The database's volume has no room for a copy of \d+ MB, because \d+ MB of its 10 MB are used$/;
+    await expect(restoreTest(full)).rejects.toThrow(noRoom);
     expect(await copies()).toEqual([]);
+    // A backup that nobody has tried is as uncertain as one that failed, so people hear about that too.
+    expect(await test.raised()).toEqual([
+      {
+        ...{ name: "BACKUP_FAILED", times: 3 },
+        detail: { job: "restore-test", message: expect.stringMatching(noRoom) },
+      },
+    ]);
   });
 
   it("removes its copy before the process stops", async () => {
@@ -366,5 +378,6 @@ describe("the restore test", () => {
     await test.stop();
     expect(await copies()).toEqual([]);
     await expect(restored).rejects.toThrow("aborted");
+    expect(await test.raised()).toEqual([]);
   });
 });

@@ -41,12 +41,14 @@ export class Alarms {
   ) {}
 
   /**
-   * It never fails. A process that ends right afterwards has to wait for it. `about` is what the alarm is about, such as
-   * a step or a job. Each of them has a quiet time of its own.
+   * It never fails, and says whether people have it: the webhook has taken a message about this, now or not long ago, or
+   * there is none, and people only look into the log. A process that ends right afterwards has to wait for it. `about` is
+   * what the alarm is about, such as a step or a job. Each of them has a quiet time of its own.
    */
-  async raise(name: AlarmName, detail: Detail, about = ""): Promise<void> {
+  async raise(name: AlarmName, detail: Detail, about = ""): Promise<boolean> {
     this.log.error({ alarm: name, severity: LEVELS[name], ...detail }, "alarm");
-    await Promise.all([this.keep(name, detail), this.send(name, detail, about)]);
+    const [isHeard] = await Promise.all([this.send(name, detail, about), this.keep(name, detail)]);
+    return isHeard;
   }
 
   private async keep(name: AlarmName, detail: Detail): Promise<void> {
@@ -92,8 +94,8 @@ export class Alarms {
     }
   }
 
-  private async send(name: AlarmName, detail: Detail, about: string): Promise<void> {
-    if (!this.webhook || !(await this.claim(name, about))) return;
+  private async send(name: AlarmName, detail: Detail, about: string): Promise<boolean> {
+    if (!this.webhook || !(await this.claim(name, about))) return true;
     const facts = Object.entries(detail).map(([key, value]) => `${key}: ${String(value)}`);
     const text = `[${LEVELS[name]}] ${name} in ${this.where}. ${facts.join(", ")}`.slice(0, 1_500);
     try {
@@ -105,9 +107,11 @@ export class Alarms {
         signal: AbortSignal.timeout(5_000),
       });
       if (!response.ok) throw new Error(`The webhook answered ${response.status}`);
+      return true;
     } catch (err) {
       this.log.warn({ err }, "couldn't send an alarm");
       await this.release(name, about);
+      return false;
     }
   }
 }

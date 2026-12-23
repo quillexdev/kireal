@@ -1,4 +1,5 @@
-import { ask, BlockReader, ETH, erc20Abi, MAX_CALLS, mapped, RequestBudget } from "@kireal/chain";
+import { createHash } from "node:crypto";
+import { ask, BlockReader, ETH, MAX_CALLS, mapped, RequestBudget } from "@kireal/chain";
 import { locks, opsRuns, type Queries } from "@kireal/db";
 import type { Address } from "@kireal/engine";
 import { locksAbi } from "@kireal/engine/abi";
@@ -6,20 +7,23 @@ import { sleep } from "@kireal/service-shared/shutdown";
 import { and, asc, between, desc, eq, gt, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { CommandResult, OpsContext } from "../context.ts";
+import { raiseDaily } from "./daily-alarm.ts";
+import { balancesOf } from "./token-balances.ts";
 
 /** How many locks or tokens are compared at once. One question about all of them fits into one request. */
 const PAGE = MAX_CALLS;
 const LOCK_GAS = 20_000;
-const BALANCE_GAS = 100_000;
 /**
- * A token that burns gas or answers with megabytes takes a request of its own. After this many requests, no token is
- * asked any more. 50,000 locks of as many ordinary tokens take 500.
+ * After this many requests, no token is asked any more. 50,000 locks of as many ordinary tokens take 500. Tokens that
+ * burn gas need more: one request for nine of them.
  */
 const MOST_REQUESTS = 1_500;
 /** How many differences of each kind are described. */
 const EXAMPLES = 3;
-/** So many tokens in trouble are remembered until the next audit. */
+/** How many tokens in trouble the summary of an audit has by name. */
 const REMEMBERED = 200;
+/** A token that was in trouble in one of so many audits isn't news. That's a day of them. */
+const LAST_AUDITS = 24;
 /** How often to look whether the indexer has moved on, with a pause after each time. */
 const ATTEMPTS = 20;
 
@@ -44,56 +48,95 @@ const FIELDS = Object.keys(COLUMNS) as Field[];
 type OwnKind = "missingRows" | "extraRows" | "wrongRows" | "wrongSums";
 /** A token can take a balance away, or not answer. Anybody can make such a token and lock it, and nobody can undo it. */
 type TokenKind = "shortTokens" | "unreadableTokens";
+/** Enough of those keep the audit from asking all the others. */
+type Kind = OwnKind | TokenKind | "unaskedTokens";
+interface Limits {
+  readonly pauseMs: number;
+  readonly mostRequests: number;
+}
 
 /**
  * Compares Kireal's records of all locks with the contract, and what the contract owes with the tokens that it has. The
  * chain can still replace a block that the indexer has just read, so a difference only counts if there is one again a
  * little later. This throws if a node or the database doesn't answer.
  *
- * It passes if the records are right. A token that is in trouble only raises an alarm when it's new, because otherwise
- * strangers could keep the alarm on forever.
+ * It passes if the records are right. A token that is in trouble only raises an alarm when it wasn't during the last
+ * day, because otherwise strangers could keep the alarm on forever, also with one that comes and goes. If they keep the
+ * audit from asking every token, it says so once a day.
  */
-export async function lockAudit(context: OpsContext, { pauseMs = 3_000 } = {}): Promise<CommandResult> {
+export async function lockAudit(
+  context: OpsContext,
+  { pauseMs = 3_000, mostRequests = MOST_REQUESTS } = {},
+): Promise<CommandResult> {
   const { alarms, life, log } = context;
-  const known = await lastTroubled(context);
-  const isNews = ({ isRight, troubled }: Comparison) => !isRight || troubled.some((token) => !known.has(token));
-  let found = await compareAfter(-1n, context, pauseMs);
+  const limits = { pauseMs, mostRequests };
+  const known = await knownTroubled(context);
+  const isNews = ({ isRight, troubled }: Comparison) => !isRight || hasNew(troubled, known);
+  let found = await compareAfter(-1n, context, limits);
   if (isNews(found)) {
     log.warn({ block: found.block, ...found.differences }, "the locks differ, so they're compared once more");
     await sleep(pauseMs, life.signal);
-    found = await compareAfter(found.block, context, pauseMs);
+    found = await compareAfter(found.block, context, limits);
   }
   const { block, differences, examples, count, tokens, troubled } = found;
-  if (isNews(found)) await alarms.raise("LOCK_DRIFT", { block, ...differences, examples: examples.join("; ") });
-  return { passed: found.isRight, summary: { block, locks: count, tokens, differences, examples, troubled } };
+  const detail = { block, ...differences, examples: examples.join("; ") };
+  const all = { count: troubled.length, hash: hashOf(troubled) };
+  let isTold = true;
+  // Every list of tokens is a thing of its own. Otherwise a new one could fall into the quiet time after a message.
+  if (isNews(found)) isTold = await alarms.raise("LOCK_DRIFT", detail, all.hash);
+  else if (differences.unaskedTokens) await raiseDaily(context, "LOCK_DRIFT", detail, "tokens that weren't asked");
+  const seen = { block, locks: count, tokens, differences, examples, troubled: troubled.slice(0, REMEMBERED), all };
+  return { passed: found.isRight, summary: isTold ? seen : { ...seen, untold: true } };
 }
 
-/** The tokens that were already in trouble when the audit passed last. */
-async function lastTroubled({ database: { db } }: OpsContext): Promise<ReadonlySet<string>> {
-  const [last] = await db
+const summarySchema = z.object({
+  /** The first ones by name. */
+  troubled: z.array(z.string()),
+  /** What stands for all of them, however many there are. */
+  all: z.object({ hash: z.string() }),
+});
+interface Known {
+  readonly names: ReadonlySet<string>;
+  readonly hashes: ReadonlySet<string>;
+}
+
+/** The tokens that were in trouble in the last audits that passed. If nobody was told about them, they are still news. */
+async function knownTroubled({ database: { db } }: OpsContext): Promise<Known> {
+  const last = await db
     .select({ summary: opsRuns.summary })
     .from(opsRuns)
-    .where(and(eq(opsRuns.command, "lock-audit"), eq(opsRuns.passed, true)))
+    .where(and(eq(opsRuns.command, "lock-audit"), eq(opsRuns.passed, true), sql`not ${opsRuns.summary} ? 'untold'`))
     .orderBy(desc(opsRuns.startedAt))
-    .limit(1);
-  const read = z.object({ troubled: z.array(z.string()) }).safeParse(last?.summary);
-  return new Set(read.success ? read.data.troubled : []);
+    .limit(LAST_AUDITS);
+  const read = last.flatMap(({ summary }) => summarySchema.safeParse(summary).data ?? []);
+  return {
+    names: new Set(read.flatMap(({ troubled }) => troubled)),
+    hashes: new Set(read.map(({ all }) => all.hash)),
+  };
 }
+const hashOf = (tokens: readonly Address[]) => createHash("sha256").update(tokens.toSorted().join()).digest("hex");
+
+/**
+ * Whether one of these tokens can be new. Only the first ones are known by name. If the others aren't exactly the same
+ * as in one of the last audits, a new one could hide among them.
+ */
+const hasNew = (troubled: readonly Address[], { names, hashes }: Known): boolean =>
+  troubled.some((token) => !names.has(token)) && !hashes.has(hashOf(troubled));
 
 /** Waits for a block after `after`. If the indexer stands still, everything is compared again where it is. */
-async function compareAfter(after: bigint, context: OpsContext, pauseMs: number): Promise<Comparison> {
+async function compareAfter(after: bigint, context: OpsContext, limits: Limits): Promise<Comparison> {
   const { signal } = context.life;
   for (let left = ATTEMPTS; ; left--) {
     signal.throwIfAborted();
-    const found = await compare(left > 1 ? after : -1n, context);
+    const found = await compare(left > 1 ? after : -1n, context, limits);
     if (found) return found;
     if (left === 1) throw new Error("The locks in the database don't belong to the block that the indexer names");
-    await sleep(pauseMs, signal);
+    await sleep(limits.pauseMs, signal);
   }
 }
 
 /** Null if the rows can't be compared yet, or are still about `after`. */
-function compare(after: bigint, context: OpsContext): Promise<Comparison | null> {
+function compare(after: bigint, context: OpsContext, { mostRequests }: Limits): Promise<Comparison | null> {
   // Within this transaction the cursor and all rows stay as they are now, however long the contract takes to answer.
   return context.database.db.transaction(
     async (tx) => {
@@ -102,9 +145,9 @@ function compare(after: bigint, context: OpsContext): Promise<Comparison | null>
         from chain_cursors where stream = 'locks'`);
       const [cursor] = rows;
       if (!cursor) throw new Error("The indexer hasn't looked for locks yet");
-      // When blocks become final, the cursor goes back to them. The rows from newer blocks stay until the next round.
+      // If the chain has become shorter, the rows from blocks that are gone stay there until the next round.
       if (cursor.isBehind || BigInt(cursor.block) <= after) return null;
-      const comparison = new Comparison(context, tx, BigInt(cursor.block));
+      const comparison = new Comparison(context, tx, BigInt(cursor.block), mostRequests);
       await comparison.run();
       return comparison;
     },
@@ -121,17 +164,15 @@ export async function shortTokens(
   tokens: readonly Address[],
 ): Promise<readonly Address[]> {
   const budget = new RequestBudget(Number.POSITIVE_INFINITY);
-  const reader = new BlockReader(client, await client.getBlockNumber(), budget);
+  const block = await client.getBlockNumber();
+  const reader = new BlockReader(client, block, budget);
   const [debts, balances] = await Promise.all([
     reader.all(tokens.map((token) => ask(contracts.locks, locksAbi, "lockedOf", [token]))),
-    reader.limited(
-      chain.uniswap.multicall,
-      tokens.map((token) => ask(token, erc20Abi, "balanceOf", [contracts.locks], BALANCE_GAS)),
-    ),
+    balancesOf({ chain, client }, contracts.locks, tokens, { block, budget }),
   ]);
   return tokens.filter((_, i) => {
     const [owed, has] = [debts[i] as bigint, balances[i]];
-    return owed > 0n && !(has?.ok && has.value >= owed);
+    return owed > 0n && !(typeof has === "bigint" && has >= owed);
   });
 }
 
@@ -143,10 +184,10 @@ class Comparison {
   count = 0;
   tokens = 0;
   /** How often each kind of difference was found. */
-  readonly differences: Partial<Record<OwnKind | TokenKind, number>> = {};
+  readonly differences: Partial<Record<Kind, number>> = {};
   /** The first ones of each kind. Without any, there is no difference. */
   readonly examples: string[] = [];
-  /** The first tokens that don't have what the contract owes, or don't say it. */
+  /** Every token that doesn't have what the contract owes, or doesn't say it. */
   readonly troubled: Address[] = [];
   private readonly contract: Address;
   private readonly budget = new RequestBudget(Number.POSITIVE_INFINITY);
@@ -156,6 +197,7 @@ class Comparison {
     private readonly context: OpsContext,
     private readonly tx: Queries,
     readonly block: bigint,
+    private readonly mostRequests: number,
   ) {
     this.contract = context.contracts.locks;
     this.reader = new BlockReader(context.client, block, this.budget);
@@ -177,14 +219,14 @@ class Comparison {
     return !(missingRows || extraRows || wrongRows || wrongSums);
   }
 
-  private add(kind: OwnKind | TokenKind, example: string, times = 1): void {
+  private add(kind: Kind, example: string, times = 1): void {
     const before = this.differences[kind] ?? 0;
     this.differences[kind] = before + times;
     if (before < EXAMPLES) this.examples.push(example);
   }
   private addToken(kind: TokenKind, token: Address, example: string): void {
     this.add(kind, example);
-    if (this.troubled.length < REMEMBERED) this.troubled.push(token);
+    this.troubled.push(token);
   }
 
   /** The contract counts its locks from 1 on. */
@@ -273,20 +315,18 @@ class Comparison {
   /** Whether the contract has the tokens that it owes. What a token answers is up to whoever made it. */
   private async compareBalances(debts: readonly { readonly token: Address; readonly owed: bigint }[]): Promise<void> {
     if (debts.length === 0) return;
-    if (this.budget.used > MOST_REQUESTS) {
-      this.add("unreadableTokens", "too many tokens don't answer, so the others weren't asked", debts.length);
-      return;
-    }
-    const answers = await this.reader.limited(
-      this.context.chain.uniswap.multicall,
-      debts.map(({ token }) => ask(token, erc20Abi, "balanceOf", [this.contract], BALANCE_GAS)),
-    );
+    const tokens = debts.map(({ token }) => token);
+    const limits = { block: this.block, budget: this.budget, most: this.mostRequests };
+    const balances = await balancesOf(this.context, this.contract, tokens, limits);
+    const unasked = balances.filter((has) => has === "unasked").length;
+    if (unasked > 0) this.add("unaskedTokens", "too many tokens don't answer, so the others weren't asked", unasked);
     for (const [i, { token, owed }] of debts.entries()) {
-      const answer = answers[i];
-      if (!answer?.ok) {
+      const has = balances[i] ?? null;
+      if (has === "unasked") continue;
+      if (has === null) {
         this.addToken("unreadableTokens", token, `${token} doesn't say how much of it the contract has`);
-      } else if (answer.value < owed) {
-        this.addToken("shortTokens", token, `the contract has ${answer.value} of ${token}, and owes ${owed}`);
+      } else if (has < owed) {
+        this.addToken("shortTokens", token, `the contract has ${has} of ${token}, and owes ${owed}`);
       }
     }
   }

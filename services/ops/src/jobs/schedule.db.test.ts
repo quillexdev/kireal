@@ -1,6 +1,6 @@
-import { opsRuns } from "@kireal/db";
+import { alarmMessages, opsRuns } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
-import { asc } from "drizzle-orm";
+import { asc, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import type { CommandResult } from "../context.ts";
 import { type Job, runJobs } from "./schedule.ts";
@@ -28,6 +28,7 @@ afterEach(async () => {
 const job = (command: string, everyMs: number, work: () => Promise<unknown> = async () => {}): Job => ({
   command,
   everyMs,
+  overdueMs: 2 * everyMs,
   async run(): Promise<CommandResult> {
     started.push({ command, at: Date.now() });
     await work();
@@ -37,6 +38,10 @@ const job = (command: string, everyMs: number, work: () => Promise<unknown> = as
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const names = () => started.map(({ command }) => command);
 const ago = (ms: number) => new Date(Date.now() - ms);
+/** A run of an earlier process. */
+const past = (command: string, startedAt: Date, passed: boolean | null = true, summary: object = {}) => ({
+  ...{ command, startedAt, passed, summary, commit: "c" },
+});
 const runs = () =>
   database.db
     .select({ command: opsRuns.command, passed: opsRuns.passed, summary: opsRuns.summary })
@@ -63,43 +68,73 @@ describe("the regular jobs", () => {
   });
 
   it("go on where the last process stopped", async () => {
-    const at = (command: string, startedAt: Date, passed: boolean | null = true) => ({
-      ...{ command, startedAt, passed, commit: "c" },
-    });
+    const begun = Date.now();
     await database.db.insert(opsRuns).values([
-      at("late", ago(2 * HOUR)),
-      at("late", ago(9 * HOUR)),
-      at("later", ago(30 * HOUR)),
-      at("done", ago(HOUR - 1_000)),
+      past("late", ago(2 * HOUR)),
+      past("late", ago(9 * HOUR)),
+      past("later", ago(30 * HOUR)),
+      past("done", ago(HOUR - 1_000)),
       // Only the run that passed counts.
-      at("failed", ago(25 * HOUR)),
-      at("failed", ago(60_000), false),
-      at("failed", ago(30_000), null),
-      at("another command", ago(0)),
+      past("failed", ago(25 * HOUR)),
+      past("failed", ago(60_000), false),
+      past("failed", ago(30_000), null),
+      past("another command", ago(0)),
     ]);
     const jobs = [job("late", HOUR), job("later", 24 * HOUR), job("done", HOUR), job("failed", 24 * HOUR)];
-    const begun = Date.now();
     void runJobs(test.context, { jobs });
     await until(() => expect(started).toHaveLength(4));
     expect(names()).toEqual(["later", "late", "failed", "done"]);
     const [, , failed, done] = started.map(({ at }) => at - begun);
     expect(failed).toBeLessThan(900);
-    expect(done).toBeGreaterThan(900);
+    expect(done).toBeGreaterThan(990);
   });
 
   it("come again after their time", async () => {
-    void runJobs(test.context, { jobs: [job("often", 60), job("seldom", 200), job("once", HOUR)] });
-    await until(() => expect(names().filter((name) => name === "seldom")).toHaveLength(4));
+    const begun = Date.now();
+    void runJobs(test.context, { jobs: [job("often", 50), job("seldom", 500), job("once", HOUR)] });
+    await until(() => expect(names().filter((name) => name === "seldom")).toHaveLength(3));
     for (const [command, everyMs] of [
-      ["often", 60],
-      ["seldom", 200],
+      ["often", 50],
+      ["seldom", 500],
     ] as const) {
-      const times = started.filter((run) => run.command === command).map(({ at }) => at);
-      // The time counts from before the run is written down, and that doesn't always take equally long.
-      for (const [i, at] of times.slice(1).entries()) expect(at - (times[i] as number)).toBeGreaterThan(everyMs / 2);
+      const times = started.filter((run) => run.command === command).map(({ at }) => at - begun);
+      // A slow computer only makes them later. A timer can be a millisecond early.
+      for (const [i, at] of times.entries()) expect(at).toBeGreaterThanOrEqual(i * (everyMs - 2));
     }
     expect(names().filter((name) => name === "often").length).toBeGreaterThan(6);
     expect(names().filter((name) => name === "once")).toHaveLength(1);
+  });
+
+  it("come again sooner if one run wasn't enough, also in the next process", async () => {
+    let left = 3;
+    const walk: Job = {
+      ...job("walk", 24 * HOUR),
+      async run() {
+        started.push({ command: "walk", at: Date.now() });
+        left--;
+        // The second one also has something to complain about, and that doesn't bring it back any sooner.
+        return { passed: left !== 1, summary: { unfinished: left > 0 } };
+      },
+    };
+    await database.db
+      .insert(opsRuns)
+      .values([past("walk", ago(HOUR - 300), true, { unfinished: true }), past("ended", ago(HOUR - 300))]);
+    void runJobs(test.context, { jobs: [walk, job("ended", 24 * HOUR)], againMs: 5 });
+    await until(() => expect(started).toHaveLength(1));
+    await pause(100);
+    expect([names(), left]).toEqual([["walk"], 2]);
+    await test.stop();
+
+    const next = testContext(database);
+    await database.db.delete(opsRuns);
+    void runJobs(next.context, { jobs: [walk], againMs: 5, moreMs: 200 });
+    await until(() => expect(left).toBe(0));
+    await pause(300);
+    await next.stop();
+    next.close();
+    expect(left).toBe(0);
+    const [, first, second] = started.map(({ at }) => at);
+    expect(Number(second) - Number(first)).toBeGreaterThan(190);
   });
 });
 
@@ -107,8 +142,7 @@ describe("a job that fails", () => {
   it("is tried again a little later, and the others don't wait for it", async () => {
     let attempts = 0;
     const bad: Job = {
-      command: "bad",
-      everyMs: HOUR,
+      ...job("bad", HOUR),
       async run() {
         started.push({ command: "bad", at: Date.now() });
         attempts++;
@@ -138,6 +172,13 @@ describe("a job that fails", () => {
     expect(failures[0]).toContain("job failed");
   });
 
+  it("can rest for longer than the others", async () => {
+    const failing = (command: string) => job(command, HOUR, () => Promise.reject(new Error("no")));
+    void runJobs(test.context, { jobs: [{ ...failing("heavy"), againMs: HOUR }, failing("light")], againMs: 20 });
+    await until(() => expect(names().filter((name) => name === "light").length).toBeGreaterThan(3));
+    expect(names().filter((name) => name === "heavy")).toHaveLength(1);
+  });
+
   it("isn't one if the process has to stop", async () => {
     const { signal } = test.context.life;
     const stopped = () => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
@@ -149,6 +190,55 @@ describe("a job that fails", () => {
     expect(test.lines).toEqual([]);
     // The next process starts it at once.
     expect(await runs()).toMatchObject([{ command: "long", passed: false }]);
+  });
+});
+
+describe("a job that hasn't passed for too long", () => {
+  const alarms = () => test.lines.filter((line) => line.startsWith("error alarm"));
+  const looks = { lookMs: 30, againMs: 10 * HOUR };
+
+  it("raises an alarm once a day, even if another one hangs", async () => {
+    await database.db.insert(opsRuns).values([
+      past("late", ago(7 * HOUR)),
+      past("late", ago(HOUR), false),
+      // It counts from the first time that it was tried.
+      past("never", ago(50 * HOUR), false),
+      past("never", ago(HOUR), null),
+      past("young", ago(47 * HOUR), false),
+      past("fine", ago(47 * HOUR)),
+    ]);
+    const { signal } = test.context.life;
+    const hang = () => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    const daily = ["never", "young", "fine", "new"].map((command) => job(command, 24 * HOUR));
+    const jobs = [job("hanging", HOUR, hang), { ...job("late", HOUR), overdueMs: 6 * HOUR }, ...daily];
+    void runJobs(test.context, { jobs, ...looks });
+    await until(() => expect(alarms()).toHaveLength(2));
+    await pause(200);
+    expect(names()).toEqual(["hanging"]);
+    const [late, never, ...others] = alarms();
+    expect(others).toEqual([]);
+    expect(late).toMatch(/JOB_OVERDUE.*severity: 'high'.*job: 'late'.*hours: 7.*lastPassed: '20/s);
+    expect(never).toMatch(/JOB_OVERDUE.*job: 'never'.*hours: 50.*lastPassed: 'never'/s);
+
+    // Another process doesn't say it again, but the next day does.
+    const next = testContext(database);
+    void runJobs(next.context, { jobs: [{ ...job("late", HOUR, hang), overdueMs: 6 * HOUR }], ...looks });
+    await pause(200);
+    expect(next.lines).toEqual([]);
+    await database.db.update(alarmMessages).set({ sentAt: sql`now() - interval '25 hours'` });
+    await until(async () => expect(await test.raised()).toMatchObject([{ name: "JOB_OVERDUE", times: 4 }]));
+    await pause(100);
+    expect(await test.raised()).toMatchObject([{ name: "JOB_OVERDUE", times: 4 }]);
+    await next.stop();
+    next.close();
+  });
+
+  it("is no news while the database doesn't answer", async () => {
+    void runJobs(test.context, { jobs: [job("a", HOUR)], ...looks });
+    await until(async () => expect(await runs()).toMatchObject([{ command: "a", passed: true }]));
+    await database.pool.query("alter table ops_runs rename to away");
+    await until(() => expect(test.lines.at(-1)).toContain("warn couldn't look for jobs that are overdue"));
+    expect(alarms()).toEqual([]);
   });
 });
 
@@ -164,12 +254,12 @@ it("waits for a database that doesn't answer", async () => {
   await done;
 });
 
-it("are the audits and the backup", async () => {
+it("are the audits, the backup with its test, and the check of the index", async () => {
   vi.stubEnv("PATH", `${BIN}:${process.env.PATH}`);
   void runJobs(test.context);
   await until(async () => {
     const all = await runs();
-    expect(all).toHaveLength(3);
+    expect(all).toHaveLength(5);
     expect(all.every(({ passed }) => passed !== null)).toBe(true);
   });
   expect(await runs()).toMatchObject([
@@ -177,5 +267,8 @@ it("are the audits and the backup", async () => {
     { command: "lock-audit", passed: false, summary: { error: "The indexer hasn't looked for locks yet" } },
     { command: "recompute-audit", passed: true, summary: { matched: 0, run: 0 } },
     { command: "backup", passed: true, summary: { kept: 1 } },
+    // It always tries the backup that has just been made.
+    { command: "restore-test", passed: true, summary: { different: [] } },
+    { command: "index-check", passed: false, summary: { error: "The indexer hasn't looked for pools yet" } },
   ]);
 });

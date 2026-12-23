@@ -1,5 +1,7 @@
 // What the tests of the jobs share: a context with a real database, a chain in memory, and a log that is kept.
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
@@ -64,7 +66,7 @@ export function testContext(database: TestDatabase, env: Partial<OpsContext["env
     contracts: { locks: LOCKS },
     client: chain.client,
     database,
-    alarms: new Alarms("staging", log, database.db, undefined),
+    alarms: new Alarms("staging", log, database.db, env.ALERT_WEBHOOK_URL),
   } as unknown as OpsContext;
   return {
     context,
@@ -78,4 +80,31 @@ export function testContext(database: TestDatabase, env: Partial<OpsContext["env
     },
     close: () => rmSync(folder, { recursive: true, force: true }),
   };
+}
+
+export interface TestWebhook {
+  readonly url: string;
+  /** What it answers. Anything but a success means that it doesn't take the message. */
+  status: number;
+  /** Every message that somebody has sent here, also those that it didn't take. */
+  readonly messages: string[];
+  close(): void;
+}
+/** Where the alarms go, instead of a chat. */
+export async function testWebhook(): Promise<TestWebhook> {
+  const messages: string[] = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const part of request) body += part;
+    messages.push(JSON.parse(body).text);
+    response.writeHead(webhook.status).end();
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  const close = () => {
+    server.closeAllConnections();
+    server.close();
+  };
+  const webhook: TestWebhook = { url: `http://127.0.0.1:${port}`, status: 204, messages, close };
+  return webhook;
 }

@@ -47,15 +47,29 @@ type Contents = z.infer<typeof contentsSchema>;
 type Tables = Contents["tables"];
 
 /** Writes the whole database into a file on the volume, and keeps the newest seven. */
-export async function backup(context: OpsContext): Promise<CommandResult> {
-  const { alarms, life } = context;
+export const backup = (context: OpsContext): Promise<CommandResult> => orAlarm(context, "backup", makeBackup);
+
+/**
+ * Restores the newest backup into an empty database on the same server, compares it, and removes it again. If there is
+ * no room for that, nobody knows whether the backup is any good, so that's a failure too.
+ */
+export const restoreTest = (context: OpsContext): Promise<CommandResult> => orAlarm(context, "restore-test", restore);
+
+type Job = "backup" | "restore-test";
+const raise = ({ alarms }: OpsContext, job: Job, message: string) =>
+  alarms.raise("BACKUP_FAILED", { job, message }, job);
+
+async function orAlarm(
+  context: OpsContext,
+  job: Job,
+  work: (context: OpsContext) => Promise<CommandResult>,
+): Promise<CommandResult> {
   try {
-    return await makeBackup(context);
+    return await work(context);
   } catch (error) {
-    // The next process makes it again.
-    if (life.signal.aborted) throw error;
-    const message = error instanceof Error ? scrub(error.message).slice(0, 500) : "unknown";
-    await alarms.raise("BACKUP_FAILED", { message });
+    // The next process does it again.
+    if (context.life.signal.aborted) throw error;
+    await raise(context, job, error instanceof Error ? scrub(error.message).slice(0, 500) : "unknown");
     throw error;
   }
 }
@@ -144,8 +158,7 @@ async function contentsOf(db: Queries, tables: readonly string[], { life }: OpsC
 }
 const rowsIn = (tables: Tables) => Object.fromEntries(Object.entries(tables).map(([table, { rows }]) => [table, rows]));
 
-/** Restores the newest backup into an empty database on the same server, compares it, and removes it again. */
-export async function restoreTest(context: OpsContext): Promise<CommandResult> {
+async function restore(context: OpsContext): Promise<CommandResult> {
   const { env } = context;
   const started = Date.now();
   const name = (await finishedIn(env.BACKUP_DIR)).at(-1);
@@ -172,6 +185,8 @@ export async function restoreTest(context: OpsContext): Promise<CommandResult> {
         isDeepStrictEqual(restored[table], contents) ? [] : [{ table, expected: contents, restored: restored[table] }],
       );
       const passed = different.length === 0;
+      const tables = different.map(({ table }) => table).join(", ");
+      if (!passed) await raise(context, "restore-test", `The copy of the backup ${name} differs in ${tables}`);
       return { passed, summary: { name, seconds: secondsSince(started), rows: rowsIn(restored), different } };
     } finally {
       await copy.close();

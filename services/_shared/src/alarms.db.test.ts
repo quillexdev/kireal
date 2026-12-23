@@ -89,20 +89,25 @@ describe("messages about alarms", () => {
     expect(await stored()).toMatchObject([{ name: "AUTOPILOT_STOPPED", times: 3, detail: { step: "T5" } }]);
   });
 
-  it("go out again at once if nobody has heard the last one", async () => {
+  it("go out again at once if nobody has heard the last one, and whoever raises the alarm knows it", async () => {
     answer = 500;
-    await replica(webhook).raise("BACKUP_FAILED", {});
+    expect(await replica(webhook).raise("BACKUP_FAILED", {})).toBe(false);
     answer = 204;
-    await replica(webhook).raise("BACKUP_FAILED", {});
-    await replica(webhook).raise("BACKUP_FAILED", {});
+    expect(await replica(webhook).raise("BACKUP_FAILED", {})).toBe(true);
+    // Nothing is sent this time, because the last message is still fresh.
+    expect(await replica(webhook).raise("BACKUP_FAILED", {})).toBe(true);
     expect(messages).toHaveLength(2);
     expect(warnings).toEqual(["couldn't send an alarm"]);
+    // Without a webhook there's only the log, and that has it.
+    expect(await replica().raise("BACKUP_FAILED", {})).toBe(true);
   });
 
   it("still go out if the database doesn't answer, but not every time", async () => {
     await database.pool.query("drop table alarm_messages");
     const alone = replica(webhook);
-    for (const _ of [1, 2, 3]) await alone.raise("LOCK_DRIFT", {});
+    for (const _ of [1, 2, 3]) expect(await alone.raise("LOCK_DRIFT", {})).toBe(true);
     expect(messages).toHaveLength(1);
+    answer = 500;
+    expect(await alone.raise("LOCK_DRIFT", {}, "another token")).toBe(false);
   });
 });
