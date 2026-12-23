@@ -5,24 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { run } from "./run.ts";
+import { call } from "./testing.ts";
 
 const vector = (name: string) => fileURLToPath(new URL(`../../../engine/vectors/${name}`, import.meta.url));
 const hashes = JSON.parse(readFileSync(vector("hashes.json"), "utf8")) as Record<string, string>;
-const call = async (...argv: string[]) => {
-  let out = "";
-  let err = "";
-  const code = await run(argv, { out: (t) => (out += t), err: (t) => (err += t) });
-  return { code, out, err };
-};
 
 describe("recompute", () => {
   let api = "";
   const wrong = `0x${"ab".repeat(32)}`;
+  let isBusy = false;
   const server = createServer((request, response) => {
     const hash = /^\/v1\/reports\/(0x[0-9a-f]{64})\/snapshot$/.exec(request.url ?? "")?.[1];
     const name = Object.keys(hashes).find((key) => hashes[key] === hash) ?? (hash === wrong ? "S2" : undefined);
-    response.statusCode = name ? 200 : 404;
+    response.statusCode = isBusy ? 429 : name ? 200 : 404;
     response.end(name ? readFileSync(vector(`${name}.snapshot`)) : "");
   });
   beforeAll(async () => {
@@ -43,8 +38,17 @@ describe("recompute", () => {
     expect(err).toContain(wrong);
   });
   it("fails when the report doesn't exist", async () => {
-    expect((await call("recompute", `0x${"cd".repeat(32)}`, "--api", api)).code).toBe(1);
+    const unknown = `0x${"cd".repeat(32)}`;
+    const none = { code: 1, out: "", err: "Kireal has no report with this hash.\n" };
+    expect(await call("recompute", unknown, "--api", api)).toEqual(none);
     expect((await call("recompute", "no-such-file.snapshot")).code).toBe(1);
+    // Nothing listens on this port, so nobody knows whether the report exists.
+    const silent = await call("recompute", unknown, "--api", "http://127.0.0.1:9");
+    expect(silent).toEqual({ code: 69, out: "", err: "http://127.0.0.1:9 doesn't answer.\n" });
+    isBusy = true;
+    const busy = await call("recompute", unknown, "--api", api);
+    isBusy = false;
+    expect([busy.code, busy.err]).toEqual([69, expect.stringContaining("takes no more requests for now.")]);
   });
   it("uses the format's exit codes and prints nothing to stdout", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "kireal-")), "broken.snapshot");
@@ -76,5 +80,8 @@ describe("math", () => {
     expect((await call()).code).toBe(64);
     expect((await call("help")).code).toBe(0);
     expect((await call("recompute", "--what", "x")).code).toBe(64);
+    expect((await call("recompute", `0x${"ab".repeat(32)}`, "--api", "ftp://x")).err).toContain(
+      `"ftp://x" isn't a web address`,
+    );
   });
 });
