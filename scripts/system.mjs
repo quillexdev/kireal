@@ -38,8 +38,9 @@ import { siteVariablesOf, variablesOf } from "./variables.mjs";
 
 const CHECKOUT = fileURLToPath(new URL("..", import.meta.url));
 const WORK = "/work";
-/** A system takes up to 3 GB while its website is built or tested, and the workbench has 8. */
 const PLACES = [1, 2];
+/** What a system takes at most, while its website is built or tested. The workbench has 8 GB for everybody. */
+const NEEDS_BYTES = 3 * 2 ** 30;
 /** Every process that belongs to a system inherits this variable, so that none of them is left behind. */
 const MARK = "KIREAL_SYSTEM";
 
@@ -64,6 +65,7 @@ const say = (text) => console.log(`${((Date.now() - started) / 1_000).toFixed(0)
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const place = await takePlace();
+await waitForMemory();
 process.env[MARK] = String(place);
 const folder = join(WORK, `system-${place}`);
 const repo = join(folder, "repo");
@@ -139,6 +141,20 @@ async function takePlace() {
       if (isMine) return number;
     }
     if (!waited) console.log(`Waiting, because ${PLACES.length} other systems run`);
+    await pause(2_000);
+  }
+}
+
+/** Other jobs run on the workbench too. Without room for this system, the kernel would end one of them. */
+async function waitForMemory() {
+  const read = (name) => readFileSync(`/sys/fs/cgroup/memory.${name}`, "utf8").trim();
+  const free = () => {
+    // The system gives this back when somebody needs it: files that were read a while ago.
+    const [, files] = /^inactive_file (\d+)$/m.exec(read("stat")) ?? [];
+    return Number(read("max")) - Number(read("current")) + Number(files);
+  };
+  for (let waited = false; free() < NEEDS_BYTES; waited = true) {
+    if (!waited) console.log("Waiting, because other jobs use the memory");
     await pause(2_000);
   }
 }

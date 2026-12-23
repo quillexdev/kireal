@@ -3,14 +3,15 @@
 //   node scripts/wb.mjs @<script.sh> ...                    runs a script from this computer; "@file args" passes them
 //   node scripts/wb.mjs --at <ref> "<command>" ...
 //   node scripts/wb.mjs --dirty[=path,path] "<command>" ...  each command gets its own copy of HEAD, with the changes
-//                                                           of this computer that aren't committed yet
+//                                                           of this computer that aren't committed yet, and with
+//                                                           files in .run that are named
 //   node scripts/wb.mjs --detach "<command>" ...            prints JOB:<id>
 //   node scripts/wb.mjs status <job> | log <job> [lines] [n] | list | stop <job>
 //   node scripts/wb.mjs get <folder in /work> <folder here>   brings files here, such as pictures
 //   node scripts/wb.mjs fix          formats HEAD there, writes the vectors again, and applies the difference here
 // The full output goes to .run/wb/. The last lines and EXIT:<code> are printed.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 
@@ -95,6 +96,11 @@ if (dirty) {
   // Whatever differs from HEAD, staged or not. Files that are gone here are removed there too.
   const changed = list("diff", "--name-only", "--no-renames", "-z", "HEAD");
   const names = new Set([...changed, ...list("ls-files", "-z", "-o", "--exclude-standard")].filter(Boolean));
+  // Scripts for a single try live in .run, which git ignores. They're sent if they're named.
+  for (const path of dirty.filter((one) => one.startsWith(".run/"))) {
+    const isFile = statSync(path).isFile();
+    for (const name of isFile ? [path] : readdirSync(path).map((one) => `${path}/${one}`)) names.add(name);
+  }
   const files = [...names].map((name) => [
     name,
     existsSync(name) && statSync(name).isFile() ? readFileSync(name).toString("base64") : null,
