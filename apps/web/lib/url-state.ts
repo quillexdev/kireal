@@ -42,9 +42,8 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size > 0) return;
     window.removeEventListener("hashchange", forget);
     window.removeEventListener("pagehide", write);
-    // The next page has a URL of its own.
-    clearTimeout(timer);
-    waiting = null;
+    // An error can take the page away right after a key was pressed, and "Try again" brings it back from its URL.
+    write();
   };
 }
 

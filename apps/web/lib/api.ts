@@ -53,8 +53,12 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   throw new ApiError(code, response.status, requestId, wait > 0 ? wait : null, null, message);
 }
 
+/**
+ * Pages remember answers themselves (query.ts) and know when one is out of date. The browser would still give out its
+ * own copy for up to ten seconds, and somebody who has just anchored a report wouldn't see it.
+ */
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await (await send(path, init)).json()) as T;
+  return (await (await send(path, { cache: "no-cache", ...init })).json()) as T;
 }
 
 /** The question part of a path, without the values that aren't there. */

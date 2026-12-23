@@ -27,7 +27,7 @@ Semua rute dirender dinamis karena CSP memakai nonce. Yang di-cache adalah data,
 | `/security`, `/status`, `/terms`, `/privacy` | Informasi |
 | `/launch` | Hanya `rehearsal` dan `staging`. Production 404 |
 
-Navigasi atas: **Locks · Labs · Docs**, kolom cari token, dan tombol dompet (hanya di halaman yang membutuhkannya). Kaki halaman: Security, Status, Verify, API, GitHub, Terms, Privacy, alamat kontrak.
+Navigasi atas: **Locks · Labs · Docs**, kolom cari token (di halaman kunci petunjuknya `Find a token`, D-81), dan tombol dompet (hanya di halaman yang membutuhkannya). Kaki halaman: Security, Status, Verify, API, GitHub, Terms, Privacy, alamat kontrak.
 
 **Sebelum kontrak Kireal ada (`contractsReady = false`), atau sebelum canary mainnet lulus (`locksOpen = false`):** laporan, Labs, Verify, dan Docs bekerja penuh. `/locks` menampilkan `Locks aren't live on this network yet.` Tombol *Anchor* dan kolom hasil on-chain di Math explorer tidak dirender. Halaman menyesuaikan diri dalam 60 detik setelah kontrak ada, tanpa muat ulang.
 

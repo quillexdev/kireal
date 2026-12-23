@@ -21,8 +21,15 @@ function useSettled(value: string, ms: number): string {
   return settled;
 }
 
-/** Finds a token by address, symbol or name. The large one is the main thing on the first page. */
-export function TokenSearch({ large = false }: { readonly large?: boolean }) {
+interface TokenSearchProps {
+  /** The main thing on the first page. */
+  readonly large?: boolean;
+  /** What stands in the field while it's empty. */
+  readonly hint?: string | undefined;
+}
+
+/** Finds a token by address, symbol or name. */
+export function TokenSearch({ large = false, hint = PROMPT }: TokenSearchProps) {
   const router = useRouter();
   const path = usePathname();
   const id = useId();
@@ -82,8 +89,13 @@ export function TokenSearch({ large = false }: { readonly large?: boolean }) {
         <div
           className={`relative flex flex-1 rounded-control border border-line-strong bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-streak ${large ? "min-h-15 sm:border-r-0" : "min-h-11"}`}
         >
-          {/* The field lies above the icon, so a click there gets into it too. */}
-          <SearchIcon className={`absolute inset-y-0 my-auto text-muted ${large ? "left-4 size-6" : "left-3"}`} />
+          {/*
+            The field lies above the icon, so a click there gets into it too. On a phone there's only room for one of
+            them, and the words say more.
+          */}
+          <SearchIcon
+            className={`absolute inset-y-0 my-auto hidden text-muted ${large ? "left-4 size-6 sm:block" : "left-3 md:block"}`}
+          />
           <input
             ref={field}
             type="text"
@@ -96,7 +108,7 @@ export function TokenSearch({ large = false }: { readonly large?: boolean }) {
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder={PROMPT}
+            placeholder={hint}
             value={text}
             onChange={(event) => {
               setText(event.target.value);
@@ -105,7 +117,7 @@ export function TokenSearch({ large = false }: { readonly large?: boolean }) {
             }}
             onFocus={() => setOpen(true)}
             onKeyDown={move}
-            className={`relative w-full min-w-0 bg-transparent pr-3 text-ellipsis outline-none ${large ? "pl-13 text-17" : "pl-11 text-15"}`}
+            className={`relative w-full min-w-0 bg-transparent pr-1 text-ellipsis outline-none placeholder:tracking-[-0.015em] ${large ? "pl-4 text-17 sm:pr-3 sm:pl-13" : "pl-3 text-15 md:pr-2 md:pl-11"}`}
           />
         </div>
         {large && (

@@ -23,6 +23,7 @@ export function Header() {
   const path = usePathname();
   const config = useConfig();
   const isWithin = (place: string) => path === place || path.startsWith(`${place}/`);
+  const isLocks = isWithin("/locks");
   return (
     <header className="border-line border-b">
       {/* biome-ignore lint/a11y/useValidAnchor: it leads to a part of this page, and does so before the code is there */}
@@ -56,11 +57,12 @@ export function Header() {
         </nav>
         {path !== "/" && (
           <div className="flex w-full min-w-0 items-center gap-3 pt-1 pb-2 md:ml-auto md:w-auto md:py-0">
-            <div className="min-w-0 flex-1 md:w-80 md:flex-initial">
-              <TokenSearch />
+            <div className="min-w-0 flex-1 md:w-[22.5rem] md:flex-initial">
+              {/* Next to the wallet's button there's no room for more words on a phone. */}
+              <TokenSearch hint={isLocks ? "Find a token" : undefined} />
             </div>
             {/* Nobody needs a wallet as long as the locks are closed. */}
-            {isWithin("/locks") && config?.locksOpen && (
+            {isLocks && config?.locksOpen && (
               <div className="shrink-0">
                 <WalletButton />
               </div>

@@ -35,7 +35,7 @@ export function NumberField({ label, code, hint, error, value, isSigned, onChang
         className={`grid rounded-control border bg-surface focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-streak ${error ? "border-danger" : "border-line-strong"}`}
       >
         {/* This copy of the text gives the field its height. The space makes room for an empty line. */}
-        <span aria-hidden="true" className={`invisible ${TEXT}`}>
+        <span aria-hidden="true" data-copy-of-field="" className={`invisible ${TEXT}`}>
           {value}{" "}
         </span>
         <textarea
@@ -95,7 +95,7 @@ export function ChoiceField({ label, code, choices, value, onChange }: ChoiceFie
         {choices.map(([choice, meaning]) => (
           <label
             key={meaning}
-            className="flex min-h-11 flex-1 cursor-pointer items-center justify-center px-3 text-center text-15 hover:bg-surface has-checked:bg-ink has-checked:text-bg has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-streak"
+            className="flex min-h-11 flex-1 cursor-pointer items-center justify-center px-3 py-2 text-center text-15 leading-snug hover:bg-surface has-checked:bg-ink has-checked:text-bg has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-streak"
           >
             <input
               type="radio"

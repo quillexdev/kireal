@@ -1,6 +1,7 @@
 "use client";
 
 import { reportsAbi } from "@kireal/engine/abi";
+import { useEffect, useState } from "react";
 import { useReadContract } from "wagmi";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -19,6 +20,14 @@ function AnchorWith({ report, account }: { readonly report: Report; readonly acc
     args: [report.hash, account],
   });
   const isDone = state.at === "confirmed";
+  // How many anchors the page knew before this one. It shows the new one as soon as the index has it.
+  const [known, setKnown] = useState<number | null>(null);
+  const isMissing = known !== null && report.anchorCount <= known;
+  useEffect(() => {
+    if (!isMissing) return;
+    const timer = setInterval(() => invalidateQueries({ queryKey: ["report", report.hash] }), 2_500);
+    return () => clearInterval(timer);
+  }, [isMissing, report.hash]);
   const anchor = async () => {
     const receipt = await send({
       address: site.contracts.reports,
@@ -28,8 +37,7 @@ function AnchorWith({ report, account }: { readonly report: Report; readonly acc
     });
     if (!receipt) return;
     toast("Anchored on chain.", <TransactionLink hash={receipt.transactionHash} />);
-    // The page shows it as soon as the index has it.
-    setTimeout(() => invalidateQueries({ queryKey: ["report", report.hash] }), 4_000);
+    setKnown(report.anchorCount);
   };
   return (
     <div className="flex flex-col items-start gap-4">

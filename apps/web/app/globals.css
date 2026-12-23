@@ -203,6 +203,19 @@
   }
 }
 
+/*
+ * An iPhone zooms into the page when somebody touches a field with smaller letters, and doesn't zoom out again. This
+ * stands outside of all layers too. A copy of a field's text has to break its lines like the field itself.
+ */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  [data-copy-of-field] {
+    font-size: 1rem;
+  }
+}
+
 /* A slider like the weight on a balance: a thin rail with marks, and one solid block. */
 @utility slider {
   --thumb: 1.5rem;

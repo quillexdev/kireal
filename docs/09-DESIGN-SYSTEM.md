@@ -35,7 +35,7 @@ Tema mengikuti sistem, dengan pilihan di kaki halaman.
 | Judul dan UI | **Instrument Sans** 400/500/600 | Lewat `next/font`, di-host sendiri. **Berubah:** di dalam CSS (D-79) |
 | Alamat, hash, isi berkas | **JetBrains Mono** 400/500 | Tidak dipakai untuk label biasa |
 
-Skala: 13 / 15 / 17 / 22 / 30 / 42 / 64 px. Isi 17 px dengan tinggi baris 1,55. Kalimat jawaban 30–42 px, 500, tinggi baris 1,2. Angka memakai `tabular-nums`. Lebar baca maksimal 66 karakter. Label memakai *sentence case*.
+Skala: 13 / 15 / 17 / 22 / 30 / 42 / 64 px. Isi 17 px dengan tinggi baris 1,55. Kalimat jawaban 30–42 px, 500, tinggi baris 1,2. Angka memakai `tabular-nums`. Lebar baca maksimal 66 karakter. Label memakai *sentence case*. **Berubah:** di layar sentuh, huruf dalam kolom isian 16 px (D-81).
 
 ## 4. Ruang dan bentuk
 
