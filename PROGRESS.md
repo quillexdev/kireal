@@ -5,18 +5,28 @@ Run 1. This file is enough for a new session to continue. Details per step are i
 ## Now
 
 - **Step:** S8, the website
-- **Done in this session, all pushed:** the repairs that came out of a first pass of S11 over all documents
-  (`reports/run-1/trace/`) in the services, the jobs, the autopilot, the commands and the contracts. Each group had an
-  author and a fresh reviewer, and was checked alone on the pushed version (D-95 to D-111)
+- **Blocked since 31 December 2026:** the Railway login on this computer belongs to another account, which answers "Not
+  Authorized" for Kireal's project, and all public addresses on Railway answer 404. Nobody could look whether the project
+  still exists. The owner has to sign in with the account that made it (`railway login`; it was signed in as quillexdev
+  before). Until then there is no workbench, no temporary system and no deployment, so **no test suite can run**
+- **Not tested yet:** everything after `b117121`. The code was read, the trace files only in part, and Vercel's build with its
+  type check passes for `apps/web`. Formatting, the types of the services, and the unit, database, contract and browser suites haven't run on it
+- **Repairs of the first pass of S11** (`reports/run-1/trace/`): D-95 to D-111, D-113 and D-114. The website's part is
+  committed now. Some rows still say "doesn't conform" although the code has changed since, for example 00-1-8, 00-1-10,
+  00-1-11, 01-5-5 and 08-4-24. S11 has to compare all of them again
 - **Contracts:** `create` refuses a token that the contract already has too little of, and a release has to take tokens
   out of it (D-100). Before that, somebody could record locks that nobody had paid for, and other people's tokens would
   have paid them. The code ends with a hash of its source (D-101), and `contracts/code.json` has the hashes of the code
   that was tested. After the deployment nothing in `contracts/src` may change, not even a comment
-- **At work in the background:** the workflow `website-findings` changes `apps/web` and
-  `services/ops/src/acceptance/{web,content}` without committing. Each of its groups has an author and a fresh reviewer.
-  If it was interrupted, `git status` shows what is there, and it has to be reviewed before it's committed
-- **Next action:** integrate the website in small commits, add `covered` (does the lock contract have what its locks are
-  owed?), run every suite on a temporary system, look at every picture, write `reports/run-1/S8.md`
+- **Next action:** once Railway answers, run `node scripts/railway.mjs status`. Then run formatting, types, unit, database
+  and contract suites of `main` on the workbench, every browser suite on temporary systems, and repair what they find.
+  Look at every picture, and write `reports/run-1/S8.md`. The cases L6, W3-history, W3-newest, W3-unlocks, W7, W8, W10,
+  W11-create, W11-release and W14-locks have never run on this code. The workbench needs a new deployment for its new
+  `bootId`. `SUITES` and `CANARY_GAS` in `services/ops/src/autopilot` have to be measured again with the new cases
+- **Seen on a preview without the API** (31 December): first page, docs, labs, verify, security, terms, privacy, status,
+  launch, locks and the page for wrong addresses, some at 360 px and some wider, most in only one theme. Pages with a report, a
+  token or a lock need the API, so nobody has seen those in this state. The console shows blocked inline styles there. The
+  site's own HTML has none, and the only foreign element is Vercel's toolbar for previews, so they most likely come from it
 - **Before S11 can pass:** `reports/run-1/S11.md` has to name what nobody independent has tried. Two of the three
   reviewers of the contracts (theft, and tokens that get trapped) were stopped by Anthropic's safeguards for cyber
   security before they could report, and they aren't started again in other words. The auditor and the judge finished
