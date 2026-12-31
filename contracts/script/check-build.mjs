@@ -8,9 +8,9 @@ import { keccak256 } from "viem";
 import { locksAbi, mathAbi, reportsAbi } from "../../packages/engine/src/abi.ts";
 
 const compiler = "0.8.30+commit.73712a01";
-/** Errors from OpenZeppelin that docs/17 section 4 names next to KirealLocks' own. */
+/** An error from OpenZeppelin that docs/17 section 4 doesn't list. Only a token that calls back can cause it. */
 const inherited = {
-  KirealLocks: ["error ReentrancyGuardReentrantCall()", "error SafeERC20FailedOperation(address token)"],
+  KirealLocks: ["error ReentrancyGuardReentrantCall()"],
 };
 
 const parameter = (p, indexed) => {

@@ -48,6 +48,7 @@ export const locksAbi = parseAbi([
   "error NothingToRelease()",
   "error NotTransferable()",
   "error NotBeneficiary()",
+  "error SafeERC20FailedOperation(address token)",
 ]);
 
 export const reportsAbi = parseAbi([
