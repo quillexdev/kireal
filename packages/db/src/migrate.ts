@@ -8,6 +8,8 @@ import corrections from "../migrations/0005_corrections.sql";
 import alarmMessages from "../migrations/0006_alarm_messages.sql";
 import anchorBlocks from "../migrations/0007_anchor_blocks.sql";
 import lastingEvents from "../migrations/0008_lasting_events.sql";
+import unsentAlarms from "../migrations/0009_unsent_alarms.sql";
+import cursorAddresses from "../migrations/0010_cursor_addresses.sql";
 import { LOCKS } from "./lock.ts";
 
 /** Migrations only go forward. A released file never changes, and each one works with the previous version's code. */
@@ -20,6 +22,8 @@ export const MIGRATIONS: readonly { readonly version: number; readonly name: str
   { version: 6, name: "alarm_messages", sql: alarmMessages },
   { version: 7, name: "anchor_blocks", sql: anchorBlocks },
   { version: 8, name: "lasting_events", sql: lastingEvents },
+  { version: 9, name: "unsent_alarms", sql: unsentAlarms },
+  { version: 10, name: "cursor_addresses", sql: cursorAddresses },
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

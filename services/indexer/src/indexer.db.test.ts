@@ -626,6 +626,88 @@ describe("indexer", () => {
     expect(indexer.states.get("locks")?.state).toBe("live");
   });
 
+  it("begins again if its contracts have been deployed again, and keeps nothing of the old ones", async () => {
+    const [newLocks, newReports] = [account(700), account(800)];
+    const at = (address: Address, event: Event) => ({
+      ...event,
+      address,
+      transactionHash: keccak256(event.transactionHash),
+    });
+    const newStreams = (chain: FakeChain) => {
+      const reader = () => new LogReader([], { clients: [chain.client] });
+      const [pools] = streamsOf(chain);
+      const times = blockTimes(chain.client);
+      return [
+        pools as Stream,
+        lockStream(newLocks, 0n, reader(), times),
+        anchorStream(newReports, 0n, reader(), times),
+      ];
+    };
+    // The new contracts are there before the indexer knows their addresses, or after that.
+    for (const isEarly of [true, false]) {
+      const chain = new FakeChain(randomFrom(31));
+      chain.mine(80);
+      chain.safe = 60;
+      await new Indexer(chain, database).catchUp();
+      const before = await contents(database);
+      for (const rows of Object.values(before)) expect(rows.length).toBeGreaterThan(5);
+      const use = () => {
+        for (const id of [1n, 2n]) chain.add([at(newLocks, created(id)), at(newReports, anchored(id))]);
+        chain.add([at(newLocks, released(2n, 1n))]);
+      };
+      const first = chain.blocks.length;
+      if (isEarly) use();
+      else chain.deployed = first + 1;
+      chain.add([]);
+      await new Indexer(chain, database).catchUp();
+      expect((await contents(database)).locks).toEqual(before.locks);
+
+      if (!isEarly) {
+        chain.blocks.length = first;
+        await new Indexer(chain, database, newStreams(chain)).catchUp();
+        expect(await contents(database)).toEqual({ ...before, locks: [], events: [], anchors: [] });
+        chain.add([]);
+        chain.add([]);
+        use();
+        chain.add([]);
+      }
+      const indexer = new Indexer(chain, database, newStreams(chain));
+      await indexer.catchUp();
+      expect(indexer.leftOut).toEqual([]);
+      const { pools, locks, events, anchors } = await contents(database);
+      expect(pools).toEqual(before.pools);
+      expect(locks.map(({ id, released }) => [id, released])).toEqual([
+        [1n, 0n],
+        [2n, 1n],
+      ]);
+      expect([events.length, anchors.length]).toEqual([3, 2]);
+      expect(await contentsAnew(chain, newStreams(chain))).toEqual({ pools, locks, events, anchors });
+      const cursors = await database.db.select().from(chainCursors).orderBy(asc(chainCursors.stream));
+      expect(cursors.map(({ stream, address }) => [stream, address])).toEqual([
+        ["locks", newLocks],
+        ["reports", newReports],
+        ["v4-pools", poolManager],
+      ]);
+      await database.pool.query("truncate chain_cursors, v4_pools, locks, lock_events, anchors");
+    }
+  });
+
+  it("goes on with a cursor that an older version wrote, which didn't say its contract", async () => {
+    const chain = new FakeChain(randomFrom(32));
+    chain.mine(40);
+    chain.safe = 20;
+    await new Indexer(chain, database).catchUp();
+    await database.pool.query("update chain_cursors set address = null");
+    const before = await contents(database);
+    chain.safe = 30;
+    const { calls, stream } = watch(streamsOf(chain, 100n, 100n)[1] as Stream);
+    await new Indexer(chain, database, [stream]).catchUp();
+    expect(calls[0]).toBe("read 21-30");
+    expect(await contents(database)).toEqual(before);
+    const [cursor] = await database.db.select().from(chainCursors).where(eq(chainCursors.stream, "locks"));
+    expect(cursor?.address).toBe(LOCKS);
+  });
+
   it("repairs wrong, missing and invented rows once somebody sets its cursors back", async () => {
     const chain = new FakeChain(randomFrom(7));
     chain.mine(150);

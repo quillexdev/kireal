@@ -119,13 +119,23 @@ it("repeats an alarm after a day while the service stays away", async () => {
 });
 
 it("tries again at the next look if the webhook doesn't take a message", async () => {
-  [status, refused] = [503, 2];
+  // Each look tries twice: with a new alarm, and with the old message.
+  [status, refused] = [503, 3];
   void watchServices(withWebhook(), { everyMs: 1 });
   await until(() => expect(looks.length).toBeGreaterThan(9));
   expect(looks.slice(0, 9)).toEqual([0, 0, 0, 1, 2, 3, 3, 3, 3]);
-  expect(messages).toHaveLength(3);
+  expect(messages).toHaveLength(4);
   status = 200;
   await until(() => expect(test.lines.filter(isBack)).toHaveLength(1));
+});
+
+it("sends the messages of the other services that nobody has got", async () => {
+  const nowhere = new Alarms("staging", test.context.log, database.db, "http://127.0.0.1:1");
+  await nowhere.raise("ENGINES_DISAGREE", { b: "OVERFLOW" }, "0xabc");
+  void watchServices(withWebhook(), { everyMs: 1 });
+  await until(() => expect(messages).toHaveLength(1));
+  await until(() => expect(looks.length).toBeGreaterThan(5));
+  expect(messages).toEqual([expect.stringContaining("ENGINES_DISAGREE in staging. b: OVERFLOW Raised at 2")]);
 });
 
 it("works while the database is down, and then doesn't guess how the others are", async () => {

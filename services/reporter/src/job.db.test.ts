@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { alarms, reportFailures, reportStages, reports } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
 import { KirealError } from "@kireal/engine";
@@ -29,6 +30,7 @@ const run = (make: JobOptions["make"]) => {
   return runJob({ db, log, alarms: new Alarms("staging", log, db, undefined), make }, ID, ETH_REPORT);
 };
 const raised = async () => (await database.db.select().from(alarms)).map(({ name }) => name);
+const engines = () => new EnginesDisagree(vector("S5.snapshot"), "0x01", "OVERFLOW");
 const failures = () => database.db.select().from(reportFailures);
 
 describe("a job", () => {
@@ -53,7 +55,7 @@ describe("a job", () => {
     const report = finished("S2");
     const differs: FinishedReport = { ...report, check: { ...report.check, status: "differs" } };
     expect(await run(async () => differs)).toEqual({ hash: report.hash });
-    await expect.poll(raised).toEqual(["CHECK_DIFFERS"]);
+    expect(await raised()).toEqual(["CHECK_DIFFERS"]);
     expect(await database.db.select().from(reports)).toMatchObject([{ chainCheck: "differs" }]);
   });
 
@@ -66,16 +68,47 @@ describe("a job", () => {
     // It's a fact about the token, and nothing that we have to look into.
     expect(lines.map(({ level, text }) => [level, text])).toEqual([["info", "no report"]]);
 
-    const engines = new EnginesDisagree(vector("S5.snapshot"), "0x01", "OVERFLOW");
-    expect(await run(() => Promise.reject(engines))).toMatchObject({ error: { code: "ENGINES_DISAGREE" } });
-    await expect.poll(raised).toEqual(["ENGINES_DISAGREE"]);
+    expect(await run(() => Promise.reject(engines()))).toMatchObject({ error: { code: "ENGINES_DISAGREE" } });
+    expect(await raised()).toEqual(["ENGINES_DISAGREE"]);
+  });
+
+  it("says in the log and in the alarm under which number the snapshot of a failure is kept", async () => {
+    await run(() => Promise.reject(new KirealError("NO_POOLS")));
+    await run(() => Promise.reject(engines()));
+    const ids = (await failures()).map(({ id }) => id).sort((a, b) => a - b);
+    expect(ids).toHaveLength(2);
+    const said = lines.filter(({ text }) => text === "no report");
+    expect(said.map(({ fields }) => fields.failure)).toEqual(ids);
+    const [alarm] = await database.db.select().from(alarms);
+    expect(alarm?.detail).toMatchObject({ token: TOKEN, quote: "ETH", b: "OVERFLOW", failure: ids[1] });
+  });
+
+  it("isn't over before its alarm is on its way, because a process that has to stop only waits for its jobs", async () => {
+    const report = finished("S2");
+    for (const make of [
+      async () => ({ ...report, check: { ...report.check, status: "differs" as const } }),
+      () => Promise.reject(engines()),
+    ]) {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      const raise = vi.spyOn(Alarms.prototype, "raise").mockReturnValueOnce(promise);
+      let isOver = false;
+      const job = run(make).then(() => {
+        isOver = true;
+      });
+      await expect.poll(() => raise.mock.calls.length).toBe(1);
+      await sleep(100);
+      expect(isOver).toBe(false);
+      resolve(false);
+      await job;
+      raise.mockRestore();
+    }
   });
 
   it("has a quiet time for the alarms of each token, so that one doesn't hide another", async () => {
     const raise = vi.spyOn(Alarms.prototype, "raise");
     const report = finished("S2");
     await run(async () => ({ ...report, check: { ...report.check, status: "differs" } }));
-    await run(() => Promise.reject(new EnginesDisagree(vector("S5.snapshot"), "0x01", "OVERFLOW")));
+    await run(() => Promise.reject(engines()));
     expect(raise.mock.calls.map(([name, , about]) => [name, about])).toEqual([
       ["CHECK_DIFFERS", TOKEN],
       ["ENGINES_DISAGREE", TOKEN],
@@ -104,8 +137,9 @@ describe("a job", () => {
     lines = [];
     expect(await run(async () => finished("S2"))).toEqual({ error: { code: "INTERNAL", detail: {} } });
     expect(lines.map(({ level, text }) => [level, text])).toEqual([
-      ["error", "no report"],
       ["error", "couldn't store the failure"],
+      ["error", "no report"],
     ]);
+    expect(lines[1]?.fields).toMatchObject({ code: "INTERNAL", failure: null, err: expect.any(Error) });
   });
 });

@@ -36,6 +36,8 @@ export const chainCursors = pgTable("chain_cursors", {
   nextBlock: block("next_block").notNull(),
   headBlock: block("head_block").notNull(),
   updatedAt: time("updated_at").notNull().defaultNow(),
+  /** The contract that the rows are about. Null if an older version wrote the cursor. */
+  address: address("address"),
 });
 
 export const tokens = pgTable("tokens", {
@@ -188,6 +190,8 @@ export const alarmMessages = pgTable(
     name: text("name").notNull(),
     about: text("about").notNull(),
     sentAt: time("sent_at").notNull().defaultNow(),
+    /** The text, until the webhook has taken it. */
+    unsent: text("unsent"),
   },
   (table) => [primaryKey({ columns: [table.name, table.about] })],
 );

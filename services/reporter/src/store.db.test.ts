@@ -129,9 +129,9 @@ describe("a stored failure", () => {
 
   it("keeps the snapshot if the engines disagreed", async () => {
     const file = vector("S5.snapshot");
-    await storeFailure(database.db, ETH_REPORT, new EnginesDisagree(file, "0x01", "OVERFLOW"));
+    const id = await storeFailure(database.db, ETH_REPORT, new EnginesDisagree(file, "0x01", "OVERFLOW"));
     const [row] = await failures();
-    expect(row).toMatchObject({ token: TOKEN, quote: "ETH", code: "ENGINES_DISAGREE" });
+    expect(row).toMatchObject({ id, token: TOKEN, quote: "ETH", code: "ENGINES_DISAGREE" });
     const { snapshotGzip, ...detail } = (row?.detail ?? {}) as { snapshotGzip: string };
     expect(detail).toEqual({ a: "0x01", b: "OVERFLOW" });
     expect(same(Buffer.from(snapshotGzip, "base64"), file)).toBe(true);

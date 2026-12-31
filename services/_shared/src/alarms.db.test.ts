@@ -12,11 +12,14 @@ let warnings: string[];
 /** What arrived at the webhook, and what the webhook answers. */
 let messages: string[];
 let answer: number;
+/** Some messages that it doesn't take in any case. */
+let refuses: (text: string) => boolean;
 const server = createServer(async (request, response) => {
   let body = "";
   for await (const part of request) body += part;
-  messages.push(JSON.parse(body).text);
-  response.writeHead(answer).end();
+  const { text } = JSON.parse(body);
+  messages.push(text);
+  response.writeHead(refuses(text) ? 400 : answer).end();
 });
 let webhook: string;
 beforeAll(async () => {
@@ -27,7 +30,7 @@ beforeAll(async () => {
 afterAll(() => server.close());
 beforeEach(async () => {
   database = await createTestDatabase(inject("databaseUrl"));
-  [warnings, messages, answer] = [[], [], 204];
+  [warnings, messages, answer, refuses] = [[], [], 204, () => false];
 });
 afterEach(() => database.close());
 
@@ -100,6 +103,68 @@ describe("messages about alarms", () => {
     expect(warnings).toEqual(["couldn't send an alarm"]);
     // Without a webhook there's only the log, and that has it.
     expect(await replica().raise("BACKUP_FAILED", {})).toBe(true);
+  });
+
+  const sendAgain = () => Promise.all([1, 2, 3].map(() => replica(webhook).sendAgain()));
+
+  it("are kept until somebody has them, and go out again even if nothing raises the alarm once more", async () => {
+    answer = 500;
+    expect(await replica(webhook).raise("ENGINES_DISAGREE", { a: "0x1" }, "0xabc")).toBe(false);
+    await replica(webhook).sendAgain();
+    answer = 204;
+    // Whichever process looks for them first sends them, and only that one.
+    await sendAgain();
+    await sendAgain();
+    const old = expect.stringMatching(
+      /^\[critical\] ENGINES_DISAGREE in production\. a: 0x1 Raised at 20[-0-9T:.]+Z, but it couldn't be sent then\.$/,
+    );
+    expect(messages).toEqual(["[critical] ENGINES_DISAGREE in production. a: 0x1", old, old]);
+    // The quiet time begins when people have it.
+    expect(await replica(webhook).raise("ENGINES_DISAGREE", { a: "0x1" }, "0xabc")).toBe(true);
+    expect(messages).toHaveLength(3);
+  });
+
+  it("go out later if their process ended while the webhook was still thinking", async () => {
+    let arrived = () => {};
+    const isThere = new Promise<void>((done) => {
+      arrived = done;
+    });
+    const slow = createServer(() => arrived()).listen(0, "127.0.0.1");
+    await once(slow, "listening");
+    // It never gets an answer, and what comes after the time limit doesn't happen in a process that is gone.
+    const raised = replica(`http://127.0.0.1:${(slow.address() as AddressInfo).port}`).raise("CHECK_DIFFERS", {});
+    await isThere;
+    // Until then, nobody else sends it, because the process may still wait.
+    await sendAgain();
+    expect(messages).toEqual([]);
+    await later(1);
+    await sendAgain();
+    expect(messages).toEqual([expect.stringContaining("CHECK_DIFFERS in production. ")]);
+    slow.closeAllConnections();
+    slow.close();
+    await raised;
+  });
+
+  it("don't wait for one that the webhook never takes", async () => {
+    answer = 500;
+    for (const about of ["one", "two", "three"]) await replica(webhook).raise("LOCK_DRIFT", { about }, about);
+    refuses = (text) => text.includes("two");
+    [answer, messages] = [204, []];
+    await replica(webhook).sendAgain();
+    await replica(webhook).sendAgain();
+    const about = messages.map((text) => /about: (\w+)/.exec(text)?.[1]);
+    expect(about.sort()).toEqual(["one", "three", "two", "two"]);
+  });
+
+  it("don't disturb anybody who looks for them without the database, or has no webhook", async () => {
+    answer = 500;
+    await replica(webhook).raise("LOCK_DRIFT", {});
+    await replica().sendAgain();
+    expect(messages).toHaveLength(1);
+    await database.pool.query("drop table alarm_messages");
+    warnings = [];
+    await replica(webhook).sendAgain();
+    expect(warnings).toEqual(["couldn't look for messages that nobody has got"]);
   });
 
   it("still go out if the database doesn't answer, but not every time", async () => {

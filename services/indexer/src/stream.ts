@@ -42,6 +42,8 @@ export interface Stream {
   readonly firstBlock: bigint;
   /** Reads from `from` up to at most `to`, as much as a node gives out at once. */
   read(from: bigint, to: bigint, signal: AbortSignal): Promise<Reading>;
+  /** Removes all of its rows. */
+  clear(tx: Queries): Promise<void>;
 }
 /** What every log says about its place, whatever its event is. */
 interface Place {
@@ -80,6 +82,7 @@ export function eventStream<const E extends readonly AbiEvent[]>(options: {
       };
       return { ...reading, blocks, store };
     },
+    clear: (tx) => replace(tx, { from: 0n, to: null }, []),
   };
 }
 
@@ -161,14 +164,14 @@ async function advance(stream: Stream, options: RoundOptions, last: Seen): Promi
     await reading.store(tx, range);
   };
   const [safe, head] = await Promise.all([readBlock(client, "safe"), readBlock(client, "latest")]);
-  const [row] = await db.select().from(chainCursors).where(eq(chainCursors.stream, stream.name));
+  const row = await cursorOf(stream, db);
   // Before the first event, look whether there is a contract at all. Events can't be older than the contract, so the
   // cursor may follow the head until it appears.
   if (!row || row.nextBlock === row.firstBlock) {
     const code = await client.getCode({ address: stream.address, blockNumber: head.number });
     if (code === undefined || code === "0x") {
       const next = head.number + 1n;
-      await saveCursor(db, stream.name, { firstBlock: next, nextBlock: next, headBlock: head.number });
+      await saveCursor(db, stream, { firstBlock: next, nextBlock: next, headBlock: head.number });
       report(stream.name, { state: "waiting", next, safe: safe.number, head: head.number });
       return { more: false, seen: NOTHING };
     }
@@ -194,7 +197,7 @@ async function advance(stream: Stream, options: RoundOptions, last: Seen): Promi
       const cursor = { firstBlock: first, nextBlock: from, headBlock };
       await db.transaction(async (tx) => {
         if (!isRight) await store(tx, reading, range);
-        await saveCursor(tx, stream.name, cursor);
+        await saveCursor(tx, stream, cursor);
       });
       const state = from <= safe.number ? "catching-up" : "live";
       report(stream.name, { state, next: from, safe: safe.number, head: head.number });
@@ -230,7 +233,7 @@ async function advance(stream: Stream, options: RoundOptions, last: Seen): Promi
           await store(tx, part, part.range);
         }
       }
-      await saveCursor(tx, stream.name, { firstBlock: first, nextBlock: next, headBlock: to });
+      await saveCursor(tx, stream, { firstBlock: first, nextBlock: next, headBlock: to });
     });
     seen = { next, blocks, isStored: true };
   }
@@ -263,19 +266,34 @@ async function firstChange(
 const smaller = (a: bigint, b: bigint) => (a < b ? a : b);
 
 /**
+ * Where a stream goes on. If its rows are about another contract, because Kireal's contracts have been deployed again,
+ * they go, and the stream begins like a new one.
+ */
+async function cursorOf({ name, address, clear }: Stream, db: Database) {
+  const isOwn = eq(chainCursors.stream, name);
+  const [row] = await db.select().from(chainCursors).where(isOwn);
+  if (!row || row.address === null || row.address === address) return row;
+  await db.transaction(async (tx) => {
+    await clear(tx);
+    await tx.delete(chainCursors).where(isOwn);
+  });
+  return undefined;
+}
+
+/**
  * `updated_at` says when the index last got further, and not when somebody last looked. Otherwise nobody would notice a
  * node that goes on answering with the same block.
  */
 async function saveCursor(
   tx: Queries,
-  stream: string,
+  { name, address }: Stream,
   values: { firstBlock: bigint; nextBlock: bigint; headBlock: bigint },
 ): Promise<void> {
-  const row = { ...values, updatedAt: sql`now()` };
+  const row = { ...values, address, updatedAt: sql`now()` };
   const { nextBlock, headBlock } = chainCursors;
   await tx
     .insert(chainCursors)
-    .values({ stream, ...row })
+    .values({ stream: name, ...row })
     .onConflictDoUpdate({
       target: chainCursors.stream,
       set: row,

@@ -39,6 +39,8 @@ type Memory = z.infer<typeof memorySchema>;
  *
  * An autopilot that loses its database ends, and each one after it waits for the database in vain and ends as well. So
  * this has to start before that wait, and what it knows is on the volume: none of them lives long enough for three looks.
+ *
+ * Nothing else runs all the time and has the webhook, so it also sends the messages of all services that nobody has got.
  */
 export async function watchServices(
   context: OpsContext,
@@ -68,6 +70,7 @@ export async function watchServices(
       if (await alarms.raise("SERVICE_DOWN", { service, reason, since }, service)) outage.toldAt = Date.now();
     }
     await remember(context, { lookedAt: Date.now(), outages: Object.fromEntries(outages) });
+    await alarms.sendAgain();
   }
 }
 

@@ -32,6 +32,7 @@ export async function runJob(
       .then(() => storeStage(db, id, stage, block))
       .catch((err) => log.warn({ err }, "couldn't write the stage"));
   };
+  let alarm: Promise<unknown> | undefined;
   try {
     const report = await make(request, onStage, log);
     await storeReport(db, request, report);
@@ -39,18 +40,23 @@ export async function runJob(
     const { sources, requests, ms } = meta;
     log.info({ reportHash: hash, block: snapshot.block, check: check.status, sources, requests, ms }, "report");
     if (check.status === "differs")
-      void alarms.raise("CHECK_DIFFERS", { reportHash: hash, token: request.token }, request.token);
+      alarm = alarms.raise("CHECK_DIFFERS", { reportHash: hash, token: request.token }, request.token);
     return { hash };
   } catch (cause) {
     // Whatever it was, somebody waits for an answer, and the queue would only do the same thing again.
     const known = cause instanceof KirealError && isApiCode(cause.code);
     const error = (known ? cause : new KirealError("INTERNAL", {}, { cause })) as KirealError & { code: ApiCode };
     const { code, detail } = error;
-    log[OWN_FAILURES.includes(code) ? "error" : "info"]({ code, detail, err: error.cause }, "no report");
-    if (code === "ENGINES_DISAGREE") void alarms.raise(code, { ...request, ...detail }, request.token);
-    await storeFailure(db, request, error).catch((err) => log.error({ err }, "couldn't store the failure"));
+    // With this number, `ops failure-snapshot` finds the snapshot.
+    const failure = await storeFailure(db, request, error).catch((err) => {
+      log.error({ err }, "couldn't store the failure");
+      return null;
+    });
+    log[OWN_FAILURES.includes(code) ? "error" : "info"]({ code, detail, failure, err: error.cause }, "no report");
+    if (code === "ENGINES_DISAGREE") alarm = alarms.raise(code, { ...request, ...detail, failure }, request.token);
     return { error: { code, detail } };
   } finally {
-    await stages;
+    // A process that has to stop waits for its jobs, and for nothing else.
+    await Promise.all([stages, alarm]);
   }
 }

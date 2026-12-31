@@ -67,17 +67,25 @@ export async function storeReport(db: Database, { quote }: ReportRequest, report
   });
 }
 
-/** Keeps a failure for a month. If the engines disagreed, the snapshot is all that is needed to find out why. */
-export async function storeFailure(db: Database, request: ReportRequest, error: KirealError): Promise<void> {
+/**
+ * Keeps a failure for a month, and returns its number. If the engines disagreed, the snapshot is all that is needed to
+ * find out why.
+ */
+export async function storeFailure(db: Database, request: ReportRequest, error: KirealError): Promise<number | null> {
   const snapshot = error instanceof EnginesDisagree ? { snapshotGzip: await base64(error.snapshotFile) } : {};
   const detail = jsonValue({ ...error.detail, ...snapshot });
-  await db.insert(reportFailures).values({ ...request, code: error.code, detail });
+  const [stored] = await db
+    .insert(reportFailures)
+    .values({ ...request, code: error.code, detail })
+    .returning({ id: reportFailures.id });
   const status = error.code === "NOT_ERC20" ? "not_erc20" : error.code === "BAD_DECIMALS" ? "bad_decimals" : null;
-  if (status === null) return;
-  await db
-    .insert(tokens)
-    .values({ address: request.token, status })
-    .onConflictDoUpdate({ target: tokens.address, set: { status } });
+  if (status !== null) {
+    await db
+      .insert(tokens)
+      .values({ address: request.token, status })
+      .onConflictDoUpdate({ target: tokens.address, set: { status } });
+  }
+  return stored?.id ?? null;
 }
 const base64 = async (bytes: Uint8Array) => (await compress(bytes)).toString("base64");
 

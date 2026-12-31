@@ -1,6 +1,6 @@
 import type { Queries } from "@kireal/db";
 import { alarmMessages, alarms } from "@kireal/db/schema";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lt, sql } from "drizzle-orm";
 import { jsonValue } from "./json.ts";
 import type { Log } from "./log.ts";
 
@@ -27,6 +27,10 @@ type Detail = Readonly<Record<string, unknown>>;
 
 /** The same alarm about the same thing goes to the webhook again only after this long. */
 const QUIET_MINUTES = 15;
+/** So many messages that nobody has got are tried at once. */
+const MOST_AGAIN = 10;
+/** Their process still waits for the webhook if they are younger than this. */
+const isLeft = and(isNotNull(alarmMessages.unsent), lt(alarmMessages.sentAt, sql`now() - interval '1 minute'`));
 
 /** Tells people about trouble: in the log, in the database, and through a webhook if there is one. */
 export class Alarms {
@@ -62,20 +66,21 @@ export class Alarms {
 
   /**
    * Whether it's time to tell people again. Only one of all processes gets a yes, and the database remembers it, so a
-   * service that starts over and over doesn't repeat itself either.
+   * service that starts over and over doesn't repeat itself either. It keeps the text too, until the webhook has it.
    */
-  private async claim(name: AlarmName, about: string): Promise<boolean> {
+  private async claim(name: AlarmName, about: string, text: string): Promise<boolean> {
     const key = `${name} ${about}`;
     const isQuiet = Date.now() - (this.sent.get(key) ?? 0) < QUIET_MINUTES * 60_000;
     // Before anything is awaited, so that two alarms in the same moment don't both see that nothing was sent.
     if (!isQuiet) this.sent.set(key, Date.now());
+    const unsent = `${text} Raised at ${new Date().toISOString()}, but it couldn't be sent then.`;
     try {
       const claimed = await this.db
         .insert(alarmMessages)
-        .values({ name, about })
+        .values({ name, about, unsent })
         .onConflictDoUpdate({
           target: [alarmMessages.name, alarmMessages.about],
-          set: { sentAt: sql`now()` },
+          set: { sentAt: sql`now()`, unsent },
           setWhere: lt(alarmMessages.sentAt, sql`now() - make_interval(mins => ${QUIET_MINUTES})`),
         })
         .returning({ name: alarmMessages.name });
@@ -84,22 +89,59 @@ export class Alarms {
       return !isQuiet;
     }
   }
-  /** Nobody heard it, so the next one may try again at once. */
-  private async release(name: AlarmName, about: string): Promise<void> {
-    this.sent.delete(`${name} ${about}`);
+  /** Writes down whether people have it. If they don't, the next message about the same thing may go out at once. */
+  private async settle(name: string, about: string, isHeard: boolean): Promise<void> {
+    if (!isHeard) this.sent.delete(`${name} ${about}`);
     try {
-      await this.db.delete(alarmMessages).where(and(eq(alarmMessages.name, name), eq(alarmMessages.about, about)));
+      await this.db
+        .update(alarmMessages)
+        .set(isHeard ? { unsent: null } : { sentAt: sql`'epoch'` })
+        .where(and(eq(alarmMessages.name, name), eq(alarmMessages.about, about)));
     } catch {
-      // Then the next message about this has to wait until the quiet time is over.
+      // Then a message comes twice, or the next one waits until the quiet time is over.
     }
   }
 
   private async send(name: AlarmName, detail: Detail, about: string): Promise<boolean> {
-    if (!this.webhook || !(await this.claim(name, about))) return true;
+    if (!this.webhook) return true;
     const facts = Object.entries(detail).map(([key, value]) => `${key}: ${String(value)}`);
     const text = `[${LEVELS[name]}] ${name} in ${this.where}. ${facts.join(", ")}`.slice(0, 1_500);
+    if (!(await this.claim(name, about, text))) return true;
+    const isHeard = await this.post(this.webhook, text);
+    await this.settle(name, about, isHeard);
+    return isHeard;
+  }
+
+  /**
+   * Sends what the webhook didn't take, and what a process had no time to send before it ended. A message can come twice
+   * this way, but none is lost while the database is there. It never fails.
+   */
+  async sendAgain(): Promise<void> {
+    if (!this.webhook) return;
     try {
-      const response = await fetch(this.webhook, {
+      const old = await this.db
+        .select()
+        .from(alarmMessages)
+        .where(isLeft)
+        .orderBy(alarmMessages.sentAt)
+        .limit(MOST_AGAIN);
+      for (const { name, about } of old) {
+        // Whoever sees it as left at this moment sends it, and nobody else.
+        const [mine] = await this.db
+          .update(alarmMessages)
+          .set({ sentAt: sql`now()` })
+          .where(and(eq(alarmMessages.name, name), eq(alarmMessages.about, about), isLeft))
+          .returning({ text: alarmMessages.unsent });
+        if (mine?.text) await this.settle(name, about, await this.post(this.webhook, mine.text));
+      }
+    } catch (err) {
+      this.log.warn({ err }, "couldn't look for messages that nobody has got");
+    }
+  }
+
+  private async post(webhook: string, text: string): Promise<boolean> {
+    try {
+      const response = await fetch(webhook, {
         method: "POST",
         headers: { "content-type": "application/json" },
         // Slack reads the first one, Discord the second one.
@@ -110,7 +152,6 @@ export class Alarms {
       return true;
     } catch (err) {
       this.log.warn({ err }, "couldn't send an alarm");
-      await this.release(name, about);
       return false;
     }
   }
