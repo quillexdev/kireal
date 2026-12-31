@@ -241,10 +241,14 @@ function jobs() {
     });
 }
 function bootId() {
-  // A redeploy starts a new container, and process IDs from the old one mean nothing there.
+  // A redeploy starts a new container, and process IDs from the old one mean nothing there. The moment at which its first
+  // process started never changes. The dates of /proc/1 do, whenever the kernel has dropped them from its memory.
   try {
+    // The name of the process, in brackets, can have spaces. The start is field 22, and field 3 follows the name.
+    const stat = readFileSync("/proc/1/stat", "utf8");
+    const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
     return createHash("sha256")
-      .update(readFileSync("/etc/hostname", "utf8") + statSync("/proc/1").ctimeMs)
+      .update(readFileSync("/etc/hostname", "utf8") + readFileSync("/proc/sys/kernel/random/boot_id", "utf8") + started)
       .digest("hex")
       .slice(0, 12);
   } catch {
