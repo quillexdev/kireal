@@ -35,7 +35,7 @@
 ## 3. Aturan kunci
 
 - Hanya `ops` yang memegang kunci dompet. `api`, `indexer`, `reporter`, `workbench`, `rattle-forge`, `chain`, dan Vercel tidak memegang satu pun.
-- Rahasia lain (`11` §7): `INTERNAL_HMAC_SECRET` di `api` dan `ops`, `PREVIEW_SECRET` di `ops` dan Vercel, dan alamat node milik pemilik, yang bisa berisi API key, di `api`, `indexer`, `reporter`, dan `ops`. Bila salah satu tempat itu bocor, ganti rahasia yang ada di sana.
+- Rahasia lain (`11` §7): `INTERNAL_HMAC_SECRET` di `api` dan `ops`, `PREVIEW_SECRET` di `ops` dan Vercel, dan alamat node milik pemilik, yang bisa berisi API key, di `api`, `indexer`, `reporter`, dan `ops`. Bila salah satu tempat itu bocor, ganti rahasia yang ada di sana. `scripts/railway.mjs variables` memakai lagi nilai yang masih dipegang service lain. Jadi `INTERNAL_HMAC_SECRET` dan `PREVIEW_SECRET` harus dihapus dulu di `api` dan `ops` pada semua environment yang berbagi (`staging` dan `production` berbagi), baru perintah itu membuat yang baru (D-114).
 - Setelah canary selesai, Treasury production tidak dipakai lagi.
 - Mnemonic uji hanya ada di `rehearsal` dan `staging`.
 

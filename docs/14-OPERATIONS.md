@@ -8,7 +8,7 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 |---|---|---|
 | `ENGINES_DISAGREE` | Kritis | Dua mesin berbeda hasil |
 | `CHECK_DIFFERS` | Kritis | Hasil berbeda dari quoter Uniswap |
-| `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` gagal |
+| `RECOMPUTE_MISMATCH` | Kritis | `recompute-audit` menghitung sebuah laporan dan hasilnya berbeda. Bila separuh laporan atau lebih tidak bisa diunduh, audit gagal tanpa alarm ini, dan `JOB_OVERDUE` menyusul (D-114) |
 | `LOCK_DRIFT` | Kritis | Saldo token < `lockedOf`, atau database berbeda dari kontrak. Token yang bermasalah hanya disebut sekali, dan baru lagi setelah 24 audit tanpa masalah (D-67, D-111). Juga, paling sering sekali sehari, bila 1.500 permintaan tidak cukup untuk menanyakan semua token |
 | `ENGINE_HASH` | Kritis | SHA-256 biner tidak cocok saat mulai |
 | `INDEX_GAP` | Kritis | `index-check` menemukan pool v4 yang hilang, berlebih, atau berbeda dari sumber B (D-103), atau laporan yang pencatat pertamanya di database berbeda dari `KirealReports` (D-111) |
@@ -18,7 +18,7 @@ Dikirim ke `ALERT_WEBHOOK_URL` bila ada, dan selalu ke log tingkat `error` serta
 | `DATABASE_FULL` | Tinggi | Database memakai > 70% volume (D-53) |
 | `NEW_FEE_TIER` | Tinggi | Uniswap v3 mengaktifkan tingkat fee yang belum dikenal (D-53) |
 | `AUTOPILOT_STOPPED` | Tinggi | Autopilot berhenti dengan `needs_agent` (§5) |
-| `SERVICE_DOWN` | Tinggi | `api`, `indexer`, `reporter`, atau database tidak ada dalam tiga kali periksa berturut-turut, sekali tiap 5 menit, jadi 10–15 menit setelah hilang (D-104). `ops` mengingatnya di `/data/watch.json`, juga selagi database tidak menjawab dan `ops` terus dimulai ulang |
+| `SERVICE_DOWN` | Tinggi | `api`, `indexer`, `reporter`, atau database tidak ada dalam tiga kali periksa berturut-turut, sekali tiap 5 menit, jadi 10–15 menit setelah `api` atau database hilang (D-104), dan 12,5–18 menit untuk `indexer` dan `reporter`, karena detaknya baru dianggap berhenti setelah 3 menit (D-114). `ops` mengingatnya di `/data/watch.json`, juga selagi database tidak menjawab dan `ops` terus dimulai ulang |
 | `JOB_OVERDUE` | Tinggi | Job rutin di `ops` tidak lulus terlalu lama (`06` §5) |
 | `BACKUP_FAILED` | Sedang | `backup` atau `restore-test` gagal. Selama volume tidak punya ruang untuk salinan kedua, alarm ini datang setiap jam |
 
@@ -106,8 +106,8 @@ Langkah 2 sampai 5 bisa dicoba tanpa risiko dengan `scripts/try-restore.mjs` di 
 2. Deploy ke `rehearsal` (`PROGRESS.md` menyebut perintahnya), lalu `acceptance all`. Untuk perubahan mesin, reporter, atau kontrak: tiga kali berturut-turut, ditambah `faults`.
 3. Beri tag `run-<n>-rc<m>`, lalu deploy tag itu ke `staging` dan `production`. `api` selalu lebih dulu karena hanya `api` yang menjalankan migrasi.
 4. Selama gerbang mainnet belum lulus, bukti harus dari commit yang sama. `ops evidence` mencetaknya dari `ops_runs`: di `rehearsal` setelah `acceptance all` yang ketiga dan sebelum yang berikutnya, dan di `production` untuk butir `live`. Gabungkan keduanya dengan butir `contracts` dan `review` di satu berkas `reports/….json`, push ke `main`, lalu jalankan `gate-evidence` di `staging` dengan alamat berkas itu di `raw.githubusercontent.com`, dengan commit lengkap di dalamnya. GitHub butuh sampai 5 menit sebelum menyajikannya. Setelah kontrak mainnet ada, versi baru tidak menyentuh kontrak.
-5. Mundur: deploy tag sebelumnya. Migrasi hanya menambah, atau menghapus kolom yang sudah tidak dipakai oleh versi yang sedang berjalan, jadi versi sebelumnya tetap bisa membaca database.
+5. Mundur: deploy tag sebelumnya. Migrasi hanya menambah, melonggarkan (tipe yang lebih besar, syarat yang menerima lebih banyak), mengganti indeks, atau menghapus kolom dan tabel yang sudah tidak dipakai oleh versi yang sedang berjalan, jadi versi sebelumnya tetap bisa membaca database (D-114).
 
 ## 5. Bila autopilot berhenti
 
-Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan menempel isi `PROMPT.md`. Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, membuat tag baru, lalu menyetel ulang langkah yang gagal dengan `ops launch-reset <langkah>` (`ops status` menyebut langkahnya). Alamat dan transaksi kontrak yang sudah ada tetap diingat. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce-nya sudah terpakai.
+Keadaan `needs_agent` selalu aman: tidak ada transaksi baru yang dikirim. Pemilik membuka folder proyek dengan agent dan menempel isi `PROMPT.md`. Agent membaca `/v1/launch` dan log `ops`, memperbaiki penyebabnya, membuktikannya di `rehearsal`, lalu membuat tag baru dan men-deploy-nya. Versi baru memulai lagi langkah yang gagal dengan sendirinya. Hanya bila versinya tetap sama, langkah itu disetel ulang dengan `ops launch-reset <langkah>` (`ops status` menyebut langkahnya, D-114). Alamat dan transaksi kontrak yang sudah ada tetap diingat. Bila yang berubah adalah kontrak, S3, S9, S10, dan S11 diulang, dan Treasury baru dibuat bila nonce-nya sudah terpakai.
