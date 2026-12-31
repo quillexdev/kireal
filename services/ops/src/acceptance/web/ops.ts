@@ -2,8 +2,11 @@ import { ETH } from "@kireal/chain";
 import { SIGNATURE_HEADER, sign } from "@kireal/service-shared/signature";
 import type { OpsContext } from "../../context.ts";
 import { Api } from "../../lib/api.ts";
+import { write } from "../../lib/calls.ts";
 import { costOf, topUp } from "../../lib/funding.ts";
-import { Market, type Position } from "../../lib/market.ts";
+import { infraAddress } from "../../lib/infra.ts";
+import { infraOf, Market, type Position } from "../../lib/market.ts";
+import { testTokenAbi } from "../../lib/test-tokens.ts";
 import type { Wallet } from "../../lib/wallets.ts";
 import type { Playground, Stage } from "./stage.ts";
 
@@ -93,5 +96,10 @@ function playground(context: OpsContext): Playground {
         await market.build();
         return token;
       }),
+    async mint(payer, to, amount) {
+      const token = infraAddress(infraOf(context).owner, "plainToken");
+      await write(client, payer, { address: token, abi: testTokenAbi, functionName: "mint", args: [to, amount] });
+      return token;
+    },
   };
 }

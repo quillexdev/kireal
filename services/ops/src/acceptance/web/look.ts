@@ -141,7 +141,13 @@ export async function lookAt(site: Site, { name, path, status }: Place): Promise
     );
   // One after another, because the pages themselves are looked at at the same time.
   for (const width of WIDTHS) {
-    await look(width).catch((error: Error) => void layout.add(`${name} at ${width} px: ${error.message}`));
+    await look(width).catch((error: Error) => {
+      // Nobody has seen all of this page, so none of the cases may call it fine.
+      const problem = `${name} at ${width} px: ${error.message}`;
+      access.add(problem);
+      layout.add(problem);
+      if (width === WIDTHS[0]) touch.add(problem);
+    });
   }
   return { access: [...access], touch: [...touch], layout: [...layout] };
 }

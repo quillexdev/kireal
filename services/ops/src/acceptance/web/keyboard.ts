@@ -1,9 +1,16 @@
 /// <reference lib="dom" />
 import type { Report } from "@kireal/api/schemas";
 import type { Page } from "@playwright/test";
+import { lockEventsIn } from "../../lib/locks.ts";
+import { balanceOf } from "../../lib/test-tokens.ts";
 import { ensure, equal } from "../suite.ts";
+import { NEW_LOCK, NEW_LOCKS, timeText } from "./creating.ts";
+import { amountText } from "./expected.ts";
+import { focusIsOnTitle, newAddress, showsLock } from "./lock.ts";
 import { type Site, says, settle, textOf } from "./site.ts";
+import type { Playground } from "./stage.ts";
 import { section } from "./token.ts";
+import { TestWallet } from "./wallet.ts";
 
 /** One place where the focus can be, and what is wrong with it there. */
 interface Stop {
@@ -51,8 +58,9 @@ function countControls(): number {
 export async function tabThrough(page: Page): Promise<number> {
   const controls = await page.evaluate(countControls);
   const stops: Stop[] = [];
-  // From here the first Tab leads to the start of the page.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // Whoever leaves the page at its start comes back there with the next Tab, wherever the focus was before.
+  await page.getByRole("link", { name: "Skip to content" }).focus();
+  await page.keyboard.press("Shift+Tab");
   for (;;) {
     await page.keyboard.press("Tab");
     const stop = await page.evaluate(lookAtFocus);
@@ -66,7 +74,7 @@ export async function tabThrough(page: Page): Promise<number> {
   return stops.length;
 }
 
-/** Presses Tab until something has the focus that has this name. */
+/** Presses Tab until something else has the focus that has this name. */
 async function tabTo(page: Page, name: string): Promise<void> {
   const start = await page.evaluate(lookAtFocus);
   for (let stop = start, first = true; ; first = false) {
@@ -148,5 +156,99 @@ export async function reportByKeyboard(site: Site, { hash }: Report): Promise<st
     const back = await connect.evaluate((button) => button === document.activeElement);
     ensure(back, "After the dialog, the focus isn't on the button that opened it");
     return `${stops} stops, and a report that can be explored, computed again and anchored`;
+  });
+}
+
+const DAY = 86_400n;
+/**
+ * W14, for locks. Somebody without a mouse creates a lock whose schedule is already over, and releases it. The focus
+ * always stays where the next step is.
+ */
+export async function locksByKeyboard(site: Site, play: Playground): Promise<string> {
+  const { client, contracts } = site.stage;
+  return play.withWallet(async (owner) => {
+    const wallet = new TestWallet(owner, client);
+    const [beneficiary, amount] = [newAddress(), 15n * 10n ** 17n];
+    const address = await play.mint(owner, wallet.address, amount);
+    const { timestamp: now } = await client.getBlock({ blockTag: "latest" });
+    const today = now - (now % DAY);
+    const [start, end] = [today - 20n * DAY, today - 10n * DAY];
+
+    return site.visit({ name: "W14-locks", wallet, signed: true, allow: NEW_LOCK }, async (page) => {
+      const press = (key: string) => page.keyboard.press(key);
+      /** Fails if the focus isn't on something with this name. */
+      const isOn = async (name: string, when: string) => {
+        const stop = await page.evaluate(lookAtFocus);
+        ensure(stop?.name.includes(`"${name}`) ?? false, `${when}, the focus is on ${stop?.name ?? "nothing"}`);
+      };
+      await site.open(page, "/locks");
+      await settle(page);
+      const stops = [await tabThrough(page)];
+
+      await site.open(page, NEW_LOCKS);
+      await settle(page);
+      for (const [name, text] of [
+        ["Token address", address],
+        ["Line 1, beneficiary", beneficiary],
+        ["Line 1, amount", "1.5"],
+        ["Line 1, start", timeText(start)],
+        ["Line 1, end", timeText(end)],
+        // The first letter of an answer chooses it.
+        ["Line 1, transferable", "y"],
+      ] as const) {
+        await tabTo(page, name);
+        await page.keyboard.type(text);
+      }
+      await says(section(page, "Review"), "1 lock for 1 address");
+      stops.push(await tabThrough(page));
+
+      await tabTo(page, "I understand that nobody can cancel");
+      await press("Space");
+      await tabTo(page, "Connect wallet");
+      await press("Enter");
+      const dialog = page.getByRole("dialog", { name: "Connect wallet" });
+      await dialog.getByRole("button", { name: "Test wallet" }).waitFor();
+      const inDialog = await page.evaluate(lookAtFocus);
+      if (!inDialog?.name.includes('"Test wallet')) await tabTo(page, "Test wallet");
+      await press("Enter");
+      await dialog.waitFor({ state: "detached" });
+
+      const create = section(page, "Create");
+      await create
+        .getByRole("button", { name: `Approve ${amountText(amount, { symbol: "TEST", decimals: 18 })}` })
+        .waitFor();
+      await tabTo(page, "Approve ");
+      await press("Enter");
+      await create.getByRole("button", { name: "Create 1 lock" }).waitFor();
+      await isOn("Create 1 lock", "After the approval");
+      await press("Enter");
+      await page.getByRole("heading", { level: 1, name: "1 lock exists now" }).waitFor({ timeout: 60_000 });
+      await focusIsOnTitle(page);
+      const made = await client.waitForTransactionReceipt({ hash: wallet.sent.at(-1) ?? "0x" });
+      const [event] = lockEventsIn(made, contracts.locks, "LockCreated").map(({ args }) => args);
+      ensure(event !== undefined, "The keyboard didn't create a lock");
+      const { lockId, total, transferable } = event;
+      equal(
+        [event.beneficiary.toLowerCase(), total, event.start, event.cliff, event.duration, transferable],
+        [beneficiary, amount, start, start, end - start, true],
+        "the lock that was typed",
+      );
+
+      await tabTo(page, `Lock ${lockId}`);
+      await press("Enter");
+      await page.waitForURL(`**/locks/${lockId}`);
+      const release = page.getByRole("main").getByRole("button", { name: /^Release / });
+      await release.waitFor({ timeout: 60_000 });
+      await settle(page);
+      stops.push(await tabThrough(page));
+      await tabTo(page, "Release ");
+      await press("Enter");
+      await page.getByRole("status").filter({ hasText: "Released " }).first().waitFor();
+      await focusIsOnTitle(page);
+      equal(await balanceOf(client, address, beneficiary), amount, "what the beneficiary has got");
+      const token = { address, symbol: "TEST", name: "Test Token", decimals: 18 };
+      await showsLock(site, page, lockId, { token, block: made.blockNumber });
+      return `${stops.join(", ")} stops on three pages, and lock ${lockId} was created and released`;
+    });
   });
 }

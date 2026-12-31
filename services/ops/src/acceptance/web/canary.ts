@@ -24,7 +24,7 @@ export interface LineToLock {
 export async function createLock(site: Site, page: Page, line: LineToLock): Promise<void> {
   const { token, decimals, beneficiary, amount, start, end } = line;
   await site.open(page, "/locks/new");
-  await page.getByLabel("Token address").fill(token);
+  await page.getByLabel("Token address", { exact: true }).fill(token);
   const cells = [beneficiary, formatUnits(amount, decimals), start, "", end, "no"];
   await page.locator('input[type="file"]').setInputFiles({
     name: "locks.csv",

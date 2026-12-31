@@ -1,26 +1,28 @@
 import { type Report, reportSchema } from "@kireal/api/schemas";
+import type { Address } from "@kireal/engine";
 import { reportsAbi } from "@kireal/engine/abi";
 import type { Locator, Page, Route } from "@playwright/test";
 import { createWalletClient, custom } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import type { Wallet } from "../../lib/wallets.ts";
 import { ensure, equal } from "../suite.ts";
 import { dayText, shortHex } from "./expected.ts";
 import type { Place } from "./pages.ts";
 import { type Site, says, settle, textOf, until } from "./site.ts";
-import type { Playground } from "./stage.ts";
+import type { Playground, Stage } from "./stage.ts";
 import { intercept, section, shownReport } from "./token.ts";
 import { TestWallet } from "./wallet.ts";
 
-/** Connects the test wallet through the dialog that everybody uses. The page has to offer it in its main part. */
-export async function connect(page: Page): Promise<void> {
-  await page.locator("main").getByRole("button", { name: "Connect wallet" }).click();
+/** Connects the test wallet through the dialog that everybody uses. The header only offers it on pages about locks. */
+export async function connect(page: Page, place: "main" | "banner" = "main"): Promise<void> {
+  await page.getByRole(place).getByRole("button", { name: "Connect wallet" }).click();
   await page.getByRole("dialog", { name: "Connect wallet" }).getByRole("button", { name: "Test wallet" }).click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
 }
 
 const ANCHOR = "Anchor on chain";
 /** How the site asks a wallet for its address. */
-const CONNECT = "wallet_requestPermissions";
+export const CONNECT = "wallet_requestPermissions";
 /** A poor connection, where every answer takes longer than a page waits before it asks about its anchor again. */
 const SLOW_MS = 4_000;
 const slowly = async (route: Route) => {
@@ -42,7 +44,7 @@ async function openAnchor(site: Site, page: Page, path: string): Promise<Locator
 }
 
 const anchorsOf = ({ stage: { client, contracts } }: Site, { hash }: Report) => ({
-  has: (address: `0x${string}`) =>
+  has: (address: Address) =>
     client.readContract({
       address: contracts.reports,
       abi: reportsAbi,
@@ -113,48 +115,77 @@ export async function anchors(site: Site, play: Playground, { name, path }: Plac
   });
 }
 
-/** W11, for anchoring: whatever goes wrong in a wallet is explained, and nothing reaches the chain. */
-export async function walletTrouble(site: Site, play: Playground, report: Report): Promise<string> {
+/** Something that a page asks a wallet for. */
+export interface Deed {
+  /** Names the pictures of failed visits. */
+  readonly name: string;
+  /** The button that asks the wallet. */
+  readonly button: string | RegExp;
+  /** Opens the page, connects the wallet and gets everything ready. Gives back the part that has the button. */
+  open(page: Page): Promise<Locator>;
+  /** Fails if something has reached the chain in the name of this address. */
+  untouched(address: Address): Promise<void>;
+}
+export const DECLINED = "You declined the request. Nothing was sent.";
+
+/** A wallet that nobody has used before. It has nothing at all, and its key is forgotten with it. */
+export function emptyWallet({ client }: Stage, chain: Wallet["chain"]): TestWallet {
+  const account = privateKeyToAccount(generatePrivateKey());
+  return new TestWallet(createWalletClient({ account, chain, transport: custom(client) }), client);
+}
+
+/**
+ * W11. Whatever goes wrong in a wallet is explained, and nothing reaches the chain: its owner says no, it's on another
+ * network, or it has no ETH.
+ */
+export async function troubleWith(site: Site, owner: Wallet, poor: TestWallet, deed: Deed): Promise<string> {
   const { client } = site.stage;
-  const path = `/r/${report.hash}`;
-  const untouched = async ({ address }: TestWallet) =>
-    ensure(!(await anchorsOf(site, report).has(address)), "Something was anchored after all");
-
-  return play.withWallet(async (owner) => {
-    const wallet = new TestWallet(owner, client);
-    await site.visit({ name: "W11-declined", wallet }, async (page) => {
-      const about = await openAnchor(site, page, path);
-      await connect(page);
-      wallet.declines = true;
-      await about.getByRole("button", { name: ANCHOR }).click();
-      await says(about.getByRole("alert"), "You declined the request. Nothing was sent.");
-      await untouched(wallet);
-    });
-
-    const abroad = new TestWallet(owner, client, 1);
-    await site.visit({ name: "W11-network", wallet: abroad }, async (page) => {
-      const about = await openAnchor(site, page, path);
-      await connect(page);
-      await says(about, "Switch to Robinhood Chain Testnet to continue.");
-      equal(await about.getByRole("button", { name: ANCHOR }).count(), 0, "buttons to anchor on another network");
-      await about.getByRole("button", { name: "Switch network" }).click();
-      await about.getByRole("button", { name: ANCHOR }).waitFor();
-      equal(abroad.asked, [CONNECT, "wallet_switchEthereumChain"], "what the wallet was asked");
-    });
-
-    // A new account, which has nothing.
-    const account = privateKeyToAccount(generatePrivateKey());
-    const poor = new TestWallet(createWalletClient({ account, chain: owner.chain, transport: custom(client) }), client);
-    const said = await site.visit({ name: "W11-gas", wallet: poor }, async (page) => {
-      const about = await openAnchor(site, page, path);
-      await connect(page);
-      await about.getByRole("button", { name: ANCHOR }).click();
-      const text = await textOf(about.getByRole("alert"));
-      ensure(/^You need about 0\.\d+ ETH for gas\.$/.test(text), `Without ETH the page says "${text}"`);
-      equal(poor.asked, [CONNECT], "what the wallet was asked");
-      await untouched(poor);
-      return text;
-    });
-    return `declined, on another network, and without ETH: "${said}"`;
+  const { name, button, open, untouched } = deed;
+  const wallet = new TestWallet(owner, client);
+  await site.visit({ name: `${name}-declined`, wallet, signed: true }, async (page) => {
+    const part = await open(page);
+    wallet.declines = true;
+    await part.getByRole("button", { name: button }).click();
+    await says(part.getByRole("alert"), DECLINED);
+    equal([wallet.asked.at(-1), wallet.sent], ["eth_sendTransaction", []], "what the wallet was asked and has sent");
+    await untouched(wallet.address);
   });
+
+  const abroad = new TestWallet(owner, client, 1);
+  await site.visit({ name: `${name}-network`, wallet: abroad, signed: true }, async (page) => {
+    const part = await open(page);
+    await says(part, "Switch to Robinhood Chain Testnet to continue.");
+    equal(await part.getByRole("button", { name: button }).count(), 0, "buttons that work on another network");
+    await part.getByRole("button", { name: "Switch network" }).click();
+    await part.getByRole("button", { name: button }).waitFor();
+    equal(abroad.asked, [CONNECT, "wallet_switchEthereumChain"], "what the wallet was asked");
+  });
+
+  const said = await site.visit({ name: `${name}-gas`, wallet: poor, signed: true }, async (page) => {
+    const part = await open(page);
+    await part.getByRole("button", { name: button }).click();
+    const text = await textOf(part.getByRole("alert"));
+    ensure(/^You need about (0\.\d+|<0\.000001) ETH for gas\.$/.test(text), `Without ETH the page says "${text}"`);
+    equal(poor.asked, [CONNECT], "what the wallet was asked");
+    await untouched(poor.address);
+    return text;
+  });
+  return `declined, on another network, and without ETH: "${said}"`;
+}
+
+/** W11, for anchoring. */
+export function anchorTrouble(site: Site, play: Playground, report: Report): Promise<string> {
+  return play.withWallet((owner) =>
+    troubleWith(site, owner, emptyWallet(site.stage, owner.chain), {
+      name: "W11",
+      button: ANCHOR,
+      open: async (page) => {
+        const about = await openAnchor(site, page, `/r/${report.hash}`);
+        await connect(page);
+        return about;
+      },
+      untouched: async (address) =>
+        ensure(!(await anchorsOf(site, report).has(address)), "Something was anchored after all"),
+    }),
+  );
 }

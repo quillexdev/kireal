@@ -6,7 +6,7 @@ import { amountText, answerText, assetOf, checkText, count, momentText } from ".
 import { type Site, says, textOf, until } from "./site.ts";
 import type { Playground } from "./stage.ts";
 
-export const section = (page: Page, name: string) => page.getByRole("region", { name });
+export const section = (page: Page, name: string | RegExp) => page.getByRole("region", { name });
 
 /** The hash of the report that a page shows, as soon as it shows one. */
 async function shownHash(page: Page): Promise<string | undefined> {
@@ -217,6 +217,12 @@ export async function otherAnswers(site: Site, report: Report): Promise<string> 
     sizes: report.sizes.map((size) => ({ ...size, engine: { ...size.engine, sold: half(size.engine.sold) } })),
   };
   const hooked = onlyHooked(report);
+  /** The pools run dry, and next to them there is one with a hook that would pay less. */
+  const dryNextToHook: Report = {
+    ...dry,
+    hookedPools: hooked.hookedPools,
+    sizes: dry.sizes.map((size) => ({ ...size, quotes: [{ pool: 0, out: half(size.best.out) }] })),
+  };
   /** The quoter refuses the largest sales. */
   const refused = (many: number): Report => ({
     ...hooked,
@@ -226,6 +232,7 @@ export async function otherAnswers(site: Site, report: Report): Promise<string> 
   });
   const copies: readonly Report[] = [
     dry,
+    dryNextToHook,
     { ...dry, skippedCount: 1, skippedPools: [{ id: report.hash, reason: "BEYOND_LIMIT" }] },
     refused(1),
     refused(hooked.sizes.length),

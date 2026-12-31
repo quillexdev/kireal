@@ -260,7 +260,7 @@ export async function launchSuite(
       const { mainnet } = await launch();
       equal(mainnet.state, "done", "the state of the launch");
       await locksPage("locks-open", async (page) => {
-        await page.getByLabel("Token address").waitFor();
+        await page.getByLabel("Token address", { exact: true }).waitFor();
         ensure(!(await textOf(page.locator("main"))).includes(NOT_LIVE), "The page still says that locks are closed");
       });
       const canary = canaryWallet(context);

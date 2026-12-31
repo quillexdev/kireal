@@ -35,4 +35,6 @@ export interface Playground {
   withWallet<T>(run: (wallet: Wallet) => Promise<T>): Promise<T>;
   /** Makes a token that has pools for ETH and USDG. Nobody has asked for a report of it. */
   newToken(): Promise<Address>;
+  /** Gives somebody units of a token that has no pools, in a transaction of `payer`, and returns the token's address. */
+  mint(payer: Wallet, to: Address, amount: bigint): Promise<Address>;
 }

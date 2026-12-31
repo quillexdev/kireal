@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
 import type { BrowserContext } from "@playwright/test";
-import { isAddress, isHex, toHex } from "viem";
+import { type Hex, isAddress, isHex, toHex } from "viem";
 import { z } from "zod";
 import type { Wallet } from "../../lib/wallets.ts";
 import type { Stage } from "./stage.ts";
@@ -9,7 +9,7 @@ import type { Stage } from "./stage.ts";
 const hex = z
   .string()
   .refine((text) => isHex(text))
-  .transform((text) => text as `0x${string}`);
+  .transform((text) => text as Hex);
 const quantity = hex.transform((text) => BigInt(text)).optional();
 const transaction = z.object({
   to: z
@@ -40,6 +40,8 @@ export class TestWallet {
   declines = false;
   /** What needed a click so far. */
   readonly asked: string[] = [];
+  /** The transactions that it has sent, in this order. */
+  readonly sent: Hex[] = [];
   private connected = false;
   private context: BrowserContext | null = null;
 
@@ -107,7 +109,9 @@ export class TestWallet {
       case "eth_sendTransaction": {
         this.click(method);
         const { to, data = "0x", value = 0n, gas } = transaction.parse(params[0]);
-        return this.wallet.sendTransaction({ to, data, value, ...(gas === undefined ? {} : { gas }) });
+        const hash = await this.wallet.sendTransaction({ to, data, value, ...(gas === undefined ? {} : { gas }) });
+        this.sent.push(hash);
+        return hash;
       }
       default:
         // Everything else is a question about the chain.

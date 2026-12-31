@@ -15,6 +15,8 @@ export type Width = keyof typeof HEIGHTS;
 export const WIDTHS = [360, 768, 1280, 1920] as const satisfies readonly Width[];
 
 const VISITS_AT_ONCE = 4;
+/** A page opens in less than a second. A browser that needs longer than this has lost its processes. In seconds. */
+const OPENS_WITHIN = 60;
 /** A page may wait for a report, but not for longer than this, in seconds. */
 const PATIENCE = 20;
 
@@ -38,6 +40,9 @@ export interface Visit {
 export class Site {
   private free = VISITS_AT_ONCE;
   private readonly queue: (() => void)[] = [];
+  private clipboard: Promise<unknown> = Promise.resolve();
+  /** The browser opens no more pages, and was closed for that. */
+  private isLost = false;
 
   private constructor(
     readonly stage: Stage,
@@ -70,6 +75,10 @@ export class Site {
     else this.free--;
     try {
       return await this.start(visit, run);
+    } catch (error) {
+      if (!this.isLost) throw error;
+      const reason = `The browser didn't open a page within ${OPENS_WITHIN} seconds, so it was closed`;
+      throw new Error(reason, { cause: error });
     } finally {
       const next = this.queue.shift();
       if (next) next();
@@ -91,6 +100,7 @@ export class Site {
       locale: "de-DE",
       permissions: ["clipboard-read", "clipboard-write"],
     });
+    this.limitPages(context);
     const trouble = await watch(context);
     const complaints = () => [...trouble].filter((text) => !allow?.test(text)).slice(0, 6);
     try {
@@ -120,6 +130,26 @@ export class Site {
     }
   }
 
+  /**
+   * On a machine that has no room for more processes, a page may never come, and neither does any later one. The browser
+   * is closed then, so that everything that is left to do fails at once instead of waiting forever. This holds for every
+   * page of a window, because axe also opens one, to put its results together.
+   */
+  private limitPages(context: BrowserContext): void {
+    const newPage = context.newPage.bind(context);
+    context.newPage = async () => {
+      const limit = setTimeout(() => {
+        this.isLost = true;
+        void this.close();
+      }, OPENS_WITHIN * 1_000);
+      try {
+        return await newPage();
+      } finally {
+        clearTimeout(limit);
+      }
+    };
+  }
+
   /** Opens a path of the site, and fails if the server answers with another status. */
   async open(page: Page, path: string, status = 200): Promise<Response> {
     const response = await page.goto(this.stage.web + path, { timeout: 45_000 });
@@ -132,6 +162,28 @@ export class Site {
   /** Keeps a picture of the whole page. */
   async picture(page: Page, name: string): Promise<void> {
     await page.screenshot({ path: join(this.stage.pictures, `${name}.png`), fullPage: true });
+  }
+
+  /** Presses a button that copies something, and returns what it has copied. */
+  copy(page: Page, button: string): Promise<string> {
+    return this.withClipboard(async () => {
+      await page.getByRole("button", { name: button, exact: true }).click();
+      await page.getByRole("button", { name: "Copied", exact: true }).waitFor();
+      return page.evaluate(() => navigator.clipboard.readText());
+    });
+  }
+  /** Pastes a text into the field that has the focus, with the keys that everybody uses. */
+  paste(page: Page, text: string): Promise<void> {
+    return this.withClipboard(async () => {
+      await page.evaluate((words) => navigator.clipboard.writeText(words), text);
+      await page.keyboard.press("ControlOrMeta+V");
+    });
+  }
+  /** All windows share one clipboard, so only one of them may use it at a time. */
+  private withClipboard<T>(run: () => Promise<T>): Promise<T> {
+    const turn = this.clipboard.then(run);
+    this.clipboard = turn.catch(() => undefined);
+    return turn;
   }
 }
 
@@ -188,9 +240,64 @@ export async function until<T>(
   }
 }
 
-const plain = (text: string) => text.replace(/\s+/g, " ").trim();
+/** A short address is a box of its own. In the text that a browser gives out, a space follows it that nobody sees. */
+const plain = (text: string) =>
+  text
+    .replace(/\s+/g, " ")
+    .replace(/(0x\w{4}…\w{4}) (?=[.,])/g, "$1")
+    .trim();
 /** What somebody reads there. */
 export const textOf = async (place: Locator) => plain(await place.innerText());
+
+/** What stands in a cell of a table, the exact amounts and whole addresses behind it, and where it leads. */
+export interface Cell {
+  readonly text: string;
+  readonly exact: readonly string[];
+  readonly href: string | null;
+}
+/** A part of a page as it is at one moment. */
+export interface Reading {
+  readonly text: string;
+  /** By their names. */
+  readonly facts: ReadonlyMap<string, Cell>;
+  /** By their captions, and without the line of titles. */
+  readonly tables: ReadonlyMap<string, readonly (readonly Cell[])[]>;
+}
+/** Runs in the page. */
+function readPart(part: Element) {
+  // biome-ignore lint/performance/useDomNodeTextContent: the other one also has what nobody can see
+  const textIn = (element: Element | null) => (element as HTMLElement | null)?.innerText ?? "";
+  const cellOf = (element: Element): Cell => ({
+    text: textIn(element),
+    exact: [...element.querySelectorAll("[title]")].map((inner) => inner.getAttribute("title") ?? ""),
+    href: element.querySelector("a")?.getAttribute("href") ?? null,
+  });
+  const facts = [...part.querySelectorAll("dl > div")].flatMap((fact): [string, Cell][] => {
+    const value = fact.querySelector("dd");
+    return value ? [[textIn(fact.querySelector("dt")), cellOf(value)]] : [];
+  });
+  const tables = [...(part.matches("table") ? [part] : part.querySelectorAll("table"))].map((table) => {
+    const rows = [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map(cellOf));
+    return [textIn(table.querySelector("caption")), rows] as const;
+  });
+  return { text: textIn(part), facts, tables };
+}
+const plainCell = (cell: Cell): Cell => ({ ...cell, text: plain(cell.text) });
+/** Reads everything in a part of a page at once, because some numbers change with every second. */
+export async function read(part: Locator): Promise<Reading> {
+  const { text, facts, tables } = await part.evaluate(readPart);
+  return {
+    text: plain(text),
+    facts: new Map(facts.map(([name, cell]) => [plain(name), plainCell(cell)])),
+    tables: new Map(tables.map(([caption, rows]) => [plain(caption), rows.map((row) => row.map(plainCell))])),
+  };
+}
+export const rowsOf = async (table: Locator) => [...(await read(table)).tables.values()][0] ?? [];
+/** Opens the tables behind the charts of a part. Closed ones have no text that anybody can read. */
+export async function openTables(part: Page | Locator): Promise<void> {
+  const closed = part.locator("details:not([open]) > summary", { hasText: "Show as a table" });
+  while ((await closed.count()) > 0) await closed.first().click();
+}
 
 /** Waits until a part of the page says something, letter by letter. A page means everything in it but the frame. */
 export async function says(place: Page | Locator, text: string, seconds = PATIENCE): Promise<void> {

@@ -17,6 +17,9 @@ import { Market } from "../lib/market.ts";
 import { approve, balanceOf, mint } from "../lib/test-tokens.ts";
 import type { Wallet } from "../lib/wallets.ts";
 import { ensure, equal, type Suite } from "./suite.ts";
+import { longFile } from "./web/creating.ts";
+import { stageOf } from "./web/ops.ts";
+import { Site } from "./web/site.ts";
 
 const HOUR = 3_600n;
 const DAY = 24n * HOUR;
@@ -24,7 +27,10 @@ const DAY = 24n * HOUR;
 const POOL = 10n ** 13n;
 const addressOf = (wallet: Wallet) => wallet.account.address.toLowerCase() as Address;
 
-/** docs/12 section 3. Every number is compared with the engine, down to the smallest unit. L6 needs a browser. */
+/**
+ * docs/12 section 3. Every number is compared with the engine, down to the smallest unit. L6 goes through the website,
+ * and all the others straight to the contract.
+ */
 export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
   const { client, contracts, database, life, wallets } = context;
   const { locks, reports } = contracts;
@@ -36,7 +42,7 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
   const api = new Api(context);
 
   const gasPrice = await client.getGasPrice();
-  await topUp(context, creator, costOf(60_000_000n, gasPrice) + 2n * POOL);
+  await topUp(context, creator, costOf(90_000_000n, gasPrice) + 2n * POOL);
   for (const wallet of [alice, bob, stranger]) await topUp(context, wallet, costOf(2_000_000n, gasPrice));
 
   /** Gives the creator tokens that KirealLocks may take. */
@@ -300,6 +306,35 @@ export async function locksSuite(t: Suite, context: OpsContext): Promise<void> {
     equal(refusal, "UnsupportedToken", "creating a lock");
     equal(await balances(), before, "balances");
     return "UnsupportedToken";
+  });
+
+  await t.test("L6", "a file with 250 lines has 3 errors, and then becomes 250 locks in 3 transactions", async () => {
+    const site = await Site.open(stageOf(context));
+    try {
+      const { ids, receipts, schedules } = await longFile(site, creator, plain);
+      const [first, , last] = receipts as [TransactionReceipt, TransactionReceipt, TransactionReceipt];
+      const shown = await indexed(last, ids);
+      equal(
+        shown.map(({ id, beneficiary, total, start, cliff, duration, transferable }) => ({
+          id: BigInt(id),
+          beneficiary,
+          amount: BigInt(total),
+          start: BigInt(start),
+          cliff: BigInt(cliff),
+          duration: BigInt(duration),
+          transferable,
+        })),
+        schedules.map(({ beneficiary, ...terms }, i) => ({
+          id: ids[i],
+          beneficiary: beneficiary.toLowerCase(),
+          ...terms,
+        })),
+        "all 250 locks in the API",
+      );
+      return `locks ${ids[0]} to ${ids.at(-1)}. The first transaction used ${first.gasUsed} gas`;
+    } finally {
+      await site.close();
+    }
   });
 
   await t.test("L7", "locked tokens leave the report, and the next 90 days show when they come back", async () => {
