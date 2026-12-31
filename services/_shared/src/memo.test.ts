@@ -47,6 +47,26 @@ describe("the memory for slow answers", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("only calls the last word before a question if it has to be asked", async () => {
+    const { ask, asked, clock } = setUp();
+    let calls = 0;
+    const count = () => {
+      calls++;
+    };
+    const refuse = () => {
+      throw new Error("refused");
+    };
+    expect(() => ask("a", refuse)).toThrow("refused");
+    expect(asked).toHaveLength(0);
+    const waiting = [ask("a", count), ask("a", count), ask("a", refuse)];
+    asked[0]?.answer("first");
+    expect(await Promise.all(waiting)).toEqual(Array(3).fill("first"));
+    expect([await ask("a", refuse), calls]).toEqual(["first", 1]);
+    clock.now += 1_000;
+    expect(() => ask("a", refuse)).toThrow("refused");
+    expect(asked).toHaveLength(1);
+  });
+
   it("isn't confused by an old question that ends late", async () => {
     for (const end of ["fails", "is answered"]) {
       const { ask, asked, clock } = setUp(1);

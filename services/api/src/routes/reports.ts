@@ -126,21 +126,32 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
       order by block_number desc limit 1`);
     return rows[0]?.hash ?? null;
   };
+  type Found = { readonly hash: Hex } | { readonly jobId: string };
   /**
-   * Finds or makes the job for a report. The reporter stores a report before it ends its job. So if no job is running any
-   * more, its report is there, as long as somebody looks in this order. Equal requests share one answer. Otherwise, one
-   * of them could make a second job after another one's has already finished.
+   * The job that already makes a report, or the report. The reporter stores a report before it ends its job. So if no job
+   * is running any more, its report is there, as long as somebody looks in this order.
    */
-  const jobOrReport = memo<{ readonly hash: Hex } | { readonly jobId: string }>(
-    { ttlMs: 0, max: 1_000 },
-    async (wanted) => {
-      const job = JSON.parse(wanted) as ReportJob;
-      const jobId = await queue.running(job);
-      if (jobId !== null) return { jobId };
-      const hash = await freshReport(job);
-      return hash === null ? { jobId: await queue.request(job) } : { hash };
-    },
-  );
+  const existing = async (job: ReportJob): Promise<Found | null> => {
+    const jobId = await queue.running(job);
+    if (jobId !== null) return { jobId };
+    const hash = await freshReport(job);
+    return hash === null ? null : { hash };
+  };
+  /**
+   * Finds or makes the job for a report. Equal requests share one answer. Otherwise, one of them could make a second job
+   * after another one's has already finished.
+   */
+  const jobOrReport = memo<Found>({ ttlMs: 0, max: 1_000 }, async (wanted) => {
+    const job = JSON.parse(wanted) as ReportJob;
+    return (await existing(job)) ?? { jobId: await queue.request(job) };
+  });
+  /** Only what needs new work counts for the client's minute (D-56). */
+  const newWork = async (job: ReportJob, client: string | null): Promise<Found> => {
+    if (await full()) throw new KirealError("REPORTS_BUSY");
+    return jobOrReport(JSON.stringify(job), () => {
+      if (client !== null) requests.take(client);
+    });
+  };
 
   app.openapi(askRoute, async (c) => {
     const { address: token } = c.req.valid("param");
@@ -155,9 +166,7 @@ export function reportRoutes(app: OpenAPIHono<AppEnv>, context: AppContext): voi
     const hash = await freshReport(job);
     if (hash !== null) return c.json({ hash }, 200);
 
-    if (!c.get("signed")) requests.take(clientOf(c));
-    if (await full()) throw new KirealError("REPORTS_BUSY");
-    const found = await jobOrReport(JSON.stringify(job));
+    const found = (await existing(job)) ?? (await newWork(job, c.get("signed") ? null : clientOf(c)));
     return "hash" in found ? c.json(found, 200) : c.json(found, 202);
   });
 

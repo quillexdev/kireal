@@ -152,6 +152,17 @@ describe("a token", () => {
     expect((await send(app, `${path}${token}`, { headers })).status).toBe(404);
   });
 
+  it("only counts as looked up if the chain has to be asked", async () => {
+    const { app } = api();
+    const visit = async (token: Address) =>
+      (await send(app, `/v1/tokens/${token}`, { headers: { "X-Real-IP": "203.0.113.7" } })).status;
+    const same = newAddress();
+    // The first one asks the chain. Its answer is remembered for the others.
+    for (let n = 0; n < 25; n++) expect(await visit(same)).toBe(404);
+    for (let n = 0; n < 19; n++) expect(await visit(newAddress())).toBe(404);
+    expect([await visit(newAddress()), await visit(same)]).toEqual([429, 404]);
+  });
+
   it("has the report with the newest block for each asset, whenever it was stored", async () => {
     const { app } = api();
     await known({ address: TOKEN });

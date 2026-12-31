@@ -125,6 +125,26 @@ describe("the limit of 6 new reports a minute", () => {
     expect((await post(app, "203.0.113.8", 1)).status).toBe(202);
   });
 
+  it("doesn't count requests for a report that is being made already", async () => {
+    const running = async ({ token }: { readonly token: string }) => (token === address(50) ? JOB : null);
+    const { app } = testApi(database.db, { queue: { ...queue, running } });
+    const client = "203.0.113.7";
+    const same = () => post(app, client, 50);
+    const answers = [
+      ...(await times(8, same)),
+      ...(await times(6, (n) => post(app, client, n))),
+      await post(app, client, 7),
+      await same(),
+    ].map(({ status }) => status);
+    expect(answers).toEqual([...Array(14).fill(202), 429, 202]);
+  });
+
+  it("doesn't count requests on a day that is full", async () => {
+    const { app } = testApi(database.db, { queue, reportsPerDay: 0 });
+    const answers = await times(8, (n) => post(app, "203.0.113.7", n));
+    expect(answers.map(({ status }) => status)).toEqual(Array(8).fill(503));
+  });
+
   it("is for a whole IPv6 network", async () => {
     const app = newApp();
     await times(6, (n) => post(app, `2001:db8:1:2::${n}`, n));

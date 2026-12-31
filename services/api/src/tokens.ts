@@ -25,7 +25,7 @@ export interface TokenFacts {
 export interface TokenReader {
   /**
    * A token's own words, from the database or else from the chain. Fails if there is no token at the address. `look` is
-   * called before the chain is asked, and can refuse that.
+   * called before the chain is asked, and can refuse that. An answer that is still remembered doesn't need it.
    */
   find(token: Address, look?: () => void): Promise<TokenFacts>;
   /** The assets that some pool pays for this token. */
@@ -73,8 +73,7 @@ export function tokenReader({ db, client, head, chain: { uniswap } }: TokenReade
   const find = async (token: Address, look?: () => void): Promise<TokenFacts> => {
     const known = await stored(token);
     if (known) return known;
-    look?.();
-    const found = await within(FIND_PATIENCE, onChain(token)).catch((error) => {
+    const found = await within(FIND_PATIENCE, onChain(token, look)).catch((error) => {
       if (isNodeTrouble(error)) throw new KirealError("UPSTREAM_UNAVAILABLE", {}, { cause: error });
       throw error;
     });
