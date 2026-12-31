@@ -33,22 +33,24 @@ export function ExitCurve({ report, index, onPick }: ExitCurveProps) {
   const last = quoted.at(-1);
   // The names stand where nothing else is: above the higher line and below the other one, unless that is close to the axis.
   const isAbove = (last?.exit ?? 0n) > whole.face;
-  const isLow = share(last?.exit ?? 0n, top) < 0.2;
+  const isLow = share(isAbove ? whole.face : (last?.exit ?? 0n), top) < 0.2;
+  // If both lie on the axis, there's only room for one name.
+  const isFlat = whole.face === 0n && whole.exit === 0n;
   // The face value is a curve on this scale, so it needs more points than there are sizes.
   const face = Array.from({ length: 41 }, (_, i) => ({ x: i / 40, y: share(whole.face, top) * (i / 40) ** 2 }));
   const points = quoted.map((size) => ({ x: at(size), y: share(size.exit, top) }));
   const lines: Line[] = [
     {
-      name: "Face value",
+      name: isFlat ? "" : "Face value",
       tone: "ink",
-      ...(isAbove ? { side: "below", drop: dropOf(face) } : { side: "above" }),
+      ...(isAbove && !isLow ? { side: "below", drop: dropOf(face) } : { side: "above" }),
       points: face,
     },
     {
       name: "Exit value",
       tone: "streak",
       ...(isAbove || isLow ? { side: "above" } : { side: "below", drop: dropOf(points) }),
-      dots: true,
+      dots: "all",
       points,
     },
   ];

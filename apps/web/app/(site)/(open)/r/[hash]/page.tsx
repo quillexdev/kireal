@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ReportPage } from "@/components/report/report-page";
 import { paths, type Report } from "@/lib/api";
-import { countText, symbolOf } from "@/lib/format";
-import { answerText } from "@/lib/report";
+import { countText } from "@/lib/format";
+import { linkText } from "@/lib/report";
 import { earlyOrMissing, forTitle } from "@/lib/server";
 
 const isHash = (text: string) => /^0x[0-9a-f]{64}$/.test(text);
@@ -15,8 +15,8 @@ export async function generateMetadata({ params }: PageProps<"/r/[hash]">): Prom
   const report = await forTitle<Report>(paths.report(hash));
   if (!report || report === "missing") return { title: "Report", alternates };
   return {
-    title: `${symbolOf(report.token)} at block ${countText(Number(report.blockNumber))}`,
-    description: answerText(report),
+    title: `${report.token.symbol ?? "Report"} at block ${countText(Number(report.blockNumber))}`,
+    description: linkText(report),
     alternates,
   };
 }

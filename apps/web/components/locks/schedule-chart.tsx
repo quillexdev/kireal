@@ -62,8 +62,9 @@ export function ScheduleChart({ label, groups, unit, now, span, describe }: Sche
   const { from, to } = span ?? spanOf(all);
   const length = Math.max(1, to - from);
   const total = all.reduce((sum, { amount }) => sum + amount, 0n);
-  const top = total + total / 8n;
   const x = (time: number) => (time - from) / length;
+  // The total stays below the top, where the marks have their names. That's also true for a few units of a token.
+  const y = (amount: bigint) => share(8n * amount, 9n * total);
 
   const below: Vesting[] = [];
   const lines = groups.map(({ name, schedules }): Line => {
@@ -79,7 +80,7 @@ export function ScheduleChart({ label, groups, unit, now, span, describe }: Sche
       tone: "muted",
       filled: true,
       side: "below",
-      points: cornersOf(stack, from, to).map((time) => ({ x: x(time), y: share(vestedOf(stack, time), top) })),
+      points: cornersOf(stack, from, to).map((time) => ({ x: x(time), y: y(vestedOf(stack, time)) })),
     };
   });
 
@@ -100,7 +101,7 @@ export function ScheduleChart({ label, groups, unit, now, span, describe }: Sche
       // The highest line first, so that every lower layer is drawn over it.
       lines={lines.toReversed()}
       xTicks={datesBetween(from, to, MAX_TICKS).map(({ time, text }, i) => ({ at: x(time), text, minor: i % 2 === 1 }))}
-      yTicks={ticksUpTo(total, 3).map((tick) => ({ at: share(tick, top), text: amountText(tick, shortUnit(unit)) }))}
+      yTicks={ticksUpTo(total, 3).map((tick) => ({ at: y(tick), text: amountText(tick, shortUnit(unit)) }))}
       readings={readings}
       rest={isNowInside ? times.indexOf(now) : times.length - 1}
       marks={marks}

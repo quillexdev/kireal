@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { site } from "@/lib/site";
+import { site } from "./lib/site";
 
 /** Everything that a page may load or talk to. Each page gets its own nonce, so only Kireal's own scripts run. */
 function policyFor(path: string, nonce: string): string {
@@ -36,10 +36,9 @@ export const config = {
   matcher: [
     {
       source: "/((?!_next/static|_next/image|icons/|favicon.ico|icon.svg|robots.txt|sitemap.xml).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
+      // What the router fetches ahead only becomes a part of a page that already has its policy. A browser that loads a
+      // page ahead shows it later, so that one needs a policy like any other.
+      missing: [{ type: "header", key: "next-router-prefetch" }],
     },
   ],
 };

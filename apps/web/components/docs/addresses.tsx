@@ -3,13 +3,26 @@
 import { isSameChain, useConfig } from "@/components/site/providers";
 import { AddressChip } from "@/components/ui/address";
 import { Facts } from "@/components/ui/section";
-import { isProduction, networkName, site } from "@/lib/site";
+import { Notice } from "@/components/ui/states";
+import { explorer, isProduction, networkName, site } from "@/lib/site";
 
 const KIREAL = [
   ["KirealLocks", site.contracts.locks, "Holds locked tokens and releases them on their schedules."],
   ["KirealReports", site.contracts.reports, "Notes which reports existed, when, and who said so."],
   ["KirealMath", site.contracts.math, "Has the formulas behind the reports, for anyone to call."],
 ] as const;
+
+/** Where people can read the source of a contract. Not every block explorer shows it, so there's a second place. */
+function sourcesOf(address: string): readonly (readonly [string, string])[] {
+  const page = explorer("address", address);
+  return [
+    ...(page ? [["Source code in the block explorer", `${page}?tab=contract`] as const] : []),
+    // Nobody can look into the private chain from outside.
+    ...(site.env === "rehearsal"
+      ? []
+      : [["Source code on Sourcify", `https://repo.sourcify.dev/${site.chainId}/${address}`] as const]),
+  ];
+}
 
 /** Where Kireal's contracts are. They only count as live once the API has found them on the chain. */
 export function KirealContracts() {
@@ -21,7 +34,7 @@ export function KirealContracts() {
         {isLive
           ? `These contracts are live on ${networkName}.`
           : config
-            ? `These contracts aren't on ${networkName} yet. Their addresses are fixed already, because they follow from the account that will create them. Don't send anything there before this page says that they're live.`
+            ? `These contracts aren't on ${networkName} yet. Their addresses are fixed already, because they follow from the account that will create them.`
             : `Kireal's API hasn't answered yet, so this page can't say whether these contracts are live on ${networkName}.`}
       </p>
       <div className="mt-5">
@@ -31,22 +44,28 @@ export function KirealContracts() {
             <div key={name}>
               <p>{text}</p>
               <AddressChip value={address} what={`the address of ${name}`} full />
-              {isLive && site.explorerUrl && (
-                <p>
-                  <a
-                    href={`${site.explorerUrl}/address/${address}?tab=contract`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="link inline-flex min-h-11 items-center"
-                  >
-                    Source code in the block explorer
-                    <span className="sr-only"> for {name}</span>
-                  </a>
+              {isLive && (
+                <p className="flex flex-wrap gap-x-6">
+                  {sourcesOf(address).map(([words, href]) => (
+                    <a
+                      key={words}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="link inline-flex min-h-11 items-center"
+                    >
+                      {words}
+                      <span className="sr-only"> for {name}</span>
+                    </a>
+                  ))}
                 </p>
               )}
             </div>,
           ])}
         />
+      </div>
+      <div className="mt-6">
+        <Notice>Never send tokens to these addresses. Whatever arrives there without a lock is lost.</Notice>
       </div>
     </>
   );

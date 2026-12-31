@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { TokenPage } from "@/components/report/token-page";
 import { paths, type Token } from "@/lib/api";
-import { symbolOf } from "@/lib/format";
-import { answerText } from "@/lib/report";
+import { linkText } from "@/lib/report";
 import { early, forTitle } from "@/lib/server";
 
 const isAddress = (text: string) => /^0x[0-9a-f]{40}$/i.test(text);
@@ -15,8 +14,8 @@ export async function generateMetadata({ params }: PageProps<"/t/[address]">): P
   const token = answer === "missing" ? null : answer;
   const report = token?.reports.ETH ?? token?.reports.USDG;
   return {
-    title: token ? `${symbolOf(token.token)} exit value` : "Exit value",
-    ...(report && { description: answerText(report) }),
+    title: token?.token.symbol ? `${token.token.symbol} exit value` : "Exit value",
+    ...(report && { description: linkText(report) }),
     alternates: { canonical: `/t/${address.toLowerCase()}` },
   };
 }

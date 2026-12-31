@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { PICTURE, reportImage, siteImage } from "@/components/share/picture";
 import { paths, type Token } from "@/lib/api";
-import { answerText } from "@/lib/report";
+import { linkText } from "@/lib/report";
 import { early } from "@/lib/server";
 
 /** The newest report that the token's page shows, if there is one. */
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateImageMetadata({ params }: { params: { address: string } }) {
   const report = isAddress(params.address) ? await load(params.address) : null;
-  return [{ id: "answer", alt: report ? answerText(report) : "Kireal", ...PICTURE }];
+  return [{ id: "answer", alt: report ? linkText(report) : "Kireal", ...PICTURE }];
 }
 
 export default async function Image({ params }: { params: Promise<{ address: string }> }) {

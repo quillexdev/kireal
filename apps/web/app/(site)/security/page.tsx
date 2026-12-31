@@ -37,7 +37,9 @@ export default function Page() {
             </p>
             <p>
               It also means that nobody can repair them. If somebody finds a problem in the locks contract, Kireal can't
-              switch it off. We'd publish what we know, and link straight to the release of every affected lock.
+              switch it off. We'd publish what we know, and link straight to the release of every affected lock. We can
+              also stop offering new locks on this site, while everything about existing ones goes on, above all their
+              releases.
             </p>
           </Prose>
         </div>
@@ -109,7 +111,8 @@ export default function Page() {
               <td>The nodes that we ask</td>
               <td>
                 They tell Kireal what's on the chain. If both sources gave the same wrong answer, a report would be
-                wrong too.
+                wrong too. The list of a token's Uniswap v4 pools comes from one source only, and once a day Kireal
+                compares it with the other one. Until then, a pool could be missing.
               </td>
             </tr>
             <tr>

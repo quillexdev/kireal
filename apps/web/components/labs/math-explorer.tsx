@@ -41,7 +41,8 @@ interface MathExplorerProps {
 
 /** Every function of KirealMath, to try with any numbers. The URL keeps them. */
 export function MathExplorer({ properties }: MathExplorerProps) {
-  const isOnChain = useConfig()?.contractsReady ?? false;
+  const config = useConfig();
+  const isOnChain = (config?.contractsReady && config.locksOpen) ?? false;
   const [values, write] = useUrlState();
   const given: Typed = Object.fromEntries(values ?? []);
   const typed: Typed = Object.assign({}, ...MATH_FUNCTIONS.map((math) => typedFor(math, given)));

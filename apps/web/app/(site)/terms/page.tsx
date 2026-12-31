@@ -101,8 +101,8 @@ export default function Page() {
       <Section title="Changes and interruptions" id="changes-and-interruptions">
         <Prose>
           <p>
-            Kireal can change, be interrupted or stop at any time. We can also block visitors who harm it or break these
-            terms.
+            Kireal can change, be interrupted or stop at any time. If we end Kireal on purpose, we'll say so on this
+            site at least 60 days before. We can also block visitors who harm it or break these terms.
           </p>
           <p>
             Locks don't depend on this website. They stay on the chain, and anyone can release what has vested. The docs

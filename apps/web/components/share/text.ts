@@ -11,6 +11,21 @@ export function drawableSymbol(symbol: string | null): string | null {
   return symbol.length > LONGEST ? `${symbol.slice(0, LONGEST - 2)}…` : symbol;
 }
 
+/** It takes three lines, together with the words before it. */
+const LONGEST_NOTE = 225;
+
+/**
+ * What a picture says about a correction: as much of it as there is room for. The fonts also have the signs that people
+ * use in a sentence, but whoever writes a correction may use others too.
+ */
+export function drawableNote(text: string): string {
+  if (!/^[\x20-\x7e\xc0-\xff\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u20ac]+$/.test(text))
+    return "Its page says what was wrong.";
+  if (text.length <= LONGEST_NOTE) return text;
+  const words = text.slice(0, LONGEST_NOTE).split(" ");
+  return `${(words.length > 1 ? words.slice(0, -1) : words).join(" ").replace(/[\s,.;:]+$/, "")}…`;
+}
+
 /** Holds the place of the symbol until the sentences are apart. A symbol can contain anything, also a full stop. */
 export const PLACE = "\u0000";
 

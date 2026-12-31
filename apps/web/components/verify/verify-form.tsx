@@ -96,7 +96,7 @@ export function VerifyForm(props: VerifyFormProps) {
       </div>
       {isOver && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 bg-bg p-3">
-          <p className="flex size-full items-center justify-center border-2 border-streak border-dashed p-6 text-center text-30">
+          <p className="flex size-full items-center justify-center border-2 border-ink border-dashed p-6 text-center text-30">
             Drop the snapshot file here
           </p>
         </div>

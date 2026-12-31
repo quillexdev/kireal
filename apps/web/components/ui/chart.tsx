@@ -1,6 +1,6 @@
 "use client";
 
-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 /** A place in a chart, as a share of its width and height. (0, 0) is where the axes meet. */
 export interface Point {
@@ -16,7 +16,8 @@ export interface Line {
   readonly side?: "above" | "below";
   /** How much lower the name stands, as a share of the height, so that a steep line doesn't run through it. */
   readonly drop?: number;
-  readonly dots?: boolean;
+  /** A dot at every point, or only at the one that is shown. */
+  readonly dots?: "all" | "shown";
   /** Fills everything below the line. */
   readonly filled?: boolean;
 }
@@ -44,7 +45,14 @@ interface ChartProps {
   /** What the horizontal axis means, below its numbers. */
   readonly axis?: string;
   readonly onPick?: (index: number) => void;
+  /** Every point leads somewhere. A click or a tap opens the nearest one, and Enter the one that is shown. */
+  readonly onOpen?: (index: number) => void;
+  /** What opening a point does, below the chart. */
+  readonly hint?: string;
 }
+
+/** Whoever moves further than so many pixels, or rests a finger for longer than so many milliseconds, only reads. */
+const CLICK = { pixels: 10, ms: 500 } as const;
 
 const STROKE = { streak: "stroke-streak", ink: "stroke-ink", muted: "stroke-line-strong" };
 const FILL = { streak: "fill-streak", ink: "fill-ink", muted: "fill-muted" };
@@ -70,10 +78,14 @@ function anchorOf({ at, text }: Tick): string {
 }
 
 /** Lines on a grid. Names stand at the lines, and exact values above the chart. */
-export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = [], axis, onPick }: ChartProps) {
+export function Chart(props: ChartProps) {
+  const { label, lines, xTicks, yTicks, readings, rest, marks = [], axis, onPick, onOpen, hint } = props;
+  const id = useId();
   const caption = useRef<HTMLElement>(null);
   const control = useRef<HTMLInputElement>(null);
   const [pointed, setPointed] = useState<number | null>(null);
+  /** Where and when the pointer went down, for as long as that can still become a click. */
+  const pressed = useRef<{ readonly x: number; readonly y: number; readonly since: number } | null>(null);
   const last = readings.length - 1;
   const shown = Math.max(0, Math.min(last, pointed ?? rest));
   const reading = readings[shown];
@@ -90,13 +102,20 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
     const away = readings.map(({ x }) => Math.abs(x - (clientX - left) / width));
     return away.indexOf(Math.min(...away));
   };
+  const isClick = ({ clientX, clientY, pointerType, timeStamp }: PointerEvent) => {
+    if (!pressed.current) return false;
+    const { x, y, since } = pressed.current;
+    // A mouse reads without its button, so it may take its time.
+    const isShort = pointerType === "mouse" || timeStamp - since < CLICK.ms;
+    return isShort && Math.hypot(clientX - x, clientY - y) < CLICK.pixels;
+  };
 
   return (
     <figure className="min-w-0">
       <figcaption ref={caption} className="mb-2 min-h-12 text-15">
         {reading?.text}
       </figcaption>
-      <div className="relative mt-5 mb-9 has-focus-visible:outline-2 has-focus-visible:outline-offset-8 has-focus-visible:outline-streak">
+      <div className="relative mt-5 mb-8 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-streak">
         <svg aria-hidden="true" className="block h-56 w-full overflow-visible sm:h-72">
           {yTicks.map(({ at }) => (
             <line
@@ -179,19 +198,24 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
           ))}
           {lines
             .filter(({ dots }) => dots)
-            .map(({ points, tone }, index) => (
+            .map(({ points, tone, dots }, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: see above
               <g key={index}>
-                {points.map(({ x, y }) => (
-                  <circle
-                    key={x}
-                    cx={percent(x)}
-                    cy={up(y)}
-                    r={reading?.x === x ? 6 : 3.5}
-                    className={`${FILL[tone]} stroke-bg`}
-                    strokeWidth="1.5"
-                  />
-                ))}
+                {points.map(({ x, y }, i) => {
+                  const isShown = reading?.x === x;
+                  if (dots === "shown" && !isShown) return null;
+                  return (
+                    <circle
+                      // biome-ignore lint/suspicious/noArrayIndexKey: two points can be at the same place
+                      key={i}
+                      cx={percent(x)}
+                      cy={up(y)}
+                      r={isShown ? 6 : 3.5}
+                      className={`${FILL[tone]} stroke-bg`}
+                      strokeWidth="1.5"
+                    />
+                  );
+                })}
               </g>
             ))}
           {lines.map(({ name, points, tone, side = "above", drop = 0 }) => {
@@ -217,23 +241,46 @@ export function Chart({ label, lines, xTicks, yTicks, readings, rest, marks = []
           ref={control}
           type="range"
           aria-label={label}
+          aria-describedby={hint && id}
           min={0}
           max={last}
           step={1}
           value={shown}
           onChange={(event) => choose(Number(event.target.value))}
           onBlur={() => setPointed(null)}
-          onPointerMove={(event) => setPointed(nearest(event))}
-          onPointerLeave={() => setPointed(null)}
+          onKeyDown={({ key }) => key === "Enter" && onOpen?.(shown)}
+          // A screen reader clicks without a pointer, and means the point that it has just read out.
+          onClick={({ detail }) => detail === 0 && onOpen?.(shown)}
+          onPointerMove={(event) => {
+            setPointed(nearest(event));
+            if (!isClick(event)) pressed.current = null;
+          }}
+          onPointerLeave={() => {
+            setPointed(null);
+            pressed.current = null;
+          }}
           onPointerDown={(event) => {
+            const { clientX: x, clientY: y, timeStamp: since, isPrimary, button } = event;
             // Its own steps are even, and the readings of a chart aren't.
             event.preventDefault();
             choose(nearest(event));
+            pressed.current = isPrimary && button === 0 ? { x, y, since } : null;
           }}
-          className={`absolute inset-0 m-0 size-full touch-pan-y opacity-0 ${onPick ? "cursor-pointer" : "cursor-crosshair"}`}
+          // On a phone, browsers don't turn a tap on a slider into a click.
+          onPointerUp={(event) => {
+            const opens = isClick(event);
+            pressed.current = null;
+            if (opens) onOpen?.(nearest(event));
+          }}
+          className={`absolute inset-0 m-0 size-full touch-pan-y opacity-0 ${onPick || onOpen ? "cursor-pointer" : "cursor-crosshair"}`}
         />
       </div>
       {axis && <p className="text-13 text-muted">{axis}</p>}
+      {hint && (
+        <p id={id} className="text-13 text-muted">
+          {hint}
+        </p>
+      )}
     </figure>
   );
 }

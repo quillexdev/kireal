@@ -5,15 +5,16 @@ import { ImageResponse } from "next/og";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 import type { Report } from "@/lib/api";
 import { amountText, countText, momentText } from "@/lib/format";
-import { answerOf, answerText, exitShare, quoteUnit } from "@/lib/report";
+import { answerOf, answerText, exitShare, quoteUnit, warningsOf } from "@/lib/report";
 import { isProduction, networkName } from "@/lib/site";
 import { FIELD, streakFor } from "@/lib/streak";
 import { MARK, NAME } from "./brand";
-import { drawableSymbol, linesOf, PLACE } from "./text";
+import { drawableNote, drawableSymbol, linesOf, PLACE } from "./text";
 
 export const PICTURE = { size: { width: 1200, height: 630 }, contentType: "image/png" } as const;
 
 const [BG, SURFACE, INK, MUTED, STREAK] = ["#f1f3f6", "#ffffff", "#171a21", "#545c6b", "#8e1b52"];
+const TONES = { warn: "#7f4f00", danger: "#b0271b" } as const;
 const HATCH = "#7d8696";
 const EDGE = 64;
 const WIDTH = PICTURE.size.width - 2 * EDGE;
@@ -32,18 +33,40 @@ const ANSWER_SIZES = [
   [104, 40],
 ] as const;
 
-/** The picture of a report: the answer, the token and its block, and Face and Content with the report's own streak. */
+/** What stands above an answer that needs a warning. A line has room for at least this many letters of a sentence. */
+const NOTE = { size: 24, line: 32, letters: 84, gap: 16, after: 26 } as const;
+/** From the first warning to the lower edge. */
+const ROOM = 436;
+/** The face value above its box. */
+const CAPTION = 57;
+
+/**
+ * The picture of a report: the answer, the token and its block, and Face and Content with the report's own streak. What
+ * to know before using its numbers stands above them.
+ */
 export function reportImage(report: Report, seconds: number): Promise<ImageResponse> {
   const { kind, face, exit, ratio, sold } = answerOf(report);
   const quote = quoteUnit(report.quote.asset);
   const text = answerText({ ...report, token: { ...report.token, symbol: PLACE } });
-  const [answer, rest] = linesOf(text, report.token.symbol);
+  const [answer, more] = linesOf(text, report.token.symbol);
   const symbol = drawableSymbol(report.token.symbol);
-  const size = ANSWER_SIZES.find(([length]) => answer.length <= length)?.[1] ?? 36;
+  const notes = warningsOf(report).map(({ tone, title, text: about }) => {
+    const text = `${title}. ${drawableNote(about)}`;
+    return { color: TONES[tone], title: `${title}.`, text, lines: Math.ceil(text.length / NOTE.letters) };
+  });
+  // What was wrong with the numbers of a report matters more than another sentence about them.
+  const rest = report.correction ? "" : more;
+  const size = Math.min(
+    ANSWER_SIZES.find(([length]) => answer.length <= length)?.[1] ?? 36,
+    report.correction ? 44 : Number.POSITIVE_INFINITY,
+  );
   // If the pools run dry, that takes a second line.
-  const [restSize, height] = !rest ? [0, 220] : sold === null ? [30, 168] : [26, 140];
+  const [restSize, restHeight, height] = !rest ? [0, 0, 220] : sold === null ? [30, 55, 168] : [26, 84, 140];
+  const above =
+    NOTE.line * notes.reduce((sum, { lines }) => sum + lines, 0) + NOTE.gap * (notes.length - 1) + NOTE.after;
   return respond(
     <Sheet
+      isFull={notes.length > 0}
       about={
         <div style={{ ...column, alignItems: "flex-end", fontSize: 24, color: MUTED }}>
           <div style={{ ...row, alignItems: "center" }}>
@@ -54,6 +77,30 @@ export function reportImage(report: Report, seconds: number): Promise<ImageRespo
         </div>
       }
     >
+      {notes.map(({ color, title, text, lines }, i) => (
+        <div
+          key={title}
+          style={{
+            ...row,
+            marginBottom: i === notes.length - 1 ? NOTE.after : NOTE.gap,
+            borderLeft: `4px solid ${color}`,
+            paddingLeft: 20,
+          }}
+        >
+          <Words
+            text={text}
+            part={title}
+            color={color}
+            style={{
+              fontSize: NOTE.size,
+              lineHeight: NOTE.line / NOTE.size,
+              // Long words can take a line more.
+              maxHeight: NOTE.line * (lines + 1),
+              overflow: "hidden",
+            }}
+          />
+        </div>
+      ))}
       <Words
         text={answer}
         part={kind === "none" ? null : amountText(exit, quote)}
@@ -73,7 +120,7 @@ export function reportImage(report: Report, seconds: number): Promise<ImageRespo
         share={kind === "full" ? exitShare({ exit, face }) : null}
         face={amountText(face, quote)}
         exit={amountText(exit, quote)}
-        height={height}
+        height={notes.length === 0 ? height : Math.min(height, ROOM - above - 2.28 * size - restHeight - CAPTION)}
       />
     </Sheet>,
     seconds,
@@ -114,7 +161,17 @@ async function respond(picture: ReactElement, seconds: number): Promise<ImageRes
   });
 }
 
-function Sheet({ about, children }: { readonly about?: ReactNode; readonly children: ReactNode }) {
+interface SheetProps {
+  readonly about?: ReactNode;
+  /**
+   * Everything hangs from the top instead of standing on the lower edge. So if wide letters take a line more than
+   * expected, that goes into the margin, and not over what stands above.
+   */
+  readonly isFull?: boolean;
+  readonly children: ReactNode;
+}
+
+function Sheet({ about, isFull = false, children }: SheetProps) {
   return (
     <div
       style={{
@@ -135,7 +192,9 @@ function Sheet({ about, children }: { readonly about?: ReactNode; readonly child
         </svg>
         {about}
       </div>
-      <div style={{ ...column, flexGrow: 1, justifyContent: "flex-end" }}>{children}</div>
+      <div style={{ ...column, flexGrow: 1, ...(isFull ? { paddingTop: 30 } : { justifyContent: "flex-end" }) }}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -192,7 +251,8 @@ function FaceAndContent({ hash, share, face = "", exit = "", height }: FaceAndCo
   const needed = (size: number) => Math.max(120, exit.length * size * 0.56) + 2 * GAP;
   const isInside = (size: number) => from >= needed(size);
   const isOutside = (size: number) => WIDTH - to >= needed(size) + 40;
-  const size = VALUE_SIZES.find((value) => isInside(value) || isOutside(value)) ?? 28;
+  const isLow = (size: number) => 48 + 1.12 * size <= height;
+  const size = VALUE_SIZES.find((value) => isLow(value) && (isInside(value) || isOutside(value))) ?? 28;
   return (
     <div style={{ ...column, marginTop: 22 }}>
       <div style={{ ...row, justifyContent: "flex-end", marginBottom: 6, fontSize: 24, fontWeight: 500 }}>

@@ -1,10 +1,19 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type Address, type Hex, MATH_CALLS, type MathCall, type Value } from "@kireal/engine";
-import { mathAbi, reportsAbi } from "@kireal/engine/abi";
-import { createPublicClient, custom, decodeFunctionData, encodeFunctionResult, RpcRequestError } from "viem";
+import { locksAbi, mathAbi, reportsAbi } from "@kireal/engine/abi";
+import {
+  type Abi,
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeFunctionResult,
+  erc20Abi,
+  numberToHex,
+  RpcRequestError,
+} from "viem";
 import { describe, expect, it } from "vitest";
-import { askMath, firstAnchor } from "./chain";
+import { askMath, firstAnchor, lockHoldings } from "./chain";
 
 const CONTRACT = `0x${"ab".repeat(20)}` as Address;
 
@@ -86,5 +95,42 @@ describe("firstAnchor", () => {
         hash,
       ),
     ).rejects.toThrow("There's no contract at");
+  });
+});
+
+describe("lockHoldings", () => {
+  const TOKEN = `0x${"cd".repeat(20)}` as Address;
+  /** The name of the function that a call is for, and what it asks with. */
+  const questionOf = (abi: Abi, data: Hex) => {
+    const { functionName, args = [] } = decodeFunctionData({ abi, data });
+    return [functionName, ...args].map((part) => String(part).toLowerCase());
+  };
+  /** Asks a chain that has a new block for every question. With each of them, the contract owes one token less. */
+  const ask = (balanceAt: (block: bigint) => Hex) => {
+    let head = 100n;
+    const request = async ({ method, params }: { method: string; params: [{ to: Address; data: Hex }, string] }) => {
+      head++;
+      if (method === "eth_blockNumber") return numberToHex(head);
+      const [{ to, data }, at] = params;
+      const block = at === "latest" ? head : BigInt(at);
+      if (to === TOKEN) {
+        expect(questionOf(erc20Abi, data)).toEqual(["balanceof", CONTRACT]);
+        return balanceAt(block);
+      }
+      expect([to, ...questionOf(locksAbi, data)]).toEqual([CONTRACT, "lockedof", TOKEN]);
+      return encodeFunctionResult({ abi: locksAbi, functionName: "lockedOf", result: 1_000n - block });
+    };
+    const client = createPublicClient({ transport: custom({ request }, { retryCount: 0 }) });
+    return lockHoldings(client, CONTRACT, TOKEN);
+  };
+  const tokens = (result: bigint) => encodeFunctionResult({ abi: erc20Abi, functionName: "balanceOf", result });
+
+  it("says what the contract owes and what it has, both after the same block", async () => {
+    expect(await ask((block) => tokens(1_000n - block))).toEqual({ owed: 899n, held: 899n });
+    expect(await ask(() => tokens(0n))).toEqual({ owed: 899n, held: 0n });
+  });
+
+  it("doesn't take a missing answer for an empty contract", async () => {
+    await expect(ask(() => "0x")).rejects.toThrow();
   });
 });

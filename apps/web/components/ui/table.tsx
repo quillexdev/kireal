@@ -17,7 +17,8 @@ interface DataTableProps<Row> {
 
 /**
  * A table that turns into a list on a phone. The roles are written out, because browsers drop them from a table that is
- * laid out in another way.
+ * laid out in another way. Between a phone and a tablet the columns stand closer together, or the widest table, the one
+ * of a report's pools, would be wider than the page.
  */
 export function DataTable<Row>({ caption, columns, rows, keyOf }: DataTableProps<Row>) {
   return (
@@ -31,7 +32,7 @@ export function DataTable<Row>({ caption, columns, rows, keyOf }: DataTableProps
               key={title}
               role="columnheader"
               scope="col"
-              className={`border-line-strong border-b pr-6 pb-2 align-bottom font-normal text-13 text-muted last:pr-0 ${end ? "text-right" : "text-left"}`}
+              className={`border-line-strong border-b pr-3 pb-2 align-bottom font-normal text-13 text-muted last:pr-0 md:pr-6 ${end ? "text-right" : "text-left"}`}
             >
               {title}
             </th>
@@ -53,7 +54,7 @@ export function DataTable<Row>({ caption, columns, rows, keyOf }: DataTableProps
                 <td
                   key={title}
                   role="cell"
-                  className={`flex min-w-0 items-baseline justify-between gap-6 py-1 align-baseline sm:table-cell sm:py-3 sm:pr-6 sm:last:pr-0 ${end ? "sm:text-right" : ""} ${head ? "text-17 sm:text-15" : ""} ${isEmpty ? "max-sm:sr-only" : ""}`}
+                  className={`flex min-w-0 items-baseline justify-between gap-6 py-1 align-baseline sm:table-cell sm:py-3 sm:pr-3 sm:last:pr-0 md:pr-6 ${end ? "sm:text-right" : ""} ${head ? "text-17 sm:text-15" : ""} ${isEmpty ? "max-sm:sr-only" : ""}`}
                 >
                   {!head && (
                     <span aria-hidden="true" className="shrink-0 text-13 text-muted sm:hidden">

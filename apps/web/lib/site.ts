@@ -38,6 +38,13 @@ export const isProduction = env === "production";
 export const networkName =
   process.env.NEXT_PUBLIC_APP_ENV === "production" ? "Robinhood Chain" : "Robinhood Chain Testnet";
 
+/**
+ * Whether everybody may see the whole site, by the API's last answer. Without one, nobody knows that about production.
+ * The test sites are open from the start.
+ */
+export const isSiteOpen = (config: { readonly siteOpen: boolean } | null): boolean | null =>
+  config ? config.siteOpen : isProduction ? null : true;
+
 type Place = "address" | "tx" | "block" | "token";
 /** A page of the block explorer, or null where there is none. */
 export const explorer = (place: Place, id: string): string | null =>

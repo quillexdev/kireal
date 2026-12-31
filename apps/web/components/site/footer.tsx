@@ -1,7 +1,7 @@
 import type { Route } from "next";
 import { cookies } from "next/headers";
 import { AddressChip } from "@/components/ui/address";
-import { earlyConfig } from "@/lib/server";
+import type { Config } from "@/lib/api";
 import { site } from "@/lib/site";
 import { THEME_COOKIE, themeFrom } from "@/lib/theme";
 import { Mark } from "./logo";
@@ -21,8 +21,9 @@ const LEGAL = [
 ] as const satisfies readonly (readonly [string, Route])[];
 const LINK = "flex min-h-11 items-center text-muted decoration-1 underline-offset-4 hover:text-ink hover:underline";
 
-export async function Footer() {
-  const [config, jar] = await Promise.all([earlyConfig(), cookies()]);
+/** The contracts stand here as soon as they exist. */
+export async function Footer({ config }: { readonly config: Config | null }) {
+  const jar = await cookies();
   const { locks, reports, math } = site.contracts;
   return (
     <footer className="mt-auto border-line border-t">

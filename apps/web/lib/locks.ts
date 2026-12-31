@@ -1,10 +1,16 @@
 import type { Lock, LockDetail, LockFilter, Page, TokenRef } from "./api";
-import { amountText, type Unit } from "./format";
+import type { LockHoldings } from "./chain";
+import { amountText, countText, formatAmount, formatExact, type Unit } from "./format";
 import { type Vesting, vestedAt } from "./timeline";
 
 /** What amounts of a locked token are counted in. A token that can't be read any more only leaves its smallest unit. */
 export const unitOf = ({ symbol, decimals }: TokenRef): Unit =>
   decimals === null ? { symbol: "units", decimals: 0 } : { symbol, decimals };
+/** Two different amounts in digits. They're written out if their short forms would look the same. */
+export function unlike(one: bigint, other: bigint, decimals: number): readonly [string, string] {
+  const short = [formatAmount(one, decimals), formatAmount(other, decimals)] as const;
+  return short[0] === short[1] ? [formatExact(one, decimals), formatExact(other, decimals)] : short;
+}
 export const lockTitle = ({ id, token, total }: Lock) => `Lock ${id}: ${amountText(BigInt(total), unitOf(token))}`;
 
 export const vestingOf = ({ total, start, cliff, end }: Lock): Vesting => ({
@@ -22,6 +28,14 @@ export function amountsAt(lock: Lock, time: number) {
 }
 /** Between the cliff and the last release there is always something to release, or there will be soon. */
 export const isReleasing = ({ cliff, total, released }: Lock, time: number) => time >= cliff && released !== total;
+
+/** Whether the lock contract has less of a token than all of its locks together still have to pay. */
+export const isShort = ({ owed, held }: LockHoldings) => held < owed;
+/**
+ * Whether the lock contract has enough for one release. What it has can be known from a time before the lock was made.
+ * It may be less than this lock alone then, but nothing is missing.
+ */
+export const canPay = (holdings: LockHoldings, amount: bigint) => !isShort(holdings) || holdings.held >= amount;
 
 /** Locks in a list, before somebody asks for more. On a phone each of them takes a third of the screen. */
 export const LOCKS_SHOWN = 15;
@@ -63,6 +77,10 @@ export function mergeLocks(lists: readonly { readonly filter: LockFilter; readon
 export type LockEvent = LockDetail["events"][number];
 const NOBODY = `0x${"0".repeat(40)}`;
 export const isNobody = (address: string) => address === NOBODY;
+/** The API stops counting here, because somebody can offer the same lock again and again. */
+const MAX_COUNTED = 10_000;
+export const eventCountText = (count: number) =>
+  count < MAX_COUNTED ? countText(count) : `at least ${countText(MAX_COUNTED)}`;
 
 function apply(lock: LockDetail, event: LockEvent): LockDetail {
   const next = { ...lock, events: [event, ...lock.events], eventCount: lock.eventCount + 1 };

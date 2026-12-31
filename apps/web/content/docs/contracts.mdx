@@ -1,6 +1,5 @@
 import { ContractAbi } from "@/components/docs/abi";
 import { KirealContracts, UniswapContracts } from "@/components/docs/addresses";
-import { site } from "@/lib/site";
 
 A contract is a program on the chain. Kireal has three of them. They have no owner, no pause and no upgrade, so nobody can change what they do, including Kireal.
 
@@ -31,9 +30,11 @@ A contract is a program on the chain. Kireal has three of them. They have no own
 
 Locks are numbered from 1. Times are in Unix seconds, and amounts are in the token's smallest unit.
 
+KirealLocks is for ERC-20 tokens only. `create` would also take an NFT, but that could never leave the contract again.
+
 ### Release a lock without this site
 
-You need the number of the lock. It's in the address of the lock's page, and in the event `LockCreated`. {site.explorerUrl ? "Open KirealLocks in the block explorer, connect a wallet there, and call the function release with that number." : ""}
+You need the number of the lock. It's in the address of the lock's page, and in the event `LockCreated`.
 
 With `cast`, a common tool for Ethereum, it looks like this:
 
@@ -42,6 +43,8 @@ cast send {address of KirealLocks} "release(uint256)" {number of the lock} --rpc
 ```
 
 `cast` then asks for the key of the account that pays for the gas. Any account will do, because the tokens go to the beneficiary.
+
+Any other tool that can call a contract works too, with the [ABI](#abi-of-kireallocks) below. That includes a block explorer, if it shows the source code of KirealLocks: open the contract there, connect a wallet, and call the function `release` with the number of the lock.
 
 ### ABI of KirealLocks
 

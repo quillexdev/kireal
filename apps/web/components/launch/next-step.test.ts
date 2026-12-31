@@ -4,8 +4,9 @@ import { askFor, nextStepOf, titleOf } from "./next-step";
 
 const NOW = 1_800_000_000;
 const ETH = 10n ** 18n;
-const TESTNET = `0x${"11".repeat(20)}`;
-const MAINNET = `0x${"22".repeat(20)}`;
+// The capital letters are a checksum. Nobody may lose them on the way to the page.
+const TESTNET = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+const MAINNET = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359";
 
 const step = (id: string, state: "pending" | "running" | "done" | "needs_agent", at: number | null = null) => ({
   id,

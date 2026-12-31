@@ -1,4 +1,5 @@
-import { ASSETS, type Asset, type Report } from "./api";
+import type { Hex } from "@kireal/engine/types";
+import { ASSETS, type Asset, type Report, type ReportItem } from "./api";
 import { amountText, bpsText, formatAmount, formatRatio, share, symbolOf, type Unit } from "./format";
 
 /** One size of a sale, with the numbers that a page draws. */
@@ -69,7 +70,7 @@ export const dryText = (report: Report): readonly [string, string] =>
     ? ["The pools that Kireal can compute run dry after ", ". Others might take some of the rest."]
     : ["The pools run dry after ", ". The rest couldn't be sold at any price."];
 
-/** The answer as plain text, for pictures and previews. */
+/** The answer as plain text. */
 export function answerText(report: Report): string {
   const { kind, sellable, face, exit, ratio, sold, largest } = answerOf(report);
   const [token, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
@@ -84,6 +85,30 @@ export function answerText(report: Report): string {
     sold !== null && `${before}${formatAmount(sold, token.decimals)} ${symbolOf(token)}${after}`,
   ];
   return sentences.filter(Boolean).join(" ");
+}
+
+/** What to know about a report before using its numbers. */
+export interface Warning {
+  readonly tone: "warn" | "danger";
+  /** Enough for a list. */
+  readonly title: string;
+  readonly text: string;
+}
+/** They stand wherever numbers of a report do. Almost no report has one. */
+export function warningsOf({ correction, chainCheck }: Pick<ReportItem, "correction" | "chainCheck">): Warning[] {
+  const warnings: Warning[] = [];
+  if (correction) warnings.push({ tone: "warn", title: "This report was corrected", text: correction });
+  if (chainCheck === "differs") {
+    const text = "Treat it with care while we look into it.";
+    warnings.push({ tone: "danger", title: "This report differs from Uniswap's quoter", text });
+  }
+  return warnings;
+}
+
+/** What a link to a report says about it. Apps cut a long text at its end, so the warnings come first. */
+export function linkText(report: Report): string {
+  const warnings = warningsOf(report).map(({ title, text }) => `${title}. ${text}${/[.!?]$/.test(text) ? "" : "."}`);
+  return [...warnings, answerText(report)].join(" ");
 }
 
 export const exitShare = ({ exit, face }: Pick<SizeView, "exit" | "face">) => (exit === null ? 0 : share(exit, face));
@@ -114,9 +139,16 @@ export function checkOf(report: Report): CheckView {
     case "quoted":
       return { tone: "ok", text: "Priced by Uniswap's quoter, and a trial sale was paid the same" };
     case "unavailable":
-      return { tone: "muted", text: "Couldn't be checked. The node no longer has this block." };
+      return { tone: "muted", text: "Couldn't be checked. Uniswap's quoter gave no answer." };
   }
 }
+
+/**
+ * Whether a report has an anchor that somebody has just made in the transaction `tx`. Only its oldest anchors are listed,
+ * so a later one can only be seen in their number.
+ */
+export const hasAnchor = ({ anchors, anchorCount }: Pick<Report, "anchors" | "anchorCount">, tx: Hex, before: number) =>
+  anchors.some((anchor) => anchor.tx === tx) || (anchorCount > anchors.length && anchorCount > before);
 
 /** So many of the newest reports come with the first page: ten for its list, and the rest to find one for its picture. */
 export const HOME_REPORTS = 50;

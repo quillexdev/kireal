@@ -154,7 +154,7 @@ export function ScheduleTable({ rows, onChange, problems, who, withTransferable,
           <ul aria-label="Lines that need a change" className="flex flex-wrap gap-x-4">
             {[...problems.keys()].slice(0, MAX_NAMED).map((index) => (
               <li key={index}>
-                <Button variant="quiet" onClick={() => focus(index)}>
+                <Button variant="quiet" className="min-w-11" onClick={() => focus(index)}>
                   Line {firstLine + index}
                 </Button>
               </li>
@@ -187,6 +187,7 @@ export function ScheduleTable({ rows, onChange, problems, who, withTransferable,
         {rows.some((row) => !isBlank(row)) && (
           <Button
             variant="quiet"
+            className="min-w-11"
             onClick={() => {
               flushSync(() => onChange([EMPTY_ROW]));
               setTrouble(null);

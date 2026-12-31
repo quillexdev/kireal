@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { useConfig } from "@/components/site/providers";
 import { AddressChip } from "@/components/ui/address";
-import { later } from "@/components/ui/later";
 import { ErrorState, Skeleton } from "@/components/ui/states";
 import { type StepLine, StepProgress } from "@/components/ui/steps";
 import { type Asset, getJson, paths, type Token } from "@/lib/api";
@@ -13,10 +12,8 @@ import type { Stage } from "@/lib/follow";
 import { countText } from "@/lib/format";
 import { useQuery } from "@/lib/query";
 import { ReportSheet } from "./report-sheet";
+import { loadSections } from "./sections-later";
 import { useFreshReport } from "./use-fresh-report";
-
-/** It stands far below the answer and needs more of the token's data, so the page works without it at first. */
-const TokenNow = later(() => import("./token-now").then((module) => module.TokenNow), <div className="min-h-48" />);
 
 const STAGES = ["queued", "reading", "computing", "checking"] as const;
 
@@ -40,7 +37,12 @@ export function TokenPage({ address, initial }: { readonly address: string; read
   const config = useConfig();
   const { data: token } = useQuery({
     queryKey: ["token", address],
-    queryFn: ({ signal }) => getJson<Token>(paths.token(address), { signal }),
+    queryFn: async ({ signal }) => {
+      // Its report may be newer than the one that came with the page, and then takes its place as a whole.
+      const sections = initial && loadSections().catch(() => null);
+      const [newest] = await Promise.all([getJson<Token>(paths.token(address), { signal }), sections]);
+      return newest;
+    },
     ...(initial && { initialData: initial, initialDataUpdatedAt: 0 }),
   });
   const quotes = token?.quotes ?? [];
@@ -167,8 +169,7 @@ function Newest({
       report={report}
       isUpdating={stage !== null && !fresh}
       notice={problem && <div className="mt-6">{problem}</div>}
-    >
-      {token && <TokenNow token={token} report={report} />}
-    </ReportSheet>
+      token={token}
+    />
   );
 }

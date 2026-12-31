@@ -14,13 +14,18 @@ const late = (ms: number) => new Promise<typeof LATE>((resolve) => setTimeout(re
 const warn = (path: string, why: string) =>
   console.warn(`A page goes out without ${path.replace(/0x[0-9a-f]+/gi, "0x…")}: ${why}`);
 
+/** This one stays as long as the server runs. An open site doesn't close because the API is slow for a moment. */
+let lastConfig: Config | null = null;
+
 /**
  * The API's answers, kept for a moment, because many pages need the same ones. Next.js could keep them too, but it gives
  * out an old answer once more before it asks for a new one. After a quiet night, that one would be from yesterday.
  */
 const ask = memo({ ttlMs: 5_000, max: 200 }, async (path): Promise<unknown> => {
   try {
-    return await getJson(path, { cache: "no-store", signal: AbortSignal.timeout(TITLE_WAITS) });
+    const answer = await getJson(path, { cache: "no-store", signal: AbortSignal.timeout(TITLE_WAITS) });
+    if (path === paths.config()) lastConfig = answer as Config;
+    return answer;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return "missing";
     // No page shows that this didn't work, so the log has to say it.
@@ -51,4 +56,15 @@ export async function early<T>(path: string): Promise<T | null> {
   return answer === "missing" ? null : answer;
 }
 
-export const earlyConfig = () => early<Config>(paths.config());
+interface Known {
+  /** Null if the API hasn't said it once since this server started. */
+  readonly config: Config | null;
+  /** The API doesn't answer now, so this is what it said some time ago. */
+  readonly isOld: boolean;
+}
+/** What is open and where the contracts are. */
+export async function knownConfig(): Promise<Known> {
+  const isOld = (await early<Config>(paths.config())) === null;
+  return { config: lastConfig, isOld };
+}
+export const earlyConfig = async (): Promise<Config | null> => (await knownConfig()).config;

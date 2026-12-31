@@ -37,7 +37,7 @@ interface MathResultProps {
   readonly math: MathFunction;
   /** One for every input. */
   readonly values: readonly Value[];
-  /** Whether KirealMath exists, so that it can be asked too. */
+  /** Whether KirealMath can be asked too. */
   readonly isOnChain: boolean;
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { bpsText } from "@/lib/format";
 
 interface SizeSliderProps {
@@ -10,7 +10,7 @@ interface SizeSliderProps {
   /** The chosen size in words, for people who can't see the picture. */
   readonly spoken: string;
   /** The chosen size as an amount. */
-  readonly amount: string;
+  readonly amount: ReactNode;
 }
 
 /** How much is sold, at the eight sizes that every report has. */
@@ -25,7 +25,7 @@ export function SizeSlider({ sizes, index, onChange, spoken, amount }: SizeSlide
         <p className="text-15" aria-hidden="true">
           <span className="font-medium">{bpsText(sizes[index] ?? 0)}</span>
           <span className="text-muted"> of what can be sold · </span>
-          <bdi>{amount}</bdi>
+          {amount}
         </p>
       </div>
       <input

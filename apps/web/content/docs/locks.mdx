@@ -1,5 +1,4 @@
 import { LocksNotLive } from "@/components/docs/locks-not-live";
-import { site } from "@/lib/site";
 
 A lock holds tokens and frees them on a schedule. A team can use one to show that its tokens can't be sold before a certain date. The schedule is fixed from the first moment: nobody can change it, including whoever made the lock, and including Kireal.
 
@@ -68,9 +67,13 @@ If the lock allows it, its beneficiary can offer it to another address, with the
 
 ## Tokens that don't work
 
-- **Tokens that take a fee on transfers** are refused. The contract checks that the full amount has arrived.
+A lock can only do what the token's own contract lets it do.
+
+- **Tokens that take a fee on transfers** are refused if less than the full amount arrives when the lock is made. A fee on top of the amount, or one that the issuer switches on later, isn't noticed. Then releases can pay less than the lock says, or the last ones can fail.
+- **Tokens that limit how much can move at once**, or how much a wallet can hold, can get stuck. A release always pays everything that has vested. Once that's more than the token lets through, every release fails, and waiting makes it worse, because the amount only grows.
 - **Rebasing tokens**, whose balances change by themselves, aren't supported. If the contract's balance shrinks, the last releases can fail.
 - **Tokens whose issuer can freeze addresses** can be locked, but the issuer can then also stop releases.
+- **Tokens whose issuer can take them back or destroy them** can be locked, but the issuer can do that to locked ones too. Reports then only count what the contract still holds as locked.
 
 Each token stands for itself. Trouble with one doesn't touch the locks of any other.
 
@@ -80,4 +83,4 @@ Tokens that haven't vested can't be sold, so reports [don't count them](/docs/wh
 
 ## If Kireal stops
 
-Locks don't depend on Kireal. The contract is on the chain and works without this site. Anyone can call its function `release` with the number of a lock{site.explorerUrl ? ", for example in the block explorer" : ""}. [Contracts and addresses](/docs/contracts) has the contract's address and all of its functions.
+Locks don't depend on Kireal. The contract is on the chain and works without this site. Anyone can call its function `release` with the number of a lock. [Release a lock without this site](/docs/contracts#release-a-lock-without-this-site) shows how, and the same page has the contract's address and all of its functions.

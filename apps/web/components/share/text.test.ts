@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawableSymbol, linesOf, PLACE } from "./text";
+import { drawableNote, drawableSymbol, linesOf, PLACE } from "./text";
 
 describe("drawableSymbol", () => {
   it("keeps what the fonts can draw", () => {
@@ -14,6 +14,27 @@ describe("drawableSymbol", () => {
     // Chinese, Arabic, an emoji, a Cyrillic letter that looks like a Latin one, and an accent without its letter.
     for (const symbol of ["龙", "عملة", "🚀MOON", "K\u0406TE", "q\u0301", "", null])
       expect(drawableSymbol(symbol)).toBeNull();
+  });
+});
+
+describe("drawableNote", () => {
+  it("keeps a correction that has room, with the signs that people use", () => {
+    for (const note of ["One pool was counted twice. It's 2.1%, not 4%.", "The pool’s fee – “dynamic” – was wrong…"])
+      expect(drawableNote(note)).toBe(note);
+  });
+
+  it("cuts a long one between two words", () => {
+    const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(", ");
+    const note = drawableNote(words);
+    expect(note.length).toBeLessThanOrEqual(225);
+    expect(note).toMatch(/^word0, .*word\d+…$/);
+    expect(words.startsWith(`${note.slice(0, -1)}, `)).toBe(true);
+    expect(drawableNote("x".repeat(300))).toBe(`${"x".repeat(225)}…`);
+  });
+
+  it("leads to the page if the fonts don't have all letters", () => {
+    for (const note of ["Zwei Pools fehlten → 3%", "один пул", "ok 👍"])
+      expect(drawableNote(note)).toBe("Its page says what was wrong.");
   });
 });
 

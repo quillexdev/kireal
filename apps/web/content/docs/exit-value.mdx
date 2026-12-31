@@ -1,5 +1,3 @@
-import { networkName } from "@/lib/site";
-
 The price of a token is what its next small trade would pay. It doesn't say how many tokens could be sold at that price. So Kireal gives two values for the same tokens, and compares them.
 
 ## Face value
@@ -42,6 +40,6 @@ There are no other values in dollars, because they would need a price that isn't
 
 ## One block, one report
 
-A report is about one block. {networkName} makes about ten blocks a second, so a report is a picture of a moment, not of a day.
+A report is about one block. Robinhood Chain makes about ten blocks a second, so a report is a picture of a moment, not of a day.
 
 When you open a token's page, Kireal makes a new report, unless there's one from the last 30 seconds. Large reports are used for longer, because each one takes up a lot of space. Older reports stay as they were. Once a token has three of them, its page also shows how the ratio changed over time.

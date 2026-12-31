@@ -20,7 +20,7 @@
   --text-30: 1.875rem;
   --text-30--line-height: 1.2;
   --text-42: 2.625rem;
-  --text-42--line-height: 1.12;
+  --text-42--line-height: 1.2;
   --text-64: 4rem;
   --text-64--line-height: 1.04;
 
@@ -158,8 +158,9 @@
     padding-inline: 1.5rem;
   }
 }
+/* About 66 characters. `ch` is as wide as a zero, and most letters are much narrower. */
 @utility measure {
-  max-width: 66ch;
+  max-width: 46ch;
 }
 @utility link {
   color: var(--streak);
@@ -191,14 +192,18 @@
 @utility working {
   animation: working 1400ms ease-in-out infinite;
 }
-/* This stands outside of all layers, so it wins over every class. */
+/*
+ * This stands outside of all layers, so it wins over every class. An animation still runs for a moment, because it has
+ * to end in its final state. A transition doesn't need that. Even a very short one would be one of all properties, on
+ * every element, and the colors of a theme would move through the page level by level.
+ */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
     animation-duration: 1ms;
     animation-iteration-count: 1;
-    transition-duration: 1ms;
+    transition: none;
     scroll-behavior: auto;
   }
 }

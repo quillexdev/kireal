@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Report } from "./api";
-import { answerText, dryText } from "./report";
+import { answerText, checkOf, dryText, hasAnchor, linkText, warningsOf } from "./report";
 
 // The real file needs the variables of a build.
 vi.mock("./site", () => ({ site: { apiUrl: "https://api.example" } }));
@@ -37,6 +37,8 @@ const report = (sizes: readonly Sale[], changes: Partial<Report> = {}) =>
     hookedPools: [],
     skippedPools: [],
     skippedCount: 0,
+    chainCheck: "match",
+    correction: null,
     ...changes,
   }) as unknown as Report;
 const skipped = (...reasons: Report["skippedPools"][number]["reason"][]) => ({
@@ -91,5 +93,56 @@ describe("the answer in words", () => {
     expect(dryText(report([], HOOKED)).join("X")).toBe(
       "The pools that Kireal can compute run dry after X. Others might take some of the rest.",
     );
+  });
+});
+
+describe("what to know about a report before using its numbers", () => {
+  const normal = report([{ sold: 1_000n * ONE, out: 4n * ONE }]);
+  const answer = answerText(normal);
+
+  it("is nothing for almost all of them, and then a link only says the answer", () => {
+    for (const chainCheck of ["match", "partial", "quoted", "unavailable"] as const) {
+      expect(warningsOf({ ...normal, chainCheck })).toEqual([]);
+      expect(linkText({ ...normal, chainCheck })).toBe(answer);
+    }
+  });
+
+  it("comes before the answer in a link, because apps cut long texts", () => {
+    expect(linkText({ ...normal, correction: "One pool was counted twice." })).toBe(
+      `This report was corrected. One pool was counted twice. ${answer}`,
+    );
+    expect(linkText({ ...normal, chainCheck: "differs" })).toBe(
+      `This report differs from Uniswap's quoter. Treat it with care while we look into it. ${answer}`,
+    );
+  });
+
+  it("names both, and ends the words of an operator who forgot to", () => {
+    const both = { ...normal, chainCheck: "differs", correction: "One pool was counted twice" } as const;
+    expect(warningsOf(both).map(({ title }) => title)).toEqual([
+      "This report was corrected",
+      "This report differs from Uniswap's quoter",
+    ]);
+    expect(linkText(both)).toContain("corrected. One pool was counted twice. This report differs");
+  });
+
+  it("says why there is no check without guessing", () => {
+    const { text, tone } = checkOf({ ...normal, chainCheck: "unavailable" });
+    expect([text, tone]).toEqual(["Couldn't be checked. Uniswap's quoter gave no answer.", "muted"]);
+  });
+});
+
+describe("whether a report has an anchor that was just made", () => {
+  const anchor = (n: number) => ({ by: "0xa", at: n, tx: `0x${n}`, first: n === 1 }) as const;
+  const list = (count: number) => Array.from({ length: count }, (_, i) => anchor(i + 1));
+
+  it("looks for its transaction, so another one that came first doesn't count", () => {
+    expect(hasAnchor({ anchors: [], anchorCount: 0 }, "0x9", 0)).toBe(false);
+    expect(hasAnchor({ anchors: list(1), anchorCount: 1 }, "0x9", 0)).toBe(false);
+    expect(hasAnchor({ anchors: [...list(1), anchor(9)], anchorCount: 2 }, "0x9", 0)).toBe(true);
+  });
+
+  it("goes by their number if there are more than the list has", () => {
+    expect(hasAnchor({ anchors: list(20), anchorCount: 25 }, "0x99", 25)).toBe(false);
+    expect(hasAnchor({ anchors: list(20), anchorCount: 26 }, "0x99", 25)).toBe(true);
   });
 });

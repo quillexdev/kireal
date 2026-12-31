@@ -7,22 +7,28 @@ import { AddressChip } from "@/components/ui/address";
 import { Amount } from "@/components/ui/amount";
 import { later } from "@/components/ui/later";
 import { Facts, Section } from "@/components/ui/section";
-import { ErrorState, Skeleton } from "@/components/ui/states";
+import { ErrorState, Notice, Skeleton } from "@/components/ui/states";
 import { DataTable } from "@/components/ui/table";
-import { getJson, type LockDetail, paths } from "@/lib/api";
+import { getJson, type LockDetail, paths, type TokenRef } from "@/lib/api";
+import type { LockHoldings } from "@/lib/chain";
 import { ApiError } from "@/lib/errors";
-import { countText, formatRatio, momentText } from "@/lib/format";
+import { countText, formatExact, formatRatio, momentText, symbolOf, type Unit } from "@/lib/format";
 import {
   amountsAt,
+  canPay,
+  eventCountText,
   isNobody,
   isReleasing,
+  isShort,
   type LockEvent,
   missingIn,
   unitOf,
+  unlike,
   vestingOf,
   withEvents,
 } from "@/lib/locks";
 import { useQuery } from "@/lib/query";
+import { site } from "@/lib/site";
 import { vestedAt } from "@/lib/timeline";
 import { ScheduleChart, VestingTable } from "./schedule-chart";
 import { WhenOpen } from "./when-open";
@@ -110,6 +116,19 @@ function useChainTime(asOf: number): number {
   return Math.max(time, asOf);
 }
 
+/**
+ * What the lock contract has of a token, and what it owes. It's asked once, and again after what this visitor does. The
+ * API can't know it, so without an answer from the chain the page says nothing about it.
+ */
+const useHoldings = ({ address }: TokenRef) =>
+  useQuery({
+    queryKey: ["holdings-of-locks", address],
+    queryFn: async () => {
+      const { createRpc, lockHoldings } = await import("@/lib/chain");
+      return lockHoldings(createRpc([site.rpcUrl]), site.contracts.locks, address);
+    },
+  });
+
 interface LockSheetProps {
   readonly lock: LockDetail;
   readonly recent: readonly LockEvent[];
@@ -121,6 +140,7 @@ function LockSheet({ lock, recent, onEvents, onTrouble }: LockSheetProps) {
   const { id, token } = lock;
   const time = useChainTime(lock.asOf);
   const canRelease = isReleasing(lock, time);
+  const { data: holdings, refetch: askAgain } = useHoldings(token);
   const heading = useRef<HTMLHeadingElement>(null);
   // Some buttons are gone after their transaction, and the focus would be lost with them.
   useEffect(() => {
@@ -137,13 +157,32 @@ function LockSheet({ lock, recent, onEvents, onTrouble }: LockSheetProps) {
       <p className="text-15 text-muted">
         <AddressChip value={token.address} what="token address" place="token" />
       </p>
+      {/* It's always here, because a text that comes together with its region isn't read out. */}
+      <div role="status">
+        {holdings && isShort(holdings) && (
+          <div className="mt-6">
+            <TokensGone holdings={holdings} unit={unitOf(token)} />
+          </div>
+        )}
+      </div>
       <div className="mt-8 sm:mt-10">
         <Answer lock={lock} time={time} />
       </div>
-      {canRelease && <Ready lock={lock} time={time} />}
+      {canRelease && <Ready lock={lock} time={time} holdings={holdings} />}
       {/* The buttons need a wallet and come later than the rest, so their place is kept free. */}
       <div className={canRelease ? "mt-4 min-h-11" : ""}>
-        <LockActions lock={lock} time={time} onEvents={onEvents} onTrouble={onTrouble} />
+        <LockActions
+          lock={lock}
+          time={time}
+          onEvents={(events) => {
+            onEvents(events);
+            void askAgain();
+          }}
+          onTrouble={() => {
+            onTrouble();
+            void askAgain();
+          }}
+        />
       </div>
       <div className="mt-12 sm:mt-14">
         <Section title="Schedule" note="Nobody can cancel, change or speed up this lock, including whoever made it.">
@@ -223,16 +262,44 @@ function Answer({ lock, time }: AtTime) {
   );
 }
 
-/** What can be released at this moment, and by whom. */
-function Ready({ lock, time }: AtTime) {
+/** The contract's books say what every lock should still have. A token can take it away without telling them. */
+function TokensGone({ holdings: { owed, held }, unit }: { readonly holdings: LockHoldings; readonly unit: Unit }) {
+  const [needed, left] = unlike(owed, held, unit.decimals);
+  const symbol = symbolOf(unit);
+  const amount = (value: bigint, digits: string) => (
+    <span title={`${formatExact(value, unit.decimals)} ${symbol}`}>
+      {digits} <bdi>{symbol}</bdi>
+    </span>
+  );
+  return (
+    <Notice>
+      <p className="font-medium">{held === 0n ? "The locked tokens are gone." : "Some locked tokens are gone."}</p>
+      <p className="mt-1">
+        The lock contract should still hold {amount(owed, needed)} for all locks of this token together, but it{" "}
+        {held === 0n ? (
+          "has none, so no release can work now."
+        ) : (
+          <>only has {amount(held, left)}, so not every release can work.</>
+        )}{" "}
+        This can happen if a token's issuer is able to take tokens back or to change balances.
+      </p>
+    </Notice>
+  );
+}
+
+/** What can be released at this moment, and by whom. As long as nobody knows what the contract has, it counts as enough. */
+function Ready({ lock, time, holdings }: AtTime & { readonly holdings: LockHoldings | undefined }) {
   const { ready } = amountsAt(lock, time);
+  const isThere = !holdings || canPay(holdings, ready);
   return (
     <div className="mt-8">
       <p>
-        <Amount value={ready} unit={unitOf(lock.token)} className="font-medium" /> can be released now.
+        <Amount value={ready} unit={unitOf(lock.token)} className="font-medium" />{" "}
+        {isThere ? "can be released now." : "are due, but the lock contract doesn't have that many."}
       </p>
       <p className="measure text-15 text-muted">
-        Anyone can send this. The tokens go to <AddressChip value={lock.beneficiary} what="beneficiary" copy={false} />.
+        {isThere ? "Anyone can send this." : "A release can't work until it does."} The tokens go to{" "}
+        <AddressChip value={lock.beneficiary} what="beneficiary" copy={false} />.
       </p>
     </div>
   );
@@ -373,7 +440,7 @@ function History({ lock }: { readonly lock: LockDetail }) {
       />
       {eventCount > events.length && (
         <p className="mt-4 text-15 text-muted">
-          These are the newest {countText(events.length)} of {countText(eventCount)} events.
+          These are the newest {countText(events.length)} of {eventCountText(eventCount)} events.
         </p>
       )}
     </>

@@ -209,6 +209,21 @@ describe("the page about the API", () => {
     expect(missingIn(text, routes)).toEqual([]);
   });
 
+  it("says in the words of the API itself which tokens a search finds", () => {
+    const [, lines = ""] =
+      /const searchRoute = .*?description:(.*?),\n {2}request:/s.exec(read("services/api/src/routes/tokens.ts")) ?? [];
+    const words = [...lines.matchAll(/"([^"]*)"/g)].map(([, part]) => part).join("");
+    expect(words).toContain("On mainnet it doesn't.");
+    expect(parts.get("GET /v1/search")).toContain(words);
+  });
+
+  it("names the main site's limit for all reports of a day", () => {
+    const [, most] =
+      /REPORTS_PER_DAY_MAX: env === "rehearsal" \? "\d+" : "(\d+)"/.exec(read("scripts/variables.mjs")) ?? [];
+    const limit = Number(most).toLocaleString("en-US");
+    expect(parts.get("Limits")).toContain(`main site makes at most ${limit} reports a day`);
+  });
+
   it("has every error with its status", () => {
     const errors = [...read("services/api/src/errors.ts").matchAll(/^ {2}([A-Z\d_]+): \[(\d+),/gm)];
     expect(errors.map(([, name]) => name).toSorted()).toEqual(API_CODES.toSorted());

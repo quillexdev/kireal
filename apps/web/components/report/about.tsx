@@ -15,6 +15,7 @@ import { checkOf, ENGINE_NAME } from "@/lib/report";
 import { explorer, site } from "@/lib/site";
 import { CheckTag } from "./check-tag";
 import type { Recompute } from "./use-recompute";
+import { useReport } from "./use-report";
 
 const RecomputePanel = later(() => import("./recompute").then((module) => module.RecomputePanel));
 /** Loads the code for wallets, and only when somebody wants to anchor. */
@@ -41,7 +42,9 @@ export function About({ report, recompute, onRecompute }: AboutProps) {
   const config = useConfig();
   const [anchoring, setAnchoring] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const { hash, blockNumber, blockTime, sources, engines, anchors, anchorCount } = report;
+  const { hash, blockNumber, blockTime, sources, engines } = report;
+  // The page of a token doesn't ask about its report again, so what can still be added to it comes from here.
+  const { anchors, anchorCount } = useReport(hash, { initialData: report }).data ?? report;
   const block = explorer("block", blockNumber);
   const first = anchors.find((anchor) => anchor.first) ?? anchors[0];
   const isWorking = ["downloading", "running", "comparing"].includes(recompute.at);
@@ -59,7 +62,13 @@ export function About({ report, recompute, onRecompute }: AboutProps) {
           [
             "Block",
             block ? (
-              <a key="block" href={block} target="_blank" rel="noreferrer" className="link">
+              <a
+                key="block"
+                href={block}
+                target="_blank"
+                rel="noreferrer"
+                className="link -my-3 inline-flex min-h-11 items-center"
+              >
                 {countText(Number(blockNumber))}
               </a>
             ) : (

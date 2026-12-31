@@ -19,11 +19,11 @@ interface FaceAndContentProps {
   readonly draw?: boolean;
 }
 
-/** The narrowest picture at each step of the layout, in pixels. */
-const WIDTHS = [
-  { at: 326, size: 22, show: "sm:hidden" },
-  { at: 590, size: 30, show: "hidden sm:inline lg:hidden" },
-  { at: 960, size: 42, show: "hidden lg:inline" },
+/** The narrowest picture at each step of the layout, in pixels, and the two sizes that the exit value has there. */
+const STEPS = [
+  { at: 326, sizes: [22, 17], show: "sm:hidden" },
+  { at: 590, sizes: [30, 22], show: "hidden sm:inline lg:hidden" },
+  { at: 960, sizes: [42, 30], show: "hidden lg:inline" },
 ] as const;
 const GAP = 20;
 
@@ -58,12 +58,15 @@ export function FaceAndContent({
   const words = ["Exit value", exit ?? ""] as const;
   const drawn = progress === null ? 1 : Math.max(0, Math.min(1, progress));
 
-  /** The label stands in the streak. If it doesn't fit there, it stands next to it, and a line leads to it. */
-  const place = (width: number, size: number) => {
-    const needed = Math.max(words[0].length * 9, words[1].length * size * 0.56) + 2 * GAP;
-    const fits = (solid / FIELD) * width >= needed;
-    return !unknown && !fits && (1 - end / FIELD) * width > needed + 24 ? "outside" : "inside";
-  };
+  /** The label stands in the streak, or next to it with a line that leads to it. It gets smaller if it has to. */
+  const labels = STEPS.map(({ at, sizes, show }) => {
+    const needed = (size: number) => Math.max(words[0].length * 9, words[1].length * size * 0.56) + 2 * GAP;
+    const isInside = (size: number) => (solid / FIELD) * at >= needed(size);
+    const isOutside = (size: number) => (1 - end / FIELD) * at > needed(size) + 24;
+    const size = sizes.find((one) => isInside(one) || isOutside(one));
+    // Without room on either side, it runs over the end of the streak, and changes its color there.
+    return { show, size: size ?? sizes[1], isNext: size !== undefined && !isInside(size) };
+  });
   const text = (size: number, x: number) => (
     <>
       <tspan x={x} dy="0" className="font-medium text-15 sm:text-17">
@@ -112,10 +115,10 @@ export function FaceAndContent({
       {unknown && <rect width="100%" height="100%" fill={`url(#${id}-unknown)`} />}
 
       {!unknown &&
-        WIDTHS.map(({ at, size, show }) =>
-          place(at, size) === "outside" ? (
+        labels.map(({ show, size, isNext }) =>
+          isNext ? (
             <svg
-              key={at}
+              key={show}
               aria-hidden="true"
               x={`${end / 10}%`}
               width="1"
@@ -130,7 +133,7 @@ export function FaceAndContent({
             </svg>
           ) : (
             <text
-              key={at}
+              key={show}
               x={GAP}
               y="100%"
               className={`fill-streak ${show}`}
@@ -149,10 +152,10 @@ export function FaceAndContent({
         <g clipPath={`url(#${id}-streak)`}>
           <rect width="100%" height="100%" fill="none" />
           {!unknown &&
-            WIDTHS.map(({ at, size, show }) =>
-              place(at, size) === "outside" ? null : (
+            labels.map(({ show, size, isNext }) =>
+              isNext ? null : (
                 <text
-                  key={at}
+                  key={show}
                   x={GAP}
                   y="100%"
                   className={`fill-on-streak ${show}`}

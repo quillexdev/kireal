@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { GROUND } from "@/lib/theme";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -7,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "See what a token can actually be sold for.",
     start_url: "/",
     display: "minimal-ui",
-    background_color: "#f1f3f6",
-    theme_color: "#f1f3f6",
+    background_color: GROUND.light,
+    theme_color: GROUND.light,
     icons: [
       { src: "/icons/192.png", sizes: "192x192", type: "image/png" },
       { src: "/icons/512.png", sizes: "512x512", type: "image/png" },

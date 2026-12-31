@@ -25,7 +25,7 @@ export function StepProgress({ steps, label }: { readonly steps: readonly StepLi
               {state === "waiting" && <span className="h-px w-3 bg-line-strong" />}
               {state === "running" && (
                 <span className="relative h-0.5 w-5 overflow-hidden bg-line">
-                  <span className="working absolute inset-y-0 left-0 w-1/2 bg-streak" />
+                  <span className="working absolute inset-y-0 left-0 w-1/2 bg-ink" />
                 </span>
               )}
             </span>

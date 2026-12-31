@@ -115,7 +115,7 @@ function StepState({ state }: { readonly state: Step["state"] }) {
       <svg
         viewBox="0 0 20 20"
         aria-hidden="true"
-        className="size-5 shrink-0 translate-y-1 fill-none stroke-[1.5] stroke-current"
+        className="h-[1lh] w-5 shrink-0 self-start fill-none stroke-[1.5] stroke-current"
       >
         <circle cx="10" cy="10" r="6.5" />
         <path d={path} fill={fill} />

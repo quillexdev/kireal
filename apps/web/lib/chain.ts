@@ -1,7 +1,7 @@
 import { isRefusal } from "@kireal/chain/clients";
 import type { Address, Hex, MathCall, Value } from "@kireal/engine";
-import { mathAbi, reportsAbi } from "@kireal/engine/abi";
-import { type Abi, decodeFunctionResult, encodeFunctionData, type PublicClient } from "viem";
+import { locksAbi, mathAbi, reportsAbi } from "@kireal/engine/abi";
+import { type Abi, decodeFunctionResult, encodeFunctionData, type PublicClient, parseAbi } from "viem";
 
 // Questions for Kireal's contracts that need no wallet. This brings viem along, so pages only load it when somebody
 // needs an answer: await import("@/lib/chain").
@@ -46,4 +46,25 @@ export async function firstAnchor(client: PublicClient, reports: Address, hash: 
   const data = await read(client, reports, encodeFunctionData({ ...question, args: [hash] }));
   const [by, at] = decodeFunctionResult({ ...question, data });
   return at === 0n ? null : { by: by.toLowerCase() as Address, at: Number(at) };
+}
+
+const balanceAbi = parseAbi(["function balanceOf(address owner) view returns (uint256)"]);
+
+export interface LockHoldings {
+  /** What all locks of a token together still have to pay. */
+  readonly owed: bigint;
+  /** What the lock contract has of this token. */
+  readonly held: bigint;
+}
+/**
+ * Whether KirealLocks still has what it owes. Its own books, and the API's, only know what it has paid, and not if the
+ * token has taken something away from it. Every release changes both numbers, so they have to be from the same block.
+ */
+export async function lockHoldings(client: PublicClient, locks: Address, token: Address): Promise<LockHoldings> {
+  const blockNumber = await client.getBlockNumber();
+  const [owed, held] = await Promise.all([
+    client.readContract({ address: locks, abi: locksAbi, functionName: "lockedOf", args: [token], blockNumber }),
+    client.readContract({ address: token, abi: balanceAbi, functionName: "balanceOf", args: [locks], blockNumber }),
+  ]);
+  return { owed, held };
 }

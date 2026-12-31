@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { Lock, LockDetail } from "./api";
-import { amountsAt, isReleasing, type LockEvent, lockTitle, mergeLocks, missingIn, withEvents } from "./locks";
+import {
+  amountsAt,
+  canPay,
+  eventCountText,
+  isReleasing,
+  isShort,
+  type LockEvent,
+  lockTitle,
+  mergeLocks,
+  missingIn,
+  unlike,
+  withEvents,
+} from "./locks";
 
 const [ANNA, BEN, TOKEN, NOBODY] = ["a", "b", "c", "0"].map((digit) => `0x${digit.repeat(40)}` as const) as [
   `0x${string}`,
@@ -48,6 +60,21 @@ describe("words about a lock", () => {
     const unread = { address: TOKEN, symbol: null, name: null, decimals: null };
     expect(lockTitle(lock(2, { token: unread, total: "2500" }))).toBe("Lock 2: 2,500 units");
   });
+  it("only give the exact number of events as far as the API counts", () => {
+    expect([154, 9_999].map(eventCountText)).toEqual(["154", "9,999"]);
+    // A transaction of this visit can come on top.
+    expect([10_000, 10_001].map(eventCountText)).toEqual(["at least 10,000", "at least 10,000"]);
+  });
+});
+
+describe("unlike", () => {
+  const ETHER = 10n ** 18n;
+  it("writes two amounts out if nobody could tell them apart otherwise", () => {
+    expect(unlike(1_000n * ETHER, 400n * ETHER, 18)).toEqual(["1,000", "400"]);
+    expect(unlike(1_000n * ETHER, 0n, 18)).toEqual(["1,000", "0"]);
+    expect(unlike(1_000n * ETHER + 1n, 1_000n * ETHER, 18)).toEqual(["1,000.000000000000000001", "1,000"]);
+    expect(unlike(2n, 1n, 18)).toEqual(["0.000000000000000002", "0.000000000000000001"]);
+  });
 });
 
 describe("amountsAt", () => {
@@ -78,6 +105,24 @@ describe("isReleasing", () => {
     expect(isReleasing(lock(1), START + 250)).toBe(true);
     expect(isReleasing(lock(1, { released: "1" }), START + 5_000)).toBe(true);
     expect(isReleasing(lock(1, { released: lock(1).total }), START + 5_000)).toBe(false);
+  });
+});
+
+describe("what the lock contract has of a token", () => {
+  it("is short if it's less than all locks together still have to pay", () => {
+    expect(isShort({ owed: 100n, held: 100n })).toBe(false);
+    expect(isShort({ owed: 100n, held: 101n })).toBe(false);
+    expect(isShort({ owed: 100n, held: 99n })).toBe(true);
+    expect(isShort({ owed: 0n, held: 0n })).toBe(false);
+  });
+
+  it("only stops a release if it's short, and has less than that", () => {
+    expect(canPay({ owed: 100n, held: 40n }, 40n)).toBe(true);
+    expect(canPay({ owed: 100n, held: 40n }, 41n)).toBe(false);
+    expect(canPay({ owed: 100n, held: 0n }, 0n)).toBe(true);
+    // It was known before this lock was made, so the tokens of this lock aren't in it yet.
+    expect(canPay({ owed: 100n, held: 100n }, 500n)).toBe(true);
+    expect(canPay({ owed: 0n, held: 0n }, 500n)).toBe(true);
   });
 });
 

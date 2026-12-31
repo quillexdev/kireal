@@ -108,7 +108,8 @@ function Actions({ lock, time, onEvents, onTrouble }: LockActionsProps) {
   const nothing = released > 0n ? "Nothing has vested since the last release." : "Nothing has vested yet.";
   return (
     <>
-      <div className={`flex flex-col items-start gap-6 empty:hidden ${canRelease ? "" : "mt-8"}`}>
+      {/* A button names the token, and its symbol can be longer than a phone is wide. */}
+      <div className={`flex flex-col items-start gap-6 wrap-anywhere empty:hidden ${canRelease ? "" : "mt-8"}`}>
         {isUseful && (
           <WalletGate
             prompt={

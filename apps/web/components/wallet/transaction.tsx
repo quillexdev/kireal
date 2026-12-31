@@ -109,7 +109,12 @@ export function TransactionLink({ hash }: { readonly hash: Hex }) {
   const href = explorer("tx", hash);
   if (!href) return null;
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-1">
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="link -my-3 inline-flex min-h-11 items-center gap-1 self-start"
+    >
       See the transaction
       <OutsideIcon className="size-4" />
     </a>

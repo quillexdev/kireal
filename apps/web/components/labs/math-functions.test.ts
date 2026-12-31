@@ -19,6 +19,10 @@ describe("the texts of the Math explorer", () => {
     for (const { properties } of MATH_FUNCTIONS) expect(known).toEqual(expect.arrayContaining([...properties]));
   });
 
+  it("say for every function how it was checked", () => {
+    expect(MATH_FUNCTIONS.filter(({ properties }) => properties.length === 0).map(({ call }) => call.name)).toEqual([]);
+  });
+
   it("explain every refusal", () => {
     // Numbers at the edges of every type, in every combination that one function can get.
     const edges = [0n, 1n, 10_001n, 1_000_000n, 1n << 96n, (1n << 128n) - 1n, (1n << 160n) - 1n, (1n << 256n) - 1n];

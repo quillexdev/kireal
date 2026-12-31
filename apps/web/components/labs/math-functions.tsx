@@ -20,7 +20,7 @@ export interface MathFunction {
   readonly outputs: readonly string[];
   /** Why it refuses some numbers. */
   readonly refusals: Partial<Record<EngineCode, string>>;
-  /** The statements in verdict.json that are about this function. */
+  /** The statements in verdict.json that are about this function, or about the steps and sales that need it. */
   readonly properties: readonly string[];
 }
 
@@ -134,7 +134,7 @@ const TEXTS: readonly {
     functions: {
       nextSqrtPriceFromInput: {
         sentence:
-          "Where the price ends up when an amount goes into a pool. The fee is already gone, and the liquidity stays the same on the way.",
+          "Where the price ends up when an amount goes into a pool. The fee is already gone, and the liquidity stays the same on the way. A step of a sale uses this when it ends before its target.",
         inputs: [
           { label: "Price now", hint: PRICE_HINT },
           LIQUIDITY,
@@ -152,7 +152,7 @@ const TEXTS: readonly {
           BAD_PRICE: "The price and the liquidity can't be zero.",
           OVERFLOW: "The price would be too large. It has to stay below 2^160.",
         },
-        properties: [],
+        properties: ["E3", "E4"],
       },
       swapStep: {
         sentence:
@@ -174,7 +174,7 @@ const TEXTS: readonly {
           BAD_NUMBER: "The fee has to stay below 1,000,000, because that would be all of it.",
           OVERFLOW: "These numbers are too large for one step.",
         },
-        properties: ["E3"],
+        properties: ["E3", "E4"],
       },
     },
   },

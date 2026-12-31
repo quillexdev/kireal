@@ -18,7 +18,7 @@ export function Section({ title, id, note, children }: SectionProps) {
     >
       <div>
         <h2 className="text-22">{title}</h2>
-        {note && <div className="mt-2 max-w-[40ch] text-15 text-muted">{note}</div>}
+        {note && <div className="mt-2 max-w-[40ch] text-pretty text-15 text-muted">{note}</div>}
       </div>
       <div className="min-w-0">{children}</div>
     </section>

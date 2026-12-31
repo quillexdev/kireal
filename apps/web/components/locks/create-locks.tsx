@@ -3,20 +3,23 @@
 import { locksAbi } from "@kireal/engine/abi";
 import { useLayoutEffect, useRef, useState } from "react";
 import { type Address, type PublicClient, parseAbi, parseEventLogs, type TransactionReceipt } from "viem";
-import { useConfig, usePublicClient } from "wagmi";
+import { useConfig, useConnection, usePublicClient } from "wagmi";
 import { getConnection } from "wagmi/actions";
 import { Amount } from "@/components/ui/amount";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { useAccountAddress, WalletGate, WalletScope } from "@/components/wallet/connect";
 import { type Call, TransactionProgress, useTransaction } from "@/components/wallet/transaction";
+import { ApiError, errorText } from "@/lib/errors";
 import { amountText, formatExact, plural, symbolOf, type Unit } from "@/lib/format";
+import { unlike } from "@/lib/locks";
 import { useQuery } from "@/lib/query";
 import { isSchedule } from "@/lib/schedules";
 import { site } from "@/lib/site";
 import { isMistyped } from "./checksum";
 import type { CreatedLock } from "./created-locks";
 import { batchesOf, checkLine, type ReadyLine } from "./lines";
+import { arePaused, PAUSED } from "./pause";
 
 export interface LockToken extends Unit {
   readonly address: Address;
@@ -81,6 +84,8 @@ const lastOf = (lines: readonly ReadyLine[]) => lines.at(-1)?.line ?? 0;
 
 /** Why it can't go on, in words. */
 class Stop extends Error {}
+/** New locks were paused in the meantime. The button says so from now on. */
+class Paused extends Error {}
 /** What every step needs, as it was at the click. */
 interface Parts {
   readonly client: PublicClient;
@@ -95,6 +100,8 @@ interface CreateLocksProps {
   readonly unready: number;
   /** Locks in one transaction. */
   readonly batchSize: number;
+  /** Whether new locks are paused, so that nothing can be sent. */
+  readonly isPaused: boolean;
   /** What somebody has to do before anything can be sent. */
   readonly missing: string | null;
   readonly onBusy: (isBusy: boolean) => void;
@@ -114,10 +121,11 @@ export const CreateLocks = (props: CreateLocksProps) => (
 );
 
 function Steps(props: CreateLocksProps) {
-  const { token, lines, unready, batchSize, missing, onBusy, onAsk, onSettled, onCreated } = props;
+  const { token, lines, unready, batchSize, isPaused, missing, onBusy, onAsk, onSettled, onCreated } = props;
   const config = useConfig();
   const client = usePublicClient({ chainId: site.chainId });
   const account = useAccountAddress();
+  const { chainId } = useConnection();
   const { data: holdings, isError, setData } = useHoldings(token);
   const { state, send, reset } = useTransaction();
   const [isRunning, setRunning] = useState(false);
@@ -148,7 +156,8 @@ function Steps(props: CreateLocksProps) {
       await step({ client, token, account });
     } catch (error) {
       reset();
-      setProblem(error instanceof Stop ? error.message : "The network is slow to answer. Try again in a moment.");
+      if (error instanceof Paused) return;
+      setProblem(troubleOf(error));
     } finally {
       isTaken.current = false;
       setRunning(false);
@@ -162,11 +171,13 @@ function Steps(props: CreateLocksProps) {
     if (getConnection(config).address?.toLowerCase() !== account) {
       throw new Stop("Your wallet switched to another account. Choose the one with the tokens, then go on.");
     }
-    const [{ timestamp }, holdings] = await Promise.all([
+    const [{ timestamp }, holdings, isPausedNow] = await Promise.all([
       client.getBlock(),
       readHoldings(client, token.address, account),
+      arePaused(),
     ]);
     setData(() => holdings);
+    if (isPausedNow) throw new Paused();
     const { balance, allowance, decimals } = holdings;
     if (decimals !== token.decimals) {
       throw new Stop("This token now counts with other decimals, so the amounts could be wrong. Reload the page.");
@@ -177,6 +188,16 @@ function Steps(props: CreateLocksProps) {
       if (!isSchedule(checked)) throw new Stop(`Line ${line}: ${checked}`);
     }
     if (balance < sumOf(lines)) throw new Stop(tooFew(balance, sumOf(lines), token));
+    return allowance;
+  };
+
+  /** Looks again after an approval until it shows. A node can be a block behind the one that had the transaction. */
+  const settled = async (parts: Parts, isNew: (allowance: bigint) => boolean): Promise<bigint> => {
+    let allowance = await check(parts, lines);
+    for (let tries = 1; tries < 10 && !isNew(allowance); tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      allowance = await check(parts, lines);
+    }
     return allowance;
   };
 
@@ -194,21 +215,21 @@ function Steps(props: CreateLocksProps) {
       () => true,
       () => false,
     );
+    // Nobody is there any more to agree to it.
+    if (isGone.current) return;
     // Some tokens, such as USDT on Ethereum, only change an approval that is zero.
     if (allowance > 0n && !isPossible) {
       setNote("This token takes a new approval only after the old one is back at zero, so your wallet asks twice.");
-      if (!(await send(call(0n))) || isGone.current) return;
+      if (!(await send(call(0n)))) return;
+      await settled(parts, (left) => left === 0n);
+      if (isGone.current) return;
     }
     if (!(await send(call(total)))) return;
-    let now = 0n;
-    for (let tries = 0; tries < 10 && now < total; tries++) {
-      // A node can be a block behind the one that had the transaction.
-      if (tries > 0) await new Promise((resolve) => setTimeout(resolve, 1_000));
-      now = await check(parts, lines);
-    }
+    const now = await settled(parts, (allowed) => allowed >= total);
     if (now < total) {
-      const [allowed, needed] = unlike(now, total, token);
-      throw new Stop(`The lock contract may take ${allowed}, but needs ${needed}.`);
+      const [allowed, needed] = unlike(now, total, token.decimals);
+      const symbol = symbolOf(token);
+      throw new Stop(`The lock contract may take ${allowed} ${symbol}, but needs ${needed} ${symbol}.`);
     }
     toast(`Approved ${amountText(total, token)}.`);
     // Its last step says "Confirmed", and that would stand below the button that creates the locks.
@@ -258,7 +279,7 @@ function Steps(props: CreateLocksProps) {
 
   const needsApproval = Boolean(holdings && holdings.allowance < total);
   const reason =
-    missing ??
+    (isPaused ? PAUSED : missing) ??
     (isError
       ? "Your wallet's balance can't be read right now. The network is slow to answer."
       : !holdings || !token
@@ -267,39 +288,44 @@ function Steps(props: CreateLocksProps) {
           ? tooFew(holdings.balance, total, token)
           : null);
   const isReady = isRunning || !reason;
+  const nextStep = (
+    <>
+      {isReady && token && (
+        <p className="measure">
+          {needsApproval ? (
+            <>
+              First you let the lock contract take exactly {formatExact(total, token.decimals)}{" "}
+              <bdi>{symbolOf(token)}</bdi>, and nothing moves yet. Then you create the locks.
+            </>
+          ) : (
+            <>
+              The lock contract may take <Amount value={total} unit={token} /> now. The tokens move when you create the
+              locks, and then only the schedules can free them.
+            </>
+          )}
+        </p>
+      )}
+      <Button
+        variant="primary"
+        busy={isRunning}
+        reason={isReady ? null : reason}
+        onClick={() => void (needsApproval ? approve() : create())}
+      >
+        {isReady && token && needsApproval
+          ? `Approve ${amountText(total, token)}`
+          : `Create ${count > 0 ? plural(count, "lock") : "locks"}`}
+      </Button>
+    </>
+  );
   return (
-    <div className="flex flex-col items-start gap-5">
-      <WalletGate prompt={<p>Connect the wallet that has the tokens.</p>}>
-        {() => (
-          <>
-            {isReady && token && (
-              <p className="measure break-words">
-                {needsApproval ? (
-                  <>
-                    First you let the lock contract take exactly {formatExact(total, token.decimals)}{" "}
-                    <bdi>{symbolOf(token)}</bdi>, and nothing moves yet. Then you create the locks.
-                  </>
-                ) : (
-                  <>
-                    The lock contract may take <Amount value={total} unit={token} /> now. The tokens move when you
-                    create the locks, and then only the schedules can free them.
-                  </>
-                )}
-              </p>
-            )}
-            <Button
-              variant="primary"
-              busy={isRunning}
-              reason={isReady ? null : reason}
-              onClick={() => void (needsApproval ? approve() : create())}
-            >
-              {isReady && token && needsApproval
-                ? `Approve ${amountText(total, token)}`
-                : `Create ${count > 0 ? plural(count, "lock") : "locks"}`}
-            </Button>
-          </>
-        )}
-      </WalletGate>
+    // Labels, reasons and mistakes name the token, and its symbol can be longer than a phone is wide.
+    <div className="flex flex-col items-start gap-5 wrap-anywhere">
+      {isPaused && !(account && chainId === site.chainId) ? (
+        // Nobody should connect a wallet or switch its network for something that can't be sent anyway.
+        nextStep
+      ) : (
+        <WalletGate prompt={<p>Connect the wallet that has the tokens.</p>}>{() => nextStep}</WalletGate>
+      )}
       {note && <p className="measure text-15 text-muted">{note}</p>}
       <TransactionProgress state={state} />
       {problem && (
@@ -311,13 +337,16 @@ function Steps(props: CreateLocksProps) {
   );
 }
 
-const exactText = (value: bigint, unit: Unit) => `${formatExact(value, unit.decimals)} ${symbolOf(unit)}`;
-/** Two different amounts in words. They're written out if the short form would make them look the same. */
-function unlike(one: bigint, other: bigint, unit: Unit): readonly [string, string] {
-  const short = [amountText(one, unit), amountText(other, unit)] as const;
-  return short[0] === short[1] ? [exactText(one, unit), exactText(other, unit)] : short;
+/** What somebody reads when a step can't go on. */
+function troubleOf(error: unknown): string {
+  if (error instanceof Stop) return error.message;
+  // The API only answers so many questions a minute, and it says how long to wait.
+  if (error instanceof ApiError && error.code === "RATE_LIMITED") return errorText(error);
+  return "The network is slow to answer. Try again in a moment.";
 }
+
 function tooFew(balance: bigint, total: bigint, token: LockToken): string {
-  const [owned, needed] = unlike(balance, total, token);
-  return `This wallet has ${owned}, and these locks need ${needed}.`;
+  const [owned, needed] = unlike(balance, total, token.decimals);
+  const symbol = symbolOf(token);
+  return `This wallet has ${owned} ${symbol}, and these locks need ${needed} ${symbol}.`;
 }

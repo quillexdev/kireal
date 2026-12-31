@@ -1,4 +1,4 @@
-import { networkName, site } from "@/lib/site";
+import { networkName } from "@/lib/site";
 
 ## The numbers
 
@@ -59,7 +59,7 @@ Each visitor can ask for six new reports a minute, and send 120 requests a minut
 
 ### What happens to locks if Kireal stops?
 
-{site.explorerUrl ? "Locks don't depend on Kireal. Anyone can release them from the block explorer." : "Locks don't depend on Kireal. Anyone can release them straight from the contract."} [Release a lock without this site](/docs/contracts#release-a-lock-without-this-site) shows how.
+Locks don't depend on Kireal. They're in a contract on the chain, and anyone can call it to release what has vested. [Release a lock without this site](/docs/contracts#release-a-lock-without-this-site) shows how.
 
 ### I locked tokens by mistake. Can I get them back?
 

@@ -20,6 +20,7 @@ import { pack, unpack, useUrlState } from "@/lib/url-state";
 import type { LockToken } from "./create-locks";
 import { type CreatedLock, CreatedLocks, linksTo } from "./created-locks";
 import { batchSizeOf, checkLines, linesText } from "./lines";
+import { PausedNotice, PausedPage } from "./paused";
 import { ScheduleTable } from "./schedule-table";
 import { WhenOpen } from "./when-open";
 
@@ -82,7 +83,10 @@ function readDraft(kept: Kept): Draft {
   };
 }
 
-/** What somebody typed, or what a link brought. While a transaction runs, not even another URL can change it. */
+/**
+ * What somebody typed, or what a link brought. While a transaction runs, not even another URL can change it. It also
+ * says whether they have changed anything themselves.
+ */
 function useDraft(isBusy: boolean) {
   const [url, save] = useUrlState();
   // The URL has no spaces around the cells, but somebody who types a date needs one for a moment.
@@ -98,7 +102,7 @@ function useDraft(isBusy: boolean) {
     save({ ...kept }, isUrgent);
     setOwn({ ...next, kept });
   };
-  return [draft, write] as const;
+  return [draft, write, own !== null] as const;
 }
 
 type TypoCheck = (address: string) => boolean;
@@ -155,7 +159,7 @@ function Creation() {
   const now = useNow();
   const heading = useRef<HTMLHeadingElement>(null);
   const [isBusy, setBusy] = useState(false);
-  const [draft, write] = useDraft(isBusy);
+  const [draft, write, hasTyped] = useDraft(isBusy);
   const [created, setCreated] = useState<readonly CreatedLock[]>([]);
   const [isFinished, setFinished] = useState(false);
   const isMistyped = useTypoCheck();
@@ -251,6 +255,11 @@ function Creation() {
     );
   }
 
+  // Without the form, whatever somebody has filled in would be gone too. So they keep it, and only can't send it.
+  const isPaused = config?.newLocksPaused ?? false;
+  const isFilledIn = hasTyped || draft.token !== "" || draft.isLinked;
+  if (isPaused && !isFilledIn) return <PausedPage />;
+
   let missing: string | null = null;
   if (draft.token.trim() === "") missing = "Enter the token's address first.";
   else if (!token) missing = isReading ? "Reading the token." : "Check the token's address first.";
@@ -266,6 +275,14 @@ function Creation() {
       <p className="measure mt-5 text-17 text-muted sm:text-22">
         Lock tokens on a schedule that nobody can change, including you.
       </p>
+      {/* It's always here, because a text that comes together with its region isn't read out. */}
+      <div role="status">
+        {isPaused && (
+          <div className="mt-8">
+            <PausedNotice />
+          </div>
+        )}
+      </div>
       <fieldset disabled={isBusy} className="mt-12 min-w-0 sm:mt-14 [&:disabled_button]:opacity-50">
         <Section title="Token">
           <TokenField value={draft.token} problem={problem} onChange={changeToken} />
@@ -287,7 +304,8 @@ function Creation() {
           )}
           <div className="mt-4">
             <Notice>
-              Rebasing tokens aren't supported. If the issuer can freeze addresses, it can also stop releases.
+              Rebasing tokens aren't supported. If the issuer can freeze addresses, take tokens back or limit how much
+              may move at once, it can do that to locked tokens too. Then releases can fail.
             </Notice>
           </div>
         </Section>
@@ -378,6 +396,7 @@ function Creation() {
           lines={lines}
           unready={problems.size}
           batchSize={batchSize}
+          isPaused={isPaused}
           missing={missing}
           onBusy={(isBusy) => {
             setBusy(isBusy);

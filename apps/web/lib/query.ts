@@ -235,9 +235,17 @@ export function useQuery<T, P = T>(asked: QueryOptions<T, P>): QueryResult<T> {
     const ask = () => {
       if (query.isOlderThan(staleTime)) void query.refetch();
     };
+    // From another site, the back button can bring a page back just as it was when somebody left it.
+    const onShow = ({ persisted }: PageTransitionEvent) => {
+      if (persisted) ask();
+    };
     ask();
     window.addEventListener("online", ask);
-    return () => window.removeEventListener("online", ask);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("online", ask);
+      window.removeEventListener("pageshow", onShow);
+    };
   }, [query, enabled, staleTime]);
   useEffect(() => {
     if (!every) return;

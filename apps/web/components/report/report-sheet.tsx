@@ -1,27 +1,18 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import { later } from "@/components/ui/later";
-import { Section } from "@/components/ui/section";
+import { Amount } from "@/components/ui/amount";
+import { Notice } from "@/components/ui/states";
 import { Ago } from "@/components/ui/time";
-import type { Report } from "@/lib/api";
+import type { Report, Token } from "@/lib/api";
 import { amountText, bpsText, countText } from "@/lib/format";
 import { answerText, checkOf, exitShare, quoteUnit, type SizeView, sizesOf, tokenUnit } from "@/lib/report";
-import { About } from "./about";
 import { Answer } from "./answer";
 import { CheckTag } from "./check-tag";
-import { Excluded } from "./excluded";
-import { ExitCurve } from "./exit-curve";
 import { FaceAndContent } from "./face-and-content";
-import { Pools } from "./pools";
+import { SectionsLater } from "./sections-later";
 import { SizeSlider } from "./size-slider";
 import { useRecompute } from "./use-recompute";
-
-/** It runs the engine in the browser, so there's nothing in it that the server could draw. */
-const CustomAmount = later(
-  () => import("./custom-amount").then((module) => module.CustomAmount),
-  <div className="min-h-18" />,
-);
 
 interface ReportSheetProps {
   readonly report: Report;
@@ -29,17 +20,25 @@ interface ReportSheetProps {
   readonly isUpdating?: boolean;
   /** Stands between the answer and the picture. */
   readonly notice?: ReactNode;
-  /** More about the token as it is now. Without it, the page is about one report that never changes. */
-  readonly children?: ReactNode;
+  /** The token as it is now. Without it, the page is about one report, and says nothing about the time after it. */
+  readonly token?: Token | null;
 }
 
 /** Everything about one report. The answer comes first, and the details follow. */
-export function ReportSheet({ report, isUpdating, notice, children }: ReportSheetProps) {
+export function ReportSheet({ report, isUpdating, notice, token = null }: ReportSheetProps) {
   const sizes = sizesOf(report);
   const [index, setIndex] = useState(sizes.length - 1);
   const block = countText(Number(report.blockNumber));
   return (
     <div className="sheet pb-12">
+      {report.correction && (
+        <div className="mb-8">
+          <Notice>
+            <p className="font-medium">This report was corrected.</p>
+            <p>{report.correction}</p>
+          </Notice>
+        </div>
+      )}
       <Answer report={report} />
       <p
         className={`mt-6 flex flex-wrap content-start items-baseline gap-x-5 gap-y-1 text-15 text-muted ${
@@ -64,22 +63,20 @@ export function ReportSheet({ report, isUpdating, notice, children }: ReportShee
         {report.sources === 1 && <span>Read from one source</span>}
       </p>
       {notice}
-      <Details key={report.hash} report={report} sizes={sizes} index={index} onPick={setIndex}>
-        {children}
-      </Details>
+      <Details key={report.hash} report={report} token={token} sizes={sizes} index={index} onPick={setIndex} />
     </div>
   );
 }
 
 interface DetailsProps {
   readonly report: Report;
+  readonly token: Token | null;
   readonly sizes: readonly SizeView[];
   readonly index: number;
   readonly onPick: (index: number) => void;
-  readonly children: ReactNode;
 }
 
-function Details({ report, sizes, index, onPick, children }: DetailsProps) {
+function Details({ report, token, sizes, index, onPick }: DetailsProps) {
   const [recompute, startRecompute] = useRecompute(report);
   const [unit, quote] = [tokenUnit(report), quoteUnit(report.quote.asset)];
   const size = sizes[index] as SizeView;
@@ -109,35 +106,17 @@ function Details({ report, sizes, index, onPick, children }: DetailsProps) {
           index={index}
           onChange={onPick}
           spoken={spoken}
-          amount={amountText(size.amount, unit)}
+          amount={<Amount value={size.amount} unit={unit} />}
         />
       </div>
-      <div className="my-10">
-        <CustomAmount report={report} />
-      </div>
-
-      <Section
-        title="Exit curve"
-        note="What the pools would pay for sales of different sizes, next to what the last price says they're worth."
-      >
-        <ExitCurve report={report} index={index} onPick={onPick} />
-      </Section>
-      <Section title="Pools">
-        <Pools report={report} index={index} />
-      </Section>
-      <Section title="What isn't counted" note="Nobody can sell these tokens now, so the report leaves them out.">
-        <Excluded report={report} />
-      </Section>
-      {children}
-      <Section title="About this report">
-        <About report={report} recompute={recompute} onRecompute={startRecompute} />
-      </Section>
-      <Section title="Limits">
-        <p className="measure">
-          Kireal reads pools, not the token's own rules. A token can still tax, limit or block transfers. New buyers,
-          other exchanges and gas aren't included. The amounts are for the best route we found.
-        </p>
-      </Section>
+      <SectionsLater
+        report={report}
+        token={token}
+        index={index}
+        onPick={onPick}
+        recompute={recompute}
+        onRecompute={startRecompute}
+      />
     </>
   );
 }

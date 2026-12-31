@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Amount } from "@/components/ui/amount";
 import { Field } from "@/components/ui/field";
 import type { Report } from "@/lib/api";
@@ -29,7 +29,7 @@ export function CustomAmount({ report }: { readonly report: Report }) {
   }
   const problem = text.trim() !== "" && amount === null ? "Enter a number, such as 1500 or 0.25." : null;
   return (
-    <div className="grid gap-x-12 gap-y-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-x-12 gap-y-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
       <Field
         label="Your amount"
         inputMode="decimal"
@@ -42,10 +42,21 @@ export function CustomAmount({ report }: { readonly report: Report }) {
       <p aria-live="polite" className="measure self-end text-17 lg:min-h-11 lg:pb-2">
         {error !== null && wanted.length > 0 && errorText(error)}
         {sale && <SaleText sale={sale} report={report} />}
+        {error === null && wanted.length > 0 && !sale && <AfterAMoment>Computing…</AfterAMoment>}
       </p>
       {report.hookedPools.length > 0 && <p className="measure text-13 text-muted lg:col-span-2">{WITHOUT_HOOKED}</p>}
     </div>
   );
+}
+
+/** The first amount needs the report's snapshot. Without a word, that would look broken on a slow connection. */
+function AfterAMoment({ children }: { readonly children: ReactNode }) {
+  const [isLong, setLong] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setLong(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return isLong && <span className="text-muted">{children}</span>;
 }
 
 interface SaleTextProps {

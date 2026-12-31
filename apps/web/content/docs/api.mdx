@@ -70,7 +70,7 @@ These limits are for each IP address. With IPv6, they're for each network, which
 
 Above a limit, the answer is the error `RATE_LIMITED`. Its header `Retry-After` says how many seconds you have to wait.
 
-For everyone together, Kireal makes at most 20,000 reports a day, counted in UTC, and fewer if they take up too much space. After that, the answer to requests for new ones is `REPORTS_BUSY`.
+Kireal's main site makes at most 20,000 reports a day for everyone together, counted in UTC, and fewer if they take up too much space. After that, the answer to requests for new ones is `REPORTS_BUSY`.
 
 ## Pages of a list
 
@@ -95,7 +95,7 @@ The header `Cache-Control` says how long you can keep an answer:
 | One lock | 3 seconds |
 | New reports, jobs and errors | Not at all |
 
-The numbers of a report never change. It's only kept for 10 seconds because somebody can add an anchor to it.
+The numbers of a report never change. It's only kept for 10 seconds because its anchors, its `correction` and its `chainCheck` still can.
 
 ## Use it on a website
 
@@ -140,13 +140,13 @@ Programs should use `code`. The `message` is for people, and its words can chang
 | `UPSTREAM_UNAVAILABLE` | 503 | The network is slow to answer. Try again |
 | `INTERNAL` | 500 | Something went wrong in the API |
 
-Problems with a token's pools only show up while its report is being made. You find them in the field `error` of the job, and the answer itself has the status 200.
+Problems with a token's pools only show up while its report is being made. You find them in the field `error` of the job, and the answer itself has the status 200. There's one exception: if the token is the asset itself, or if the network doesn't have that asset, the request for a report gets `NO_POOLS` with the status 422 at once.
 
 ## Tokens
 
 ### `GET /v1/search`
 
-Finds tokens by address, symbol or name. Tokens that already have a report come first, followed by those that the network's block explorer knows. Anyone can give a token any name, so compare the address.
+Finds tokens by address, symbol or name. Tokens that somebody has asked a report for come first, followed by those that the network's block explorer knows, if it answers programs. On mainnet it doesn't. Anyone can give a token any name, so compare the address.
 
 ```sh
 curl "$API/v1/search?q={text}"
@@ -196,9 +196,10 @@ curl "$API/v1/tokens/{address}/history?quote={ETH or USDG}"
 | Field | What it is |
 | --- | --- |
 | `hash` | The report's hash |
-| `blockTime` | The time of its block |
+| `blockNumber` and `blockTime` | The block that was read, and its time |
 | `face` | The face value of the sellable supply |
 | `exitFull` | The exit value of the sellable supply. `null` if nobody knows it |
+| `chainCheck` and `correction` | Whether Uniswap's quoter agrees, and what turned out to be wrong, as in a [report](#get-v1-reports-hash) |
 
 ## Reports
 
@@ -266,7 +267,7 @@ Each of the `items` has these fields:
 | `sellable` | The sellable supply |
 | `face` | The face value of the sellable supply |
 | `exitFull` | The exit value of the sellable supply. `null` if nobody knows it |
-| `chainCheck` | Whether Uniswap's quoter agrees, as in a [report](#get-v1-reports-hash) |
+| `chainCheck` and `correction` | Whether Uniswap's quoter agrees, and what turned out to be wrong, as in a [report](#get-v1-reports-hash) |
 | `createdAt` | When the report was published |
 
 ### `GET /v1/reports/{hash}`
@@ -293,7 +294,7 @@ curl "$API/v1/reports/{hash}"
 | `pools` | The pools that the engines compute: `index`, `kind` (`v3` or `v4`), `id`, `feePips`, which is the fee in millionths, and `spotPrice`, which is the price of one token and only meant for display. `hook` is the address of a hook that takes no part in sales, or `null` |
 | `hookedPools` | The [hooked pools](/docs/hooked-pools): `index`, `id`, `spotPrice`, `hook`, `feePips` and `tickSpacing`. Here, `spotPrice` is the best price that a trial sale got, and the fee is `null` if the hook sets it |
 | `sizes` | The eight sales. Their fields are in the next table |
-| `chainCheck` | Whether Uniswap's quoter agrees: `match`, `differs`, `partial` if it couldn't answer for all pools, `quoted` if every pool is hooked, so that all numbers are its own, or `unavailable` |
+| `chainCheck` | Whether Uniswap's quoter agrees: `match`, `differs`, `partial` if it couldn't answer for all pools, `quoted` if every pool is hooked, so that all numbers are its own, or `unavailable`. If the same report is made again, a better answer can take the place of `partial` and `unavailable` |
 | `sources` | `2`, or `1` if the second source didn't answer in time |
 | `v4Pools` | What identifies the v4 pools, for anyone who wants to read them again: `id`, `currency0`, `currency1`, `fee`, `tickSpacing` and `hooks` |
 | `skippedPools` and `skippedCount` | The pools that weren't used, with their `id` and the `reason`, and how many there are. At most 100 are listed |
@@ -302,6 +303,7 @@ curl "$API/v1/reports/{hash}"
 | `engines` | The versions of the first engine (`a`) and the second one (`b`), and what the second one was built with (`level`) |
 | `snapshotBytes` | The size of the snapshot file |
 | `createdAt` | When the report was published |
+| `correction` | What turned out to be wrong with this report, in Kireal's own words. `null` if nothing is known to be wrong |
 | `anchors` and `anchorCount` | Who has anchored the report (`by`), when (`at`), in which transaction (`tx`), and whether that was the `first` time. The oldest 20 are listed, and the count is for all |
 
 Each of the `sizes` has these fields:
@@ -410,7 +412,9 @@ curl "$API/v1/config"
 | `uniswap` | The addresses of [the contracts that Kireal reads](/docs/contracts#the-contracts-that-kireal-reads): `v2Factory`, `v3Factory`, `v3Quoter`, `poolManager`, `stateView`, `v4Quoter`, `multicall`, `weth` and `usdg` |
 | `contractsReady` | Whether Kireal's contracts are on the chain |
 | `locksOpen` and `locksOpenSince` | Whether this site offers new locks and anchors, and since when. The time is `null` while it doesn't, and always on test networks |
+| `newLocksPaused` | Whether this site offers no new locks for now, because of a problem. Existing ones work as before |
 | `siteOpen` | Whether this site is open to everyone |
+| `notice` | What stands at the top of every page of this site: the `text`, and `since` when. `null` if there's nothing to say |
 | `quotes` | What tokens can be sold for: `asset`, `address` and `decimals` |
 | `sizes` | The sizes of a sale in hundredths of a percent |
 | `explorerUrl` | The network's block explorer, or `null` |

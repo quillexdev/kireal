@@ -13,12 +13,11 @@ export const symbolOf = ({ symbol }: { readonly symbol: string | null }) => symb
 /** The short form with its unit, such as "4.12 ETH". */
 export const amountText = (value: bigint, unit: Unit) => `${formatAmount(value, unit.decimals)} ${symbolOf(unit)}`;
 
-/** `part` divided by `whole`, for drawing only. */
-export function share(part: bigint, whole: bigint): number {
-  if (whole <= 0n) return 0;
-  const millionths = Number((part * 1_000_000n) / whole) / 1_000_000;
-  return Math.min(1, Math.max(0, millionths));
-}
+/** `part` divided by `whole`, for drawing only. It's more than 1 if the part is the larger one. */
+export const ratioOf = (part: bigint, whole: bigint) =>
+  whole <= 0n ? 0 : Math.max(0, Number((part * 1_000_000n) / whole) / 1_000_000);
+/** The same for a picture that ends where the whole does. */
+export const share = (part: bigint, whole: bigint) => Math.min(1, ratioOf(part, whole));
 
 /** Basis points as a percentage without trailing zeros: 10 is "0.1%". */
 export const bpsText = (bps: number) => `${bps / 100}%`;

@@ -124,7 +124,7 @@ function Block({ number }: { readonly number: string }) {
   const text = countText(Number(number));
   if (!href) return text;
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="link">
+    <a href={href} target="_blank" rel="noreferrer" className="link -my-3 inline-flex min-h-11 items-center">
       {text}
     </a>
   );

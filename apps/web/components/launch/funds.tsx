@@ -73,7 +73,7 @@ export function TestnetFunds({
 export const MainnetFunds = ({ address, required }: { readonly address: string; readonly required: bigint }) => (
   <>
     <div className="mt-6">
-      <Notice tone="danger">
+      <Notice>
         <strong className="font-medium">This uses real funds.</strong> Only send ETH on Robinhood Chain, not on any
         other network.
       </Notice>

@@ -71,7 +71,7 @@ export function Notice({
       {tone !== "plain" && (
         <WarningIcon className={`mt-0.5 shrink-0 ${tone === "warn" ? "text-warn" : "text-danger"}`} />
       )}
-      <div className="measure min-w-0">{children}</div>
+      <div className="measure min-w-0 text-pretty">{children}</div>
     </div>
   );
 }

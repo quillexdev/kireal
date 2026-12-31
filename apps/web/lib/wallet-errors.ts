@@ -11,7 +11,11 @@ import { networkName } from "./site";
 
 /** Why a contract refused, in words (docs/08 section 11). */
 const REFUSALS: Record<string, string> = {
-  UnsupportedToken: "This token takes a fee on transfers, so it can't be locked.",
+  // The contract has one error for both reasons.
+  UnsupportedToken:
+    "This token can't be locked safely. It may take a fee on transfers, or its locked balance has shrunk.",
+  // This name is OpenZeppelin's. It also stands for a token that answers a transfer without making it.
+  SafeERC20FailedOperation: "The token's own contract didn't move the tokens. Nothing was sent.",
   NothingToRelease: "Nothing has vested since the last release.",
   NotTransferable: "This lock can't be moved to another address.",
   NotBeneficiary: "Only the address that this lock belongs to can do that.",

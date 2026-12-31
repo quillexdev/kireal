@@ -13,3 +13,14 @@ export function ticksUpTo(max: bigint, wanted = 4): bigint[] {
   for (let at = 0n; at <= max; at += step) ticks.push(at);
   return ticks;
 }
+
+/**
+ * The axis of a chart of percentages: where it ends, and the lines behind it. It always has room for 100%, and goes on as
+ * far as the highest number needs.
+ */
+export function percentAxis(highest: number): { readonly end: number; readonly ticks: readonly number[] } {
+  const end = Math.max(100, highest) * 1.1;
+  let step = 25;
+  while (end > 7 * step) step *= 2;
+  return { end, ticks: Array.from({ length: Math.floor(end / step) + 1 }, (_, i) => i * step) };
+}
