@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launchSteps, opsRuns, settings } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
+import type { Address } from "@kireal/engine";
 import { eq } from "drizzle-orm";
 import { toHex } from "viem";
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
@@ -13,6 +14,7 @@ import type { Wallet } from "../lib/wallets.ts";
 import { estimateFunding, launchReset, openSite, status } from "./launch.ts";
 
 const COMMIT = "c".repeat(40);
+const TREASURY = `0x${"7".repeat(40)}` as Address;
 const tx = (n: number) => `0x${String(n).repeat(64)}`;
 const CONTRACTS = ["KirealMath", "KirealLocks", "KirealReports"].map((name, i) => ({
   name,
@@ -95,7 +97,8 @@ describe("launch-reset", () => {
   /** The next process of the autopilot, which has the step with these attempts and does this. */
   async function nextProcess(id: string, run: (attempt: Attempt) => Promise<void>): Promise<void> {
     const { alarms, life, log } = test.context;
-    const tools: MachineTools = { db: database.db, log, life, commit: COMMIT, alarms, changed: async () => {} };
+    const [treasury, changed] = [TREASURY, async () => {}];
+    const tools: MachineTools = { db: database.db, log, life, commit: COMMIT, treasury, alarms, changed };
     const step = { id, attempts: 3, everyCommit: true, run };
     const machine = new Machine([step], { ...tools, pollMs: 10, pauseMs: 1 });
     await machine.load();
@@ -117,10 +120,12 @@ describe("launch-reset", () => {
   });
 
   it("keeps what says how the contracts were deployed, because that happens only once", async () => {
-    await store("T2", "needs_agent", { contracts: CONTRACTS, tx: tx(3), note: "No answer", commit: COMMIT }, 3);
+    // Whoever makes a new Treasury may reset the step before that, and then the contracts are somebody else's.
+    const deployed = { contracts: CONTRACTS, tx: tx(3), treasury: TREASURY };
+    await store("T2", "needs_agent", { ...deployed, note: "No answer", commit: COMMIT }, 3);
     const { summary } = await launchReset(test.context, ["T2"]);
-    expect(summary).toEqual({ reset: "T2", kept: ["contracts", "tx"] });
-    expect((await stored("T2"))?.detail).toEqual({ contracts: CONTRACTS, tx: tx(3) });
+    expect(summary).toEqual({ reset: "T2", kept: ["contracts", "tx", "treasury"] });
+    expect((await stored("T2"))?.detail).toEqual(deployed);
   });
 
   it("only touches a step that needs an agent, and names those that do", async () => {

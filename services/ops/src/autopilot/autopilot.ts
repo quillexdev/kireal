@@ -47,7 +47,7 @@ export class Autopilot {
     const { alarms, env, wallets, log } = context;
     const address = wallets.treasury.account.address.toLowerCase() as Address;
     const common = { alarms, db: context.database.db, log, life: context.life, commit: env.APP_COMMIT };
-    const machineTools = { ...common, changed: () => this.write() };
+    const machineTools = { ...common, treasury: address, changed: () => this.write() };
     /** `first` is the step that waits for the funds, and `stage` is what the suites get. */
     const toolsFor = (funds: Funds, half: () => RunningHalf | null, first: string, stage = context): StepTools => ({
       funds,

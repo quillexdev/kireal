@@ -180,10 +180,34 @@ it("a new version still knows where the contracts were created, because later no
     const detail = { commit: OLD, note: "It failed", failures: 4, contracts, tx };
     await database.db.insert(launchSteps).values({ id, state: "waiting", attempt: 2, detail });
     await firstNews();
-    const kept = { contracts, tx, commit: COMMIT };
+    const kept = { contracts, tx, commit: COMMIT, treasury: treasury().toLowerCase() };
     expect((await steps()).get(id)).toMatchObject({ state: "pending", attempt: 0 });
     expect((await steps()).get(id)?.detail).toEqual(kept);
     await database.db.delete(settings);
+  }
+});
+
+it("begins again with a new Treasury, asks for its funds, and says nothing about the old contracts", async () => {
+  other.says.launch = launchRecord({ commit: COMMIT, done: TESTNET, passed: true });
+  const contracts = [{ name: "KirealMath", address: `0x${"1".repeat(40)}`, tx: toHex(7, { size: 32 }), block: 500 }];
+  const old = { commit: COMMIT, treasury: `0x${"9".repeat(40)}`, contracts, tx: contracts[0]?.tx, note: "Done" };
+  for (const [APP_ENV, ids] of [
+    ["staging", ["T1", "T2", "T3", "T5"]],
+    ["production", ["M1", "M2", "M3"]],
+  ] as const) {
+    begin(APP_ENV);
+    for (const id of ids) await database.db.insert(launchSteps).values({ id, state: "done", detail: old });
+    const news = await firstNews();
+    for (const id of ids) {
+      const step = (await steps()).get(id);
+      expect(step?.detail, id).toMatchObject({ treasury: treasury().toLowerCase() });
+      expect(step?.detail, id).not.toHaveProperty("contracts");
+      // Only the first one can already be done again, because it needs no funds.
+      if (id !== "M1") expect(step?.state, id).not.toBe("done");
+    }
+    expect(news[APP_ENV === "staging" ? "testnet" : "mainnet"].steps.map(({ tx }) => tx).filter(Boolean)).toEqual([]);
+    if (APP_ENV === "staging") expect(news.testnet).toMatchObject({ state: "waiting_for_funds", address: treasury() });
+    await database.pool.query("truncate launch_steps, settings");
   }
 });
 

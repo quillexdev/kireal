@@ -1,5 +1,5 @@
 import { type Database, launchSteps } from "@kireal/db";
-import type { Hex } from "@kireal/engine";
+import type { Address, Hex } from "@kireal/engine";
 import type { Alarms } from "@kireal/service-shared/alarms";
 import { jsonValue } from "@kireal/service-shared/json";
 import type { Launch } from "@kireal/service-shared/launch";
@@ -16,6 +16,8 @@ export interface Detail {
   readonly tx?: Hex | null;
   /** The commit that it ran with last. */
   readonly commit?: string;
+  /** The Treasury that it ran with last. The addresses of Kireal's contracts follow from it. */
+  readonly treasury?: Address;
   readonly [key: string]: unknown;
 }
 export interface Attempt {
@@ -64,6 +66,7 @@ export interface MachineTools {
   readonly log: Log;
   readonly life: Pick<Life, "signal">;
   readonly commit: string;
+  readonly treasury: Address;
   /** Told while a step needs an agent, because nobody may be looking at the launch page then. */
   readonly alarms: Pick<Alarms, "raise">;
   /** Called after every change. */
@@ -109,17 +112,21 @@ export class Machine {
 
   /**
    * With a new commit, everything starts from nothing that isn't done, or whose result only counts for one commit. A
-   * step that is only waiting for its turn can still know something about an older one.
+   * step that is only waiting for its turn can still know something about an older one. With a new Treasury, everything
+   * starts from nothing: it has no funds yet, and its contracts have other addresses.
    */
   async renew(): Promise<void> {
-    const { commit, log } = this.tools;
+    const { commit, treasury, log } = this.tools;
     for (const step of this.steps) {
       const { id, everyCommit } = step;
       const { state, detail } = this.row(id);
       const isUntouched = state === "pending" && Object.keys(detail).length === 0;
-      if (isUntouched || detail.commit === commit || (state === "done" && !everyCommit)) continue;
-      log.info({ step: id, was: state, before: detail.commit, now: commit }, "a new commit starts this step again");
-      await this.set(id, fromNothing(step, detail));
+      const isOther = detail.treasury !== undefined && detail.treasury !== treasury;
+      const isValid = detail.commit === commit || (state === "done" && !everyCommit);
+      if (isUntouched || (isValid && !isOther)) continue;
+      const why = isOther ? "a new Treasury starts this step again" : "a new commit starts this step again";
+      log.info({ step: id, was: state, before: detail.commit, now: commit }, why);
+      await this.set(id, fromNothing(step, isOther ? {} : detail));
     }
   }
 
@@ -210,9 +217,9 @@ export class Machine {
   }
 
   private async set(id: string, changes: Partial<Row>): Promise<void> {
-    const { db, commit, changed } = this.tools;
+    const { db, commit, treasury, changed } = this.tools;
     const row = { ...this.row(id), ...changes };
-    const next = { ...row, detail: { ...(jsonValue(row.detail) as Detail), commit } };
+    const next = { ...row, detail: { ...(jsonValue(row.detail) as Detail), commit, treasury } };
     this.rows.set(id, next);
     await this.insist(() =>
       db

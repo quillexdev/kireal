@@ -1,5 +1,6 @@
 import { launchSteps } from "@kireal/db";
 import { createTestDatabase, type TestDatabase } from "@kireal/db/testing";
+import type { Address } from "@kireal/engine";
 import type { Log } from "@kireal/service-shared/log";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
@@ -7,6 +8,7 @@ import { type Attempt, type Detail, Machine, type MachineTools, reasonOf, type S
 
 const FIRST = "1".repeat(40);
 const SECOND = "2".repeat(40);
+const [TREASURY, NEW_TREASURY] = [`0x${"7".repeat(40)}`, `0x${"8".repeat(40)}`] as [Address, Address];
 const POLL_MS = 20;
 
 let database: TestDatabase;
@@ -30,7 +32,7 @@ async function start(steps: readonly Step[], commit = FIRST, rest: Partial<Machi
   const changed = vi.fn(async () => {});
   const life = { signal: controller.signal };
   const raise = vi.fn(async () => true);
-  const tools = { alarms: { raise }, db: database.db, log, life, commit, changed };
+  const tools = { alarms: { raise }, db: database.db, log, life, commit, treasury: TREASURY, changed };
   const machine = new Machine(steps, { ...tools, pollMs: POLL_MS, pauseMs: 1, ...rest });
   await machine.load();
   await machine.renew();
@@ -55,7 +57,7 @@ describe("a step", () => {
     expect(await stored("T1")).toMatchObject({
       state: "done",
       attempt: 0,
-      detail: { note: "All good", tx: "0xab", block: "7", commit: FIRST },
+      detail: { note: "All good", tx: "0xab", block: "7", commit: FIRST, treasury: TREASURY },
     });
     // Running, what it kept, and done.
     expect(changed).toHaveBeenCalledTimes(3);
@@ -142,7 +144,7 @@ describe("a step", () => {
     await update("T2", { state: "pending" });
     await end;
     // What the step had counted is about the attempts that failed. Only what lasts is still there.
-    expect(seen[3]).toEqual({ place: "block 7", commit: FIRST });
+    expect(seen[3]).toEqual({ place: "block 7", commit: FIRST, treasury: TREASURY });
     expect(await stored("T2")).toMatchObject({ state: "done", attempt: 0, detail: { tries: 1, place: "block 7" } });
     expect(machine.views[0]?.note).toBeNull();
   });
@@ -269,9 +271,10 @@ describe("a new commit", () => {
     const next = await start(steps, SECOND);
     expect(next.machine.views.map(({ state }) => state)).toEqual(["done", "pending", "pending", "pending", "pending"]);
     // Only what lasts is still there, and nothing about the attempts with the old version.
-    expect(next.machine.detailOf("T2")).toEqual({ tx: "0xab", commit: SECOND });
-    expect(next.machine.detailOf("T3")).toEqual({ commit: SECOND });
-    expect(next.machine.detailOf("T5")).toEqual({ count: 4, commit: SECOND });
+    const now = { commit: SECOND, treasury: TREASURY };
+    expect(next.machine.detailOf("T2")).toEqual({ tx: "0xab", ...now });
+    expect(next.machine.detailOf("T3")).toEqual(now);
+    expect(next.machine.detailOf("T5")).toEqual({ count: 4, ...now });
     expect(await stored("T5")).toMatchObject({ state: "pending", attempt: 0, startedAt: null });
     // This one has never begun.
     expect(await stored("T6")).toBeUndefined();
@@ -290,6 +293,46 @@ describe("a new commit", () => {
     // The suites that passed with the old version run again, and it has all of its attempts.
     expect(seen).toEqual([undefined, undefined, undefined]);
     expect(await stored("T6")).toMatchObject({ state: "done", attempt: 2, detail: { commit: SECOND } });
+  });
+});
+
+describe("a new Treasury", () => {
+  const run = async ({ keep }: Attempt) => keep({ note: "ok", tx: "0xab" });
+  const steps = [
+    step("T1", run),
+    step("T2", run, { keeps: ["tx"] }),
+    step("T3", run, { everyCommit: true }),
+    step("T5", () => Promise.reject(new Error("no")), { attempts: 1, keeps: ["tx"] }),
+    step("T6", run),
+  ];
+
+  it("starts every step from nothing, also what was done and what usually lasts", async () => {
+    const { machine, kill } = await start(steps);
+    for (const id of ["T1", "T2", "T3"]) await machine.finish(id);
+    const stuck = machine.finish("T5").catch(() => {});
+    await vi.waitFor(() => expect(machine.stateOf("T5")).toBe("needs_agent"));
+    kill();
+    await stuck;
+
+    // It doesn't matter whether there's a new version too.
+    for (const commit of [FIRST, SECOND]) {
+      const next = await start(steps, commit, { treasury: commit === FIRST ? NEW_TREASURY : TREASURY });
+      const { machine } = next;
+      expect(machine.views.map(({ state }) => state)).toEqual(["pending", "pending", "pending", "pending", "pending"]);
+      const begun = { commit, treasury: commit === FIRST ? NEW_TREASURY : TREASURY };
+      for (const id of ["T1", "T2", "T3", "T5"]) expect(machine.detailOf(id)).toEqual(begun);
+      expect(await stored("T6")).toBeUndefined();
+      for (const id of ["T1", "T2", "T3"]) await machine.finish(id);
+      // The next process finds the same Treasury, and goes on.
+      const { machine: same } = await start(steps, commit, { treasury: begun.treasury });
+      expect(same.views.map(({ state }) => state)).toEqual(["done", "done", "done", "pending", "pending"]);
+    }
+  });
+
+  it("isn't seen in what an older version wrote, which didn't name any", async () => {
+    await database.db.insert(launchSteps).values({ id: "T1", state: "done", detail: { note: "ok", commit: FIRST } });
+    const { machine } = await start(steps, SECOND);
+    expect(machine.stateOf("T1")).toBe("done");
   });
 });
 

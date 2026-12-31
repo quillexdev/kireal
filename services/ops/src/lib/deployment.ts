@@ -21,8 +21,10 @@ export interface Deployed {
   readonly contracts?: readonly Deployment[];
   /** The one that the launch page links to: the last of the three. */
   readonly tx?: Hex | null;
+  /** Who has sent them. With another Treasury, nothing of this is true any more. */
+  readonly treasury?: Address;
 }
-export const DEPLOYED = ["contracts", "tx"] as const satisfies readonly (keyof Deployed)[];
+export const DEPLOYED = ["contracts", "tx", "treasury"] as const satisfies readonly (keyof Deployed)[];
 
 /**
  * Finds the transactions that created the three contracts, and their blocks. The chain itself knows them, so it doesn't
